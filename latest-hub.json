@@ -1,0 +1,7 @@
+{
+  "schema": "felice.control.feed.v1",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/cc3de2563cf3b3ea33a5ac2bb42cbc3363efbdd9/releases/FELICE_HUB_v0_9_76_AGENT_AUTONOMY_149.tar.gz",
+  "release": "0.9.76",
+  "module": "hub",
+  "sha256": "47c6352d5b2d1b7269d8e2253d921401d402202d7b19a64671131bef906c19ed"
+}
