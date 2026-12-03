@@ -1,0 +1,6 @@
+{
+  "schema": "felice.control.feed.v1",
+  "module": "mail",
+  "status": "unpublished",
+  "message": "Пока нет опубликованного релиза Mail в формате felice.control.v1. После согласования релиза каталог будет обновлён."
+}
