@@ -1,0 +1,760 @@
+{
+  "module": "finance",
+  "release": "0.6.5.6.2",
+  "baseline_release": "0.6.5.6.1",
+  "archive": "FELICE_FINANCE_v0_6_5_6_2_RETURN_SELECTION.tar.gz",
+  "archive_sha256": "18842668dbe0db092911aaf1b228366c0a43502fb11a7d2ec35b71c17bac87de",
+  "runtime_files": {
+    "felice_finance/classes/return_selection.php": {
+      "sha256": "824e6208c6e99abe275d62ecb1b6f012a6d7c3d3c83074ab38ce177000841ed6",
+      "size": 40717,
+      "before_sha256": null
+    },
+    "felice_finance/classes/return_selection_ui.php": {
+      "sha256": "cb2312d502232e1754e10be2bd1d6d660229385a793a9215646fd0be932536b7",
+      "size": 13752,
+      "before_sha256": null
+    },
+    "felice_finance/assets/return_selection.js": {
+      "sha256": "0b104365d6929902ee7aa2e8979d2e8951566d0f5de078ede7b605f3e1077086",
+      "size": 22385,
+      "before_sha256": null
+    },
+    "felice_finance/assets/return_selection_bootstrap.js": {
+      "sha256": "00ea4f8ea904a1a600bcaabdab6e391b08812a1830a79f1829afa0a86e063e60",
+      "size": 5895,
+      "before_sha256": null
+    },
+    "felice_finance/extensions/return_selection_guard.php": {
+      "sha256": "fee94a01fe7e1288b42bdd729e630d848b730293ea5da5ad76b3fad4b514e537",
+      "size": 2996,
+      "before_sha256": null
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "2dca3ed04c9ddd0a2b94d936e0440aaa74d55080a296a1cd1ea7e3a01c5c7c11",
+      "size": 3574,
+      "before_sha256": "391739adf0dd809fb9242c5587d69089f4f354854a0b0cfaec4c9888fa6591c1"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "2c3ab061347b43a5917d580cd728b226a3f5e1a036375f254af6eeb958f2b41f",
+      "size": 9394,
+      "before_sha256": "0e39fe3a688bb67cb86ab696e171cb76c27b0a8fd4f7150b77d4d61ac62e6868"
+    }
+  },
+  "backend": {
+    "passed": 47,
+    "failed": 0,
+    "executed_php_versions": [
+      "8.3.36",
+      "8.4.27"
+    ],
+    "method": "isolated fixture adapters; real production PHP and numeric helpers",
+    "checks": [
+      {
+        "name": "preview_reads_only_and_grouped_rows",
+        "ok": true
+      },
+      {
+        "name": "partial_single_product",
+        "ok": true
+      },
+      {
+        "name": "fractional_comma_quantity",
+        "ok": true
+      },
+      {
+        "name": "six_decimal_quantity",
+        "ok": true
+      },
+      {
+        "name": "fifo_split_prices_preserved",
+        "ok": true
+      },
+      {
+        "name": "two_warehouses_separate_invoices",
+        "ok": true
+      },
+      {
+        "name": "empty_selection_rejected",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_0",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_-1",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_1e2",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_NaN",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_INF",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_1.0000001",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_9999999999999999999999999",
+        "ok": true
+      },
+      {
+        "name": "invalid_quantity_11",
+        "ok": true
+      },
+      {
+        "name": "forged_line_rejected",
+        "ok": true
+      },
+      {
+        "name": "forged_warehouse_rejected",
+        "ok": true
+      },
+      {
+        "name": "duplicate_selection_rejected",
+        "ok": true
+      },
+      {
+        "name": "missing_token_rejected",
+        "ok": true
+      },
+      {
+        "name": "forged_token_rejected",
+        "ok": true
+      },
+      {
+        "name": "different_order_rejected",
+        "ok": true
+      },
+      {
+        "name": "bad_csrf_rejected",
+        "ok": true
+      },
+      {
+        "name": "invalid_mode_rejected",
+        "ok": true
+      },
+      {
+        "name": "unsafe_native_context_rejected",
+        "ok": true
+      },
+      {
+        "name": "pending_return_blocks_preview",
+        "ok": true
+      },
+      {
+        "name": "posted_return_after_preview_requires_refresh",
+        "ok": true
+      },
+      {
+        "name": "pending_return_after_preview_blocks_create",
+        "ok": true
+      },
+      {
+        "name": "lock_denied_blocks_create",
+        "ok": true
+      },
+      {
+        "name": "repeat_same_request_is_idempotent",
+        "ok": true
+      },
+      {
+        "name": "different_request_same_token_rejected",
+        "ok": true
+      },
+      {
+        "name": "insert_failure_rolls_back_and_unlocks",
+        "ok": true
+      },
+      {
+        "name": "refresh_failure_does_not_duplicate_committed_docs",
+        "ok": true
+      },
+      {
+        "name": "recheck_occurs_after_order_lock",
+        "ok": true
+      },
+      {
+        "name": "preview_expiry_rejected",
+        "ok": true
+      },
+      {
+        "name": "token_bound_to_user",
+        "ok": true
+      },
+      {
+        "name": "extra_active_action_rejected",
+        "ok": true
+      },
+      {
+        "name": "native_field_changes_rejected",
+        "ok": true
+      },
+      {
+        "name": "ambiguous_sale_link_rejected",
+        "ok": true
+      },
+      {
+        "name": "movement_product_mismatch_rejected",
+        "ok": true
+      },
+      {
+        "name": "missing_document_link_not_silently_ignored",
+        "ok": true
+      },
+      {
+        "name": "all_available_products_total",
+        "ok": true
+      },
+      {
+        "name": "positive_subcent_sale_keeps_original_fallback_semantics",
+        "ok": true
+      },
+      {
+        "name": "negative_subcent_cost_rejected_before_rounding",
+        "ok": true
+      },
+      {
+        "name": "core_order_price_cap_respected",
+        "ok": true
+      },
+      {
+        "name": "current_order_price_change_invalidates_preview",
+        "ok": true
+      },
+      {
+        "name": "posted_reports_id_rejects_list_context",
+        "ok": true
+      },
+      {
+        "name": "corrupted_old_nonce_is_pruned_without_warning",
+        "ok": true
+      }
+    ]
+  },
+  "native_form_php_integration": {
+    "passed": 56,
+    "failed": 0,
+    "php_versions": [
+      "8.3.36",
+      "8.4.27"
+    ],
+    "method": "Actual scoped PHP register/output buffer and guard with read-only metadata fixtures; HTML produced by the unchanged native CRM process view.",
+    "checks": [
+      {
+        "runtime": "php84",
+        "name": "lint_classes/return_selection_ui.php",
+        "ok": true,
+        "detail": "No syntax errors detected in release/felice_finance/classes/return_selection_ui.php"
+      },
+      {
+        "runtime": "php84",
+        "name": "lint_extensions/return_selection_guard.php",
+        "ok": true,
+        "detail": "No syntax errors detected in release/felice_finance/extensions/return_selection_guard.php"
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "post_legacy_no_mode",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "post_ready_no_mode",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "post_ready_preview",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "post_unrelated_no_mode",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_action_fields",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_canonical_bom_crlf",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_custom_form_js",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_debug",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_empty",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_inactive",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_json",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_legacy",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_list_context",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_modified_new_action",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_other_form_action",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_other_order",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_other_route",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_ready",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_redirect",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_two_actions",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_unrelated",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_unrelated_same_name",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "render_wrong_entity",
+        "ok": true,
+        "reads": 1,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "transform_double",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "transform_json_content_type",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.4.27",
+        "name": "transform_location_header",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "php83",
+        "name": "lint_classes/return_selection_ui.php",
+        "ok": true,
+        "detail": "No syntax errors detected in release/felice_finance/classes/return_selection_ui.php"
+      },
+      {
+        "runtime": "php83",
+        "name": "lint_extensions/return_selection_guard.php",
+        "ok": true,
+        "detail": "No syntax errors detected in release/felice_finance/extensions/return_selection_guard.php"
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "post_legacy_no_mode",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "post_ready_no_mode",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "post_ready_preview",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "post_unrelated_no_mode",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_action_fields",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_canonical_bom_crlf",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_custom_form_js",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_debug",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_empty",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_inactive",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_json",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_legacy",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_list_context",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_modified_new_action",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_other_form_action",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_other_order",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_other_route",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_ready",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_redirect",
+        "ok": true,
+        "reads": 3,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_two_actions",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_unrelated",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_unrelated_same_name",
+        "ok": true,
+        "reads": 2,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "render_wrong_entity",
+        "ok": true,
+        "reads": 1,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "transform_double",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "transform_json_content_type",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      },
+      {
+        "runtime": "8.3.36",
+        "name": "transform_location_header",
+        "ok": true,
+        "reads": 0,
+        "writes": 0
+      }
+    ]
+  },
+  "native_form_dom_integration": {
+    "passed": 6,
+    "failed": 0,
+    "runtime": "v24.22.3",
+    "method": "Actual native process view rendered by PHP; actual module hook HTML, inline loader and UI asset in jsdom. Native validator service is a fixture.",
+    "checks": [
+      {
+        "name": "native_render_initializes_without_manual_javascript_fields",
+        "ok": true
+      },
+      {
+        "name": "asset_load_error_remains_fail_closed",
+        "ok": true
+      },
+      {
+        "name": "unrelated_native_form_keeps_original_behavior",
+        "ok": true
+      },
+      {
+        "name": "legacy_full_return_form_cannot_submit_or_load_picker",
+        "ok": true
+      },
+      {
+        "name": "ajax_modal_reopen_initializes_once_per_new_form",
+        "ok": true
+      },
+      {
+        "name": "selection_submission_uses_only_new_ajax_handler",
+        "ok": true
+      }
+    ]
+  },
+  "control_installer": {
+    "passed": 7,
+    "failed": 0,
+    "runtime": "PHP 8.4.27 with actual Phar extension",
+    "validator_sha256": "83ec5873c5d9cb3649aa30f9283d19b7f02da4447477d6e76c87d80734dee3b0",
+    "checks": [
+      {
+        "ok": true,
+        "case": "install_roundtrip",
+        "installed": {
+          "kind": "finance",
+          "release": "0.6.5.6.2",
+          "changed": 7
+        },
+        "rollback": {
+          "kind": "finance",
+          "restored": 7
+        },
+        "layout_preserved": true,
+        "ui_preserved": true,
+        "exact_tree_restored": true,
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "edited_base",
+        "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/application_top.php",
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "new_conflict",
+        "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/classes/return_selection.php",
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "empty_new_conflict",
+        "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/classes/return_selection.php",
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "extra_archive",
+        "rejection": "Неверный список файлов",
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "identical_existing_new",
+        "installed": {
+          "kind": "finance",
+          "release": "0.6.5.6.2",
+          "changed": 6
+        },
+        "rollback": {
+          "kind": "finance",
+          "restored": 6
+        },
+        "layout_preserved": true,
+        "ui_preserved": true,
+        "exact_tree_restored": true,
+        "exit_code": 0
+      },
+      {
+        "ok": true,
+        "case": "rollback_modified_target",
+        "installed": {
+          "kind": "finance",
+          "release": "0.6.5.6.2",
+          "changed": 7
+        },
+        "rejection": "Файл изменён после установки — откат остановлен",
+        "exit_code": 0
+      }
+    ]
+  },
+  "limitations": [
+    "No live customer CRM or live database was used.",
+    "DOM behavior was checked with jsdom, not a real browser.",
+    "Existing native return posting must be checked on the installed CRM."
+  ],
+  "deployment": {
+    "published_via": "GitHub FINANCE release feed",
+    "installed_on_customer_server": false
+  }
+}

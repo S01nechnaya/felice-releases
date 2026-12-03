@@ -1,0 +1,19 @@
+/* FELICE RETURN SELECTION 1.1.0 — PHP-действие заказа 36, без тегов PHP. */
+$ffReturnSelectionFile = defined('DIR_FS_CATALOG')
+    ? rtrim(DIR_FS_CATALOG, '/\\') . '/plugins/felice_finance/classes/return_selection.php'
+    : '';
+if ($ffReturnSelectionFile === '' || !is_file($ffReturnSelectionFile)) {
+    http_response_code(503);
+    if (!headers_sent()) header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(array('ok' => false, 'message' => 'Не установлен обработчик выбора товаров для возврата. Проверьте установку FELICE FINANCE 0.6.5.6.2.'), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+require_once $ffReturnSelectionFile;
+FeliceFinanceReturnSelectionV1::run(
+    isset($item_id) ? (int)$item_id : 0,
+    isset($process_info) && is_array($process_info) ? $process_info : array(),
+    isset($actions) && is_array($actions) ? $actions : array(),
+    isset($selected_items) && is_array($selected_items) ? $selected_items : array(),
+    isset($is_ipn) ? (bool)$is_ipn : false
+);
+exit;
