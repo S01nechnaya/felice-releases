@@ -1,0 +1,3 @@
+# FELICE HUB Agent 0.9.77
+
+Read-only bounded autonomous investigation: merged per-account source state, more useful ranking of stored business signals, Avito comparisons only for 28 complete saved day/metric cells, Direct non-kitchen product query checks from limited local search rows. Existing hourly worker cadence, no extra API requests, no SQL migration, no CRM lead qualification, no ad experiments, no changes to FINANCE or Mail. 21 unit/regression tests passed. Native updater installed and rolled back six files in isolated fixture. Live MariaDB and actual data quality are not verified; installation requires approval. SHA-256 archive: 5bf180d348fa16b6a5d150238b7915755a1c724aa1f678a5054222ca1ce88843.
