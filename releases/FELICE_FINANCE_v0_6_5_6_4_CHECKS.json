@@ -1,0 +1,305 @@
+{
+  "release": "0.6.5.6.4",
+  "base_release": "0.6.5.6.3",
+  "target": "Rukovoditel 3.7.3",
+  "archive": "FELICE_FINANCE_v0_6_5_6_4_RETURN_WINDOW.tar.gz",
+  "archive_size": 19031,
+  "archive_sha256": "13188c799eabe25213f5a510f6a645cefb1dbb6b7516c0fc6e4d8b4c352c1ea8",
+  "payload_files": {
+    "felice_finance/assets/return_selection_window.js": {
+      "sha256": "854db971389d8238c0b03ad56fb5d469583c94e2627c9282b7b9bebe7b1b0548",
+      "size": 29359,
+      "before_sha256": null
+    },
+    "felice_finance/classes/return_selection_ui.php": {
+      "sha256": "919f47a7082235a5db60beb1ec02f804f5f43d8f5bf44fb88f09d815a74bb868",
+      "size": 23669,
+      "before_sha256": "530b2cca507e63831e224f4f0c5f47f9c32df9c2a880c1a7a88a4fb3f0eae37b"
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "d5bf5a46d1ea4cf7bb9543d8243f4e8ef596a21c9e7b3ba6b7b5359728f69303",
+      "size": 3574,
+      "before_sha256": "2d4e86d471a92d450145eafd3445b970928a5ed32768c59e76c545163b95e105"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "a368dd564b0578a0c583678b80924ac55a6d4847447d527e625189cf3d53ddfc",
+      "size": 9572,
+      "before_sha256": "0c394453536dd892f4f139af2c031c9bec7d4bce6f9c2ce192e7b1736c202e3b"
+    }
+  },
+  "validation": [
+    {
+      "group": "native_php_http",
+      "passed": 11,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "native_order_card_get_adds_single_read_only_launcher",
+          "ok": true
+        },
+        {
+          "name": "card_without_initial_links_retains_binding_for_late_native_buttons",
+          "ok": true
+        },
+        {
+          "name": "native_window_form_get_runs_record_acl_and_has_server_marker",
+          "ok": true
+        },
+        {
+          "name": "ordinary_modal_form_remains_nonwindow",
+          "ok": true
+        },
+        {
+          "name": "window_parameter_without_xhr_does_not_grant_window_marker",
+          "ok": true
+        },
+        {
+          "name": "ajax_order_fragment_does_not_add_global_launcher",
+          "ok": true
+        },
+        {
+          "name": "noncard_html_does_not_add_launcher",
+          "ok": true
+        },
+        {
+          "name": "json_response_does_not_add_launcher",
+          "ok": true
+        },
+        {
+          "name": "native_view_denial_does_not_add_launcher",
+          "ok": true
+        },
+        {
+          "name": "native_record_denial_does_not_add_launcher_or_form",
+          "ok": true
+        },
+        {
+          "name": "legacy_full_return_definition_does_not_offer_window_launcher",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "window_dom",
+      "passed": 16,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "opens_nonmodal_window_on_current_order_url_with_get_only",
+          "ok": true
+        },
+        {
+          "name": "actual_process_order_and_url_filter_leaves_other_links_untouched",
+          "ok": true
+        },
+        {
+          "name": "lazy_native_onclick_and_javascript_links_are_supported_exactly",
+          "ok": true
+        },
+        {
+          "name": "existing_native_process_form_outside_window_keeps_native_flow",
+          "ok": true
+        },
+        {
+          "name": "double_open_raises_one_window_and_does_not_repeat_get",
+          "ok": true
+        },
+        {
+          "name": "inert_native_form_mount_skips_all_native_inline_scripts_and_validator",
+          "ok": true
+        },
+        {
+          "name": "main_picker_asset_loads_once_then_uses_existing_protocol_1_1",
+          "ok": true
+        },
+        {
+          "name": "closed_loading_request_and_late_success_cannot_revive_window",
+          "ok": true
+        },
+        {
+          "name": "native_cancel_and_escape_restore_focus_without_leaving_order",
+          "ok": true
+        },
+        {
+          "name": "drag_and_all_eight_resize_handles_obey_viewport_bounds",
+          "ok": true
+        },
+        {
+          "name": "small_viewport_and_viewport_resize_keep_window_accessible",
+          "ok": true
+        },
+        {
+          "name": "only_selected_quantity_posts_once_and_busy_window_stays_single",
+          "ok": true
+        },
+        {
+          "name": "mismatched_or_blocked_native_form_never_initializes_picker",
+          "ok": true
+        },
+        {
+          "name": "uncertain_create_stays_open_and_retries_exact_same_token_and_payload",
+          "ok": true
+        },
+        {
+          "name": "card_tab_fragment_stays_in_url_while_window_opens",
+          "ok": true
+        },
+        {
+          "name": "later_native_process_form_keeps_its_own_id_validator_and_behavior",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "syntax",
+      "passed": 3,
+      "failed": 0,
+      "checks": [
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "classes/return_selection_ui.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "classes/return_selection_ui.php",
+          "ok": true
+        },
+        {
+          "runtime": "Node.js",
+          "file": "assets/return_selection_window.js",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "control_install_rollback",
+      "passed": 11,
+      "failed": 0,
+      "checks": [
+        {
+          "ok": true,
+          "case": "install_roundtrip",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.4",
+            "changed": 4
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 4
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "edited_base"
+        },
+        {
+          "ok": true,
+          "case": "absent_required_base"
+        },
+        {
+          "ok": true,
+          "case": "empty_required_base"
+        },
+        {
+          "ok": true,
+          "case": "extra_archive"
+        },
+        {
+          "ok": true,
+          "case": "identical_existing_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.4",
+            "changed": 3
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 3
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "complete_noop",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.4",
+            "changed": 0
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 0
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "rollback_modified_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.4",
+            "changed": 4
+          }
+        },
+        {
+          "ok": true,
+          "case": "new_conflict"
+        },
+        {
+          "ok": true,
+          "case": "empty_new_conflict"
+        },
+        {
+          "ok": true,
+          "case": "identical_existing_new",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.4",
+            "changed": 3
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 3
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        }
+      ]
+    }
+  ],
+  "total_passed": 41,
+  "total_failed": 0,
+  "method": {
+    "php_http": "PHP 8.3.36 HTTP-mode WASM, actual release helper and native module_top/process view. External service and authentication gates use explicit fixtures; card body uses the native portlet marker rather than the complete heavy info view.",
+    "dom": "Node.js 24.22.3, jsdom 26.1, jQuery 3.7, actual window and unchanged selector assets, server-generated native form. Network and pointer geometry use explicit fixtures.",
+    "syntax": "PHP 8.3.36 and PHP 8.4.27 helper lint; Node.js window asset syntax check.",
+    "control": "Actual FELICE CONTROL 0.9.75.2 installer with PHP 8.4.27 Phar, layered exact baseline .1 + .2 + .3, four-file install/rollback and conflict cases."
+  },
+  "limits": {
+    "real_browser_layout_tested": false,
+    "live_crm_database_used": false,
+    "live_server_installed": false
+  },
+  "automation": {
+    "existing_php_action_unchanged": true,
+    "javascript_in_form": "empty",
+    "javascript_on_submit": "empty",
+    "picker_api": "1.1.0",
+    "window_api": "1.0.0"
+  },
+  "unchanged": [
+    "return_selection.php business handler",
+    "return_selection.js selection and native POST",
+    "return_selection_guard.php",
+    "return_selection_bootstrap.js",
+    "customized includes/layout_bottom.php",
+    "financial calculations",
+    "other release channels"
+  ]
+}
