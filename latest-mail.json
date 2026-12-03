@@ -1,6 +1,7 @@
 {
   "schema": "felice.control.feed.v1",
   "module": "mail",
-  "status": "unpublished",
-  "message": "Пока нет опубликованного релиза Mail в формате felice.control.v1. После согласования релиза каталог будет обновлён."
+  "release": "0.2.50",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/ddf8c7aeaa11ac8964eaaae1efcdb45247411808/releases/FELICE_MAIL_v0_2_50_THREAD_BULK_ACTIONS_CONTROL.tar.gz",
+  "sha256": "e9e2eeb39d7114a6ccb8b4703ba30d46835785407310d2249cad4de2d355af2e"
 }
