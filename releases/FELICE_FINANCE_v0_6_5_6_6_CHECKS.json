@@ -1,0 +1,257 @@
+{
+  "release": "0.6.5.6.6",
+  "base_release": "0.6.5.6.5",
+  "archive": "FELICE_FINANCE_v0_6_5_6_6_RETURN_QUANTITY_SELECT.tar.gz",
+  "archive_size": 26351,
+  "archive_sha256": "c9bd0e2682f04820910e954921b48df5717ab2861deb296777a946bed9faa53b",
+  "payload_files": {
+    "felice_finance/assets/return_selection.js": {
+      "sha256": "03ed89c39f53c15ff7f83fcc08720822fb382fdaccf2ef9955f513d1a299dee9",
+      "size": 23242,
+      "before_sha256": "0b104365d6929902ee7aa2e8979d2e8951566d0f5de078ede7b605f3e1077086"
+    },
+    "felice_finance/assets/return_selection_bootstrap.js": {
+      "sha256": "b66baec90344c20b0f25d88ea496e590699139a3fa4ed8e513567e4a4b759269",
+      "size": 8014,
+      "before_sha256": "3d7abccc4c62c38546df5ebb37373dccb1ecd2c0c31848ea448c9db429a01b7d"
+    },
+    "felice_finance/assets/return_selection_window.js": {
+      "sha256": "a2deeb7e4e9485081e39995dec6f47ee87ba0f4e59af5b85637a312138da144b",
+      "size": 29849,
+      "before_sha256": "855b4ace7b915e4220099fb56c5c054d668f4289f5612f97e5b1d5488dfb3eff"
+    },
+    "felice_finance/classes/return_selection_ui.php": {
+      "sha256": "7d24fb7ab1c911f412ae3cddab1de0c876431beee58355f76f111a7d60023647",
+      "size": 23669,
+      "before_sha256": "084e20e2f6f5eb6796e7ce5be4a3c22cd158303f1fbe7313fa1eab6d0c2d7ab8"
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "1320af7d8f6866199b1c0fc8582195075eeb3c5919e8d36bb77d35318353045b",
+      "size": 3574,
+      "before_sha256": "1df15ef77780a3dff2f2f78c3587b77f9b5696ff56976613e5668a5bb95f6f28"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "e8987b663a9eaeea5804b48d6f6e2bcee0dede553d33ae331d9ad6889626b82d",
+      "size": 9665,
+      "before_sha256": "ee26a0c890a6b553399157c4f1644dfaf504d8a97a6d37bc580b54e883f97dfd"
+    }
+  },
+  "behavior": {
+    "initial_quantities_editable": true,
+    "initial_selection": "empty",
+    "nonblank_quantity": "select row and validate",
+    "empty_or_whitespace_quantity": "unselect row",
+    "manual_check_empty_row": "fill available quantity",
+    "manual_uncheck": "clear quantity",
+    "clear_all": "clear quantities and selection; keep inputs editable",
+    "invalid_nonempty_quantity": "keep selected, display error and block submit",
+    "during_create_or_unknown_result": "keep selection and quantity frozen; retry same token and payload"
+  },
+  "validation": [
+    {
+      "group": "quantity_selection_and_loader_compatibility",
+      "passed": 10,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "quantities_start_editable_and_nothing_is_selected",
+          "ok": true
+        },
+        {
+          "name": "input_and_change_events_select_nonblank_quantity_and_clear_empty_row",
+          "ok": true
+        },
+        {
+          "name": "manual_check_fills_available_and_manual_uncheck_clears_editable_quantity",
+          "ok": true
+        },
+        {
+          "name": "clear_all_clears_selection_but_every_quantity_remains_editable",
+          "ok": true
+        },
+        {
+          "name": "nonempty_invalid_zero_and_overavailable_remain_selected_and_cannot_create",
+          "ok": true
+        },
+        {
+          "name": "native_popup_typing_without_checkbox_posts_only_entered_rows",
+          "ok": true
+        },
+        {
+          "name": "known_create_rejection_restores_editability_for_selected_and_unselected_rows",
+          "ok": true
+        },
+        {
+          "name": "busy_uncertain_and_completed_locks_preserve_exact_retry_payload",
+          "ok": true
+        },
+        {
+          "name": "popup_loader_rejects_old_same_protocol_build_and_uses_new_cache_and_promise",
+          "ok": true
+        },
+        {
+          "name": "native_fallback_loader_requires_new_build_and_does_not_join_old_loading_request",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "syntax",
+      "passed": 8,
+      "failed": 0,
+      "checks": [
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "classes/return_selection_ui.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "application_top.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "classes/return_selection_ui.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "application_top.php",
+          "ok": true
+        },
+        {
+          "runtime": "Node.js",
+          "file": "assets/return_selection.js",
+          "ok": true
+        },
+        {
+          "runtime": "Node.js",
+          "file": "assets/return_selection_bootstrap.js",
+          "ok": true
+        },
+        {
+          "runtime": "Node.js",
+          "file": "assets/return_selection_window.js",
+          "ok": true
+        },
+        {
+          "runtime": "Python JSON parser",
+          "file": "module_manifest.json",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "control_install_rollback",
+      "passed": 8,
+      "failed": 0,
+      "checks": [
+        {
+          "ok": true,
+          "case": "install_roundtrip",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.6",
+            "changed": 6
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 6
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "edited_base"
+        },
+        {
+          "ok": true,
+          "case": "absent_required_base"
+        },
+        {
+          "ok": true,
+          "case": "empty_required_base"
+        },
+        {
+          "ok": true,
+          "case": "extra_archive"
+        },
+        {
+          "ok": true,
+          "case": "identical_existing_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.6",
+            "changed": 5
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 5
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "complete_noop",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.6",
+            "changed": 0
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 0
+          },
+          "before_hashes_match_baseline": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "rollback_modified_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.6",
+            "changed": 6
+          }
+        }
+      ]
+    }
+  ],
+  "total_passed": 26,
+  "total_failed": 0,
+  "method": {
+    "ui": "Actual release picker, popup loader and native fallback loader, actual PHP form decoration and process button rendering, protocol1.1 preview fixture. Node.js24.22.3/jsdom network and geometry adapters.",
+    "native_source_provenance": "Process renderer from supplied Rukovoditel Extension3.7.3; HTML/URL helper functions from official historical core2.2.1. Not a captured DOM from the user server.",
+    "syntax": "PHP8.3.36 and8.4.27, Node.js syntax checks, JSON parser.",
+    "control": "Actual FELICE CONTROL0.9.75.2 installer with PHP8.4.27/Phar and exact layered baseline .1/.2/.3/.4/.5."
+  },
+  "limits": {
+    "real_browser_session": false,
+    "live_crm_database_used": false,
+    "live_server_installed": false
+  },
+  "compatibility": {
+    "protocol_version": "1.1.0",
+    "ui_build": "0.6.5.6.6",
+    "window_api": "1.0.2",
+    "schema_version": 22,
+    "existing_php_action_unchanged": true,
+    "javascript_in_form": "empty",
+    "javascript_on_submit": "empty",
+    "existing_initialized_form_state_preserved": true,
+    "old_same_protocol_asset_rejected_by_build_check": true,
+    "pending_asset_request_isolated_by_build": true
+  },
+  "unchanged": [
+    "financial backend and return calculations",
+    "native POST ACL and CSRF",
+    "FIFO quantity distribution",
+    "nonce and idempotent retry",
+    "floating window geometry and native direct button capture",
+    "customized includes/layout_bottom.php",
+    "other release channels"
+  ]
+}
