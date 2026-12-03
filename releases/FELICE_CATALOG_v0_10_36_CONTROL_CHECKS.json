@@ -1,0 +1,201 @@
+{
+  "catalog_release": "0.10.36",
+  "catalog_base_release": "0.10.35",
+  "control_release": "0.9.78.1",
+  "verified_at_utc": "2026-12-03T18:17:57.467213+00:00",
+  "catalog_suites": [
+    {
+      "name": "overwrite_results",
+      "passed": 67,
+      "failed": 0,
+      "scope": "Real isolated MariaDB with unchanged production inventory, ledger guards and native address traits; CRM service adapters. Full V7 CRM posting is not executed by this suite."
+    },
+    {
+      "name": "inventory_cell_merge_results",
+      "passed": 26,
+      "failed": 0,
+      "scope": "Focused integration of production selected-inventory and native-cell relocation traits on real MariaDB; CRM service adapters."
+    },
+    {
+      "name": "revision_money_results",
+      "passed": 18,
+      "failed": 0,
+      "scope": "Decimal, money and full movement-verification closures extracted verbatim from V7; external relation query adapter returns no competing relation. Does not claim live CRM process execution."
+    }
+  ],
+  "catalog_passed": 111,
+  "catalog_failed": 0,
+  "catalog_syntax": {
+    "php_files": 22,
+    "native_action_files": 1,
+    "php_runtime": "8.4.28",
+    "javascript_blocks": 2,
+    "javascript_scope": "Changed inventory and setup inline scripts; PHP substitutions replaced with null for syntax checking.",
+    "class_loaded": "0.10.36"
+  },
+  "updater_runtime": "PHP 8.4.27 with real PharData; no CRM or network execution",
+  "updater_passed": 23,
+  "updater_failed": 0,
+  "updater_cases": [
+    {
+      "case": "bootstrap",
+      "passed": true
+    },
+    {
+      "case": "channels",
+      "passed": true
+    },
+    {
+      "case": "catalog_roundtrip",
+      "passed": true
+    },
+    {
+      "case": "edited_base",
+      "passed": true
+    },
+    {
+      "case": "missing_version",
+      "passed": true
+    },
+    {
+      "case": "wrong_base",
+      "passed": true
+    },
+    {
+      "case": "downgrade",
+      "passed": true
+    },
+    {
+      "case": "symlink_target",
+      "passed": true
+    },
+    {
+      "case": "repeat_noop",
+      "passed": true
+    },
+    {
+      "case": "rollback_modified",
+      "passed": true
+    },
+    {
+      "case": "independent_rollbacks",
+      "passed": true
+    },
+    {
+      "case": "action_install",
+      "passed": true
+    },
+    {
+      "case": "action_cancel",
+      "passed": true
+    },
+    {
+      "case": "action_csrf",
+      "passed": true
+    },
+    {
+      "case": "action_wrong_channel",
+      "passed": true
+    },
+    {
+      "case": "new_conflict",
+      "passed": true
+    },
+    {
+      "case": "bad_archive_extra",
+      "passed": true
+    },
+    {
+      "case": "bad_archive_hash",
+      "passed": true
+    },
+    {
+      "case": "bad_archive_version",
+      "passed": true
+    },
+    {
+      "case": "bad_archive_base",
+      "passed": true
+    },
+    {
+      "case": "bad_archive_foreign",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_keep",
+      "passed": true
+    },
+    {
+      "case": "catalog_roundtrip",
+      "passed": true
+    }
+  ],
+  "verified_sequence": "Control 0.9.75.2 / HUB 0.9.78 -> bootstrap Control 0.9.78.1 -> new PHP request -> Catalog 0.10.35 to 0.10.36 -> exact file rollback to 0.10.35",
+  "catalog_delta_files": [
+    "felice_catalog/FELICE_REVISION_COMPLETE_V7.txt",
+    "felice_catalog/README_INVENTORY_0.10.36.txt",
+    "felice_catalog/VERIFY_0.10.36.json",
+    "felice_catalog/includes/catalog.php",
+    "felice_catalog/includes/inventory.php",
+    "felice_catalog/includes/inventory_locations.php",
+    "felice_catalog/modules/catalog/actions/setup.php",
+    "felice_catalog/modules/catalog/views/inventory.php",
+    "felice_catalog/modules/catalog/views/setup.php"
+  ],
+  "catalog_full_files": 39,
+  "artifacts": {
+    "FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.tar.gz": {
+      "sha256": "34d8818702b57c5724fe0c392af226d79a29ab4bf4486ab43a2ae8aafeeaf92a",
+      "size": 131462
+    },
+    "FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.zip": {
+      "sha256": "659e63b0f763c7728b4068a03a2a860383caee5c8e89c5edd9f10f4d1b7cb5de",
+      "size": 302808
+    },
+    "FELICE_CONTROL_v0_9_78_1_CATALOG_CHANNEL.tar.gz": {
+      "sha256": "f0fdb2fb2ba126df4e70b271d3478db013678777fcf97a5f7b6780106702e642",
+      "size": 12444
+    },
+    "FELICE_CONTROL_v0_9_78_1_CATALOG_CHANNEL_MANUAL.zip": {
+      "sha256": "83326cd647b30f99668fe86d5b688af6671b524a75a64abd2d4ff0e81ab37d83",
+      "size": 13859
+    }
+  },
+  "catalog_files_sha256": {
+    "FELICE_REVISION_COMPLETE_V7.txt": "33d04bc4fc3b3e5f878d1f4ac95241773da4cc750901aef05ee9aa68815df563",
+    "README_INVENTORY_0.10.36.txt": "8830d6335109ff3ab87027aab291bb33fab350950b101ca91d6211ea35af7b1e",
+    "assets/pricelist.css": "25ccccec26f599fe3397234aeaec9e69d9b626ffb8c793c6e0ecf9e2268bceca",
+    "assets/pricelist.js": "23556b410ae7de533899eb339798c2d92303682744ac09de7b3fc96199012145",
+    "endpoint/felice_catalog_sync.php": "36ef529731813517a0f3035e68fb0c6d122df0c3df8007f68e03d8f19e09398f",
+    "includes/catalog.php": "be1de8a8921b6bc91c7d5ab50d175c16665f11ab75066e3daaad1ee714057e6e",
+    "includes/integration.php": "62c049d8b0064244fd51c6fdf8d52aa26bb67818cfe878ec3f67e8156348378b",
+    "includes/inventory.php": "e3da2f7c68cc335da1adc92c682a0fd06544c5e18fe45faf12b0c8bfbc1b2828",
+    "includes/inventory_guard.php": "da706dbb58f75e1a45e60110c6950aeda771831094e40556e9f9ae2f75db8505",
+    "includes/inventory_locations.php": "290938ddcae681cb0f919928d4c8998a5b50bfb0505e0be28643be24b097b3ae",
+    "includes/layout_bottom.php": "8f5c50db95bedad7b6a7fdeb7f068595293e80019ad7a64904ce597ddac23d72",
+    "includes/pdf_runtime.php": "09afa06408546dfa86e4ad35b18a7d2a13b545c8b04d4a4759832c7c738d90e5",
+    "includes/pricelist.php": "e3b1268dd82d19c6ae2fbc0d07b4acce9d2652ea9744e1b9687ccc3c058d3185",
+    "includes/product_locations.php": "2c381b68c39085dfdc0610c05064279e9056e0f694b001740c4778f365ea6afe",
+    "layout_bottom.php": "6581deef3d441de9037dcc999e7d0ec3ee1306465c9dbb13545889df0055e904",
+    "menu.php": "ad0c35921e4652fcea7e7fda3ef61b891cbec77b9fd506aaf563ea405b68418a",
+    "modules/catalog/actions/api.php": "ab494311839166e9d465e426cf9cb565ba0bd212b13a09ddbe794830f732c4d6",
+    "modules/catalog/actions/index.php": "9aeda78b9369b70d6fa0800d8b5beeccf3bbb5955449ffc87272183545fdf6ef",
+    "modules/catalog/actions/inventory.php": "91f642dece1f300bf30c3f09c604dc5c29ccfe0755c83749068d3344d32ab907",
+    "modules/catalog/actions/inventory_print.php": "8f992bade9affd8d7ee6557be8de4ba7729c0892901132c8c267e2e0081f7dcf",
+    "modules/catalog/actions/pricelist.php": "263ab856bd1023e2b9b2f4a5704e3140c80a90544527e90d44ed187c2f4e8fd2",
+    "modules/catalog/actions/setup.php": "5199413cef9fdb7491a764b1f9a48864650ff5c8d45ab6543e5370168fafc510",
+    "modules/catalog/views/index.php": "cb82db54a3bb10c0c53adfebee27b3b589f9b18dba60d18c373d61133516314b",
+    "modules/catalog/views/inventory.php": "054fc20029d338e13beed0b660a79f03eb6920b4c60c032e0046c83d7d2e5e61",
+    "modules/catalog/views/setup.php": "32cb3d4fcff7c1b01bb785b4211dacd157dd569d9d92d41f8d48470c08827781",
+    "public_sync.php": "641c8c2604e05ac6dd5573154c7360ed4d3f0790197aee189e457031736518a3"
+  },
+  "native_process": "FELICE_REVISION_COMPLETE_V7",
+  "native_process_sha256": "33d04bc4fc3b3e5f878d1f4ac95241773da4cc750901aef05ee9aa68815df563",
+  "limits": [
+    "Isolated fixture MariaDB and actual production traits with CRM ACL, item and field service adapters; no live user CRM access or production writes.",
+    "V7 money and movement-verification closures extracted verbatim; not a full live CRM process run. V7 bytes match the latest supplied file.",
+    "No production browser or physical printer was used. This change modifies help and confirmation copy only in the inventory UI.",
+    "Control bootstrap and final TAR.GZ install/rollback are verified separately; see GitHub release verification report.",
+    "Updater tests exercised local files through actual PHP/PharData/native updater, without a live GitHub HTTP download or access to the user CRM."
+  ]
+}

@@ -6,25 +6,26 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 
 | Component | Catalog | State |
 | --- | --- | --- |
-| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.76 |
+| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.78 |
 | FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.6 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
+| Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.36 for 0.10.35 PARTIAL_INVENTORY |
 
-Control Center **0.9.75.2** provides three separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback.
+Control Center **0.9.78.1** provides four separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback. Catalog shows its installed version without executing the Catalog plugin.
 
-To upgrade an existing Control Center 0.9.75.1 **before** updating Agent, paste this direct archive URL into the old "Ссылка на релиз HUB, FINANCE или Mail" field and select Check Update, followed by Install:
+To enable the Catalog channel in an existing Control Center, paste this direct archive URL into the release-link field and select Check Update, followed by Install:
 
-`https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_HUB_v0_9_75_2_CONTROL_THREE_CHANNELS.tar.gz`
+`https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_CONTROL_v0_9_78_1_CATALOG_CHANNEL.tar.gz`
 
-For convenience the controller-specific feed is [latest-control.json](latest-control.json). The original [latest.json](latest.json) **remains the legacy FINANCE feed** so older installations continue working. Do not change it to HUB or Mail.
+The older interface identifies this bootstrap as **HUB**, because it uses the native package format. The package replaces only three Control files; HUB/Agent files, their private manifest and installed Agent version are preserved. The verified sequence is Control 0.9.75.2 on HUB 0.9.78 → Control 0.9.78.1 → Catalog 0.10.35 to 0.10.36. Refresh the page after installing Control, then use the new Catalog panel. See [Control installation notes](releases/FELICE_CONTROL_v0_9_78_1_NOTES.md).
 
-Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 is checked when present, and individual files are integrity-checked by the installer. FINANCE and Mail generic packages support before-file SHA-256 safeguards. Installations are **explicitly approved by an administrator**, never automatic. Packages are **not digitally signed**: SHA-256 detects tampering relative to the feed, but the feed must be trusted.
+For convenience the controller-specific feed is [latest-control.json](latest-control.json). The original [latest.json](latest.json) **remains the legacy FINANCE feed** so older installations continue working. Do not change it to HUB, Mail or Catalog.
+
+Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 is checked when present, and individual files are integrity-checked by the installer. FINANCE, Mail and Catalog generic packages support before-file SHA-256 safeguards. Catalog additionally checks its base release and the version in its payload. Installations are **explicitly approved by an administrator**, never automatic. Packages are **not digitally signed**: SHA-256 detects tampering relative to the feed, but the feed must be trusted.
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
 **FINANCE:** 0.6.5.6.6 allows entering return quantities immediately: nonempty input selects the item and clearing the field removes it from the return. Manual checkbox selection remains available in the movable, resizable window. Install over verified 0.6.5.6.5. The existing PHP action stays compatible and both process JavaScript fields stay empty. See [release notes](releases/FELICE_FINANCE_v0_6_5_6_6_NOTES.md). Native permissions, return validation, retry protection and expected-before-file checks are preserved.
 
-
-
-
+**Catalog:** 0.10.36 replaces the counted warehouse's cells with the inventory result in native product field 27/247 while preserving other warehouses. Uncounted rows remain untouched. Includes the unchanged latest revision action V7; updating plugin files does not edit CRM automation code. The guarded TAR.GZ targets the verified 0.10.35 PARTIAL_INVENTORY build; a full manual ZIP is also available. See [Catalog release notes](releases/FELICE_CATALOG_v0_10_36_NOTES.md) and [verification](releases/FELICE_CATALOG_v0_10_36_CONTROL_CHECKS.json).
 
