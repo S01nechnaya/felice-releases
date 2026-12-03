@@ -1,7 +1,7 @@
 {
   "schema": "felice.control.feed.v1",
   "module": "mail",
-  "release": "0.2.50",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/ddf8c7aeaa11ac8964eaaae1efcdb45247411808/releases/FELICE_MAIL_v0_2_50_THREAD_BULK_ACTIONS_CONTROL.tar.gz",
-  "sha256": "e9e2eeb39d7114a6ccb8b4703ba30d46835785407310d2249cad4de2d355af2e"
+  "release": "0.2.50.1",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/7c81e51843626d47076cbd9d92c97762769a70d5/releases/FELICE_MAIL_v0_2_50_1_CONTROL_COMPAT.tar.gz",
+  "sha256": "2cdb37fe106cb30c5badedc63fb5cee626a4e702d9ba39db5cf12828413f52b7"
 }
