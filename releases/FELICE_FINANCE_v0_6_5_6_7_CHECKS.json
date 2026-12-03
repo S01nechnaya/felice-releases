@@ -1,0 +1,259 @@
+{
+  "release": "0.6.5.6.7",
+  "base_release": "0.6.5.6.6",
+  "archive": "FELICE_FINANCE_v0_6_5_6_7_ORDER_CHECK_DETAILS.tar.gz",
+  "archive_size": 13061,
+  "archive_sha256": "6eb3de7c04bb4bbcd8a46e49d86053920819e9ee6a08c227ec917b3c593534b0",
+  "payload_files": {
+    "felice_finance/classes/counterparties.php": {
+      "sha256": "6682dd7a5967e8f26a8c8a9d74ea180aa9f740c34bc74a0f8c7773905d2e7bc7",
+      "size": 13756,
+      "before_sha256": "f922aa417db1ddff681c5b166d3ed43d10b7c9d90fa8e2fe8ccede783a368bdd"
+    },
+    "felice_finance/modules/counterparty/views/index.php": {
+      "sha256": "69a77f2df23ec60c2974e23486290f7222bb4647d49a58a720f9ab9ea5eae29a",
+      "size": 23591,
+      "before_sha256": "46cefdc868cf5b4f0c7a67df1aba3c82a349be2ff23dc1e13851a1e5eddb538d"
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "b57b4dd64585069aa5f671612b033c429e8b1b22115927eeeeb12c62ac41d46d",
+      "size": 3574,
+      "before_sha256": "1320af7d8f6866199b1c0fc8582195075eeb3c5919e8d36bb77d35318353045b"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "af3fde1b0a0f98bbacb653d29f313fe1edf1dc4a3408b17817f1792c8a99a741",
+      "size": 9723,
+      "before_sha256": "e8987b663a9eaeea5804b48d6f6e2bcee0dede553d33ae331d9ad6889626b82d"
+    }
+  },
+  "behavior": {
+    "diagnostics_source": "The same per-order branches that increment the existing failed_orders counter.",
+    "diagnostics_fields": [
+      "native order heading and link",
+      "internal order ID",
+      "date",
+      "financial check reason"
+    ],
+    "financial_filters": "Unchanged; failed-order diagnostics remain visible independently of the selected filter.",
+    "general_failure": "Incomplete check; no fictitious order ID or count.",
+    "hidden_order": "Aggregate count only; native record access checked before diagnostic rendering.",
+    "detailed_warnings": "Administrator only; dynamic text escaped.",
+    "payment_details": "Existing finance ACL and order-to-counterparty binding.",
+    "financial_totals_calls_per_order": 1,
+    "database_writes_from_new_diagnostics": 0
+  },
+  "validation": [
+    {
+      "group": "counterparty_diagnostics",
+      "passed": 13,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "baseline_reproduction_and_filtered_error_orders_visible",
+          "ok": true
+        },
+        {
+          "name": "unchanged_financial_filters_and_totals_called_once",
+          "ok": true
+        },
+        {
+          "name": "empty_main_table_and_false_totals_keep_identifiable_failures",
+          "ok": true
+        },
+        {
+          "name": "diagnostics_available_on_all_existing_tabs",
+          "ok": true
+        },
+        {
+          "name": "healthy_and_nonerror_warnings_do_not_create_diagnostics",
+          "ok": true
+        },
+        {
+          "name": "dds_only_warning_retained_without_fictitious_order",
+          "ok": true
+        },
+        {
+          "name": "headings_reasons_and_admin_warnings_are_escaped",
+          "ok": true
+        },
+        {
+          "name": "warning_normalization_and_invalid_data_fallback",
+          "ok": true
+        },
+        {
+          "name": "nonadmin_keeps_reason_without_restricted_return_identifiers",
+          "ok": true
+        },
+        {
+          "name": "native_record_acl_hides_id_reason_heading_and_details",
+          "ok": true
+        },
+        {
+          "name": "entity_assigned_and_record_denials_show_counts_only",
+          "ok": true
+        },
+        {
+          "name": "payment_details_respect_finance_acl_and_counterparty_binding",
+          "ok": true
+        },
+        {
+          "name": "global_failures_explain_incomplete_check_without_fake_order",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "syntax",
+      "passed": 7,
+      "failed": 0,
+      "checks": [
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "classes/counterparties.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "modules/counterparty/views/index.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "application_top.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "classes/counterparties.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "modules/counterparty/views/index.php",
+          "ok": true
+        },
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "application_top.php",
+          "ok": true
+        },
+        {
+          "runtime": "Python JSON parser",
+          "file": "module_manifest.json",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "group": "control_install_rollback",
+      "passed": 8,
+      "failed": 0,
+      "checks": [
+        {
+          "ok": true,
+          "case": "install_roundtrip",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.7",
+            "changed": 4
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 4
+          },
+          "expected_changed": 4,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "edited_base"
+        },
+        {
+          "ok": true,
+          "case": "absent_required_base"
+        },
+        {
+          "ok": true,
+          "case": "empty_required_base"
+        },
+        {
+          "ok": true,
+          "case": "extra_archive"
+        },
+        {
+          "ok": true,
+          "case": "identical_existing_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.7",
+            "changed": 3
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 3
+          },
+          "expected_changed": 3,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "complete_noop",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.7",
+            "changed": 0
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 0
+          },
+          "expected_changed": 0,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true
+        },
+        {
+          "ok": true,
+          "case": "rollback_modified_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.7",
+            "changed": 4
+          }
+        }
+      ]
+    }
+  ],
+  "total_passed": 28,
+  "total_failed": 0,
+  "method": {
+    "behavior": "Actual counterparty aggregation, action/view and existing native/payment ACL helpers, using identical effective .1 UI support for baseline and candidate. PHP8.4.27 with synthetic read-only database/totals/user-access adapters; HTML inspected through jsdom.",
+    "url_helpers": "Official historical core HTML/URL helpers; not a captured current CRM DOM.",
+    "syntax": "PHP8.3.36 and8.4.27 plus JSON parser.",
+    "control": "Actual FELICE CONTROL0.9.75.2 installer with PHP8.4.27/Phar. Composite installed .1 snapshot from original module files and verified .1 target bytes, followed by exact .2-.6 overlays. Every .2-.7 before-file hash is verified. This does not assert historical .1 installation against the original snapshot."
+  },
+  "limits": {
+    "real_browser_session": false,
+    "live_crm_database_used": false,
+    "live_server_installed": false,
+    "actual_problem_order_ids_identified": false,
+    "unchanged_financial_algorithms_revalidated": false
+  },
+  "compatibility": {
+    "schema_version": 22,
+    "engine_version": "3.0.0",
+    "existing_php_action_unchanged": true,
+    "return_ui_build": "0.6.5.6.6",
+    "return_quantity_selection_preserved": true,
+    "javascript_in_form": "empty",
+    "javascript_on_submit": "empty",
+    "original_financial_rows_totals_and_counters_preserved": true
+  }
+}

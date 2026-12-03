@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.78 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.6 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.7 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.36 for 0.10.35 PARTIAL_INVENTORY |
 
@@ -25,7 +25,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** 0.6.5.6.6 allows entering return quantities immediately: nonempty input selects the item and clearing the field removes it from the return. Manual checkbox selection remains available in the movable, resizable window. Install over verified 0.6.5.6.5. The existing PHP action stays compatible and both process JavaScript fields stay empty. See [release notes](releases/FELICE_FINANCE_v0_6_5_6_6_NOTES.md). Native permissions, return validation, retry protection and expected-before-file checks are preserved.
+**FINANCE:** 0.6.5.6.7 shows the specific orders counted by the counterparty financial-check warning. The card includes native order links and reasons, independent of the current balance filter, with record permissions and separate general loading errors. Install over verified 0.6.5.6.6. Financial totals and the existing quantity-first return window are preserved; no automation code changes are needed. See [release notes](releases/FELICE_FINANCE_v0_6_5_6_7_NOTES.md) and [verification](releases/FELICE_FINANCE_v0_6_5_6_7_CHECKS.json).
 
 **Catalog:** 0.10.36 replaces the counted warehouse's cells with the inventory result in native product field 27/247 while preserving other warehouses. Uncounted rows remain untouched. Includes the unchanged latest revision action V7; updating plugin files does not edit CRM automation code. The guarded TAR.GZ targets the verified 0.10.35 PARTIAL_INVENTORY build; a full manual ZIP is also available. See [Catalog release notes](releases/FELICE_CATALOG_v0_10_36_NOTES.md) and [verification](releases/FELICE_CATALOG_v0_10_36_CONTROL_CHECKS.json).
 
