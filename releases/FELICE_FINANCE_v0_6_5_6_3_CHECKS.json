@@ -1,0 +1,309 @@
+{
+  "module": "finance",
+  "release": "0.6.5.6.3",
+  "baseline_release": "0.6.5.6.2",
+  "archive": "FELICE_FINANCE_v0_6_5_6_3_RETURN_LAUNCH_FIX.tar.gz",
+  "archive_sha256": "28ebcf60f3e7ec06f9df87abe664513641a669ba364be2ea2d34fc21c859816a",
+  "runtime_files": {
+    "felice_finance/classes/return_selection_ui.php": {
+      "sha256": "530b2cca507e63831e224f4f0c5f47f9c32df9c2a880c1a7a88a4fb3f0eae37b",
+      "size": 18000,
+      "before_sha256": "cb2312d502232e1754e10be2bd1d6d660229385a793a9215646fd0be932536b7"
+    },
+    "felice_finance/assets/return_selection_bootstrap.js": {
+      "sha256": "3d7abccc4c62c38546df5ebb37373dccb1ecd2c0c31848ea448c9db429a01b7d",
+      "size": 7960,
+      "before_sha256": "00ea4f8ea904a1a600bcaabdab6e391b08812a1830a79f1829afa0a86e063e60"
+    },
+    "felice_finance/extensions/return_selection_guard.php": {
+      "sha256": "9302c6f73864a9d2f79373704dcfb59ee3d4f707f188246e6a9ed8aeea5639d8",
+      "size": 3841,
+      "before_sha256": "fee94a01fe7e1288b42bdd729e630d848b730293ea5da5ad76b3fad4b514e537"
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "2d4e86d471a92d450145eafd3445b970928a5ed32768c59e76c545163b95e105",
+      "size": 3574,
+      "before_sha256": "2dca3ed04c9ddd0a2b94d936e0440aaa74d55080a296a1cd1ea7e3a01c5c7c11"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "0c394453536dd892f4f139af2c031c9bec7d4bce6f9c2ce192e7b1736c202e3b",
+      "size": 9459,
+      "before_sha256": "2c3ab061347b43a5917d580cd728b226a3f5e1a036375f254af6eeb958f2b41f"
+    }
+  },
+  "regression": "Native direct action=run launch without confirmation text returned raw JSON; it now redirects to the native selection form without executing the process.",
+  "suites": {
+    "http_navigation": {
+      "runtime": "PHP 8.3.36 HTTP-mode WASM",
+      "method": "Actual production guard, native module_top.php, actions/processes.php and views/processes.php. DB and external CRM services are read-only fixtures. Native processes::run is a marker; actual return backend is covered separately.",
+      "checks": [
+        {
+          "name": "reproduce_06562_get_run_without_mode_returns_raw_json",
+          "ok": true
+        },
+        {
+          "name": "reproduce_06562_post_run_without_mode_returns_raw_json",
+          "ok": true
+        },
+        {
+          "name": "native_button_navigation_redirects_to_fullpage_selector_without_engine",
+          "ok": true
+        },
+        {
+          "name": "post_without_mode_uses_post_redirect_get_and_human_fallback",
+          "ok": true
+        },
+        {
+          "name": "query_mode_create_cannot_execute_any_operation",
+          "ok": true
+        },
+        {
+          "name": "follow_redirect_runs_native_item_view_acl_and_renders_one_picker",
+          "ok": true
+        },
+        {
+          "name": "repeated_navigation_has_no_engine_writes_or_duplicate_picker",
+          "ok": true
+        },
+        {
+          "name": "ajax_navigation_retains_modal_mode_and_native_cancel",
+          "ok": true
+        },
+        {
+          "name": "outer_authentication_gate_is_respected_fixture",
+          "ok": true
+        },
+        {
+          "name": "native_view_denial_redirects_before_render",
+          "ok": true
+        },
+        {
+          "name": "native_item_visibility_denial_redirects_before_render",
+          "ok": true
+        },
+        {
+          "name": "native_process_acl_blocks_preview_before_engine",
+          "ok": true
+        },
+        {
+          "name": "protocol_1_1_preview_passes_native_acl_unchanged",
+          "ok": true
+        },
+        {
+          "name": "protocol_1_1_create_passes_native_acl_unchanged",
+          "ok": true
+        },
+        {
+          "name": "preview_without_csrf_is_rejected_before_engine",
+          "ok": true
+        },
+        {
+          "name": "bulk_context_does_not_redirect_or_run",
+          "ok": true
+        },
+        {
+          "name": "mismatched_post_order_does_not_redirect_or_run",
+          "ok": true
+        },
+        {
+          "name": "legacy_full_return_get_is_blocked_before_engine",
+          "ok": true
+        },
+        {
+          "name": "legacy_full_return_post_is_blocked_before_engine",
+          "ok": true
+        }
+      ],
+      "passed": 19,
+      "failed": 0
+    },
+    "interface": {
+      "runtime": "v24.22.3",
+      "method": "Real PHP-transformed native HTML, .3 bootstrap and unchanged .2 main UI asset, actual backend 1.1 preview fixture in jsdom. Native jQuery validator and network are fixtures.",
+      "checks": [
+        {
+          "name": "fullpage_initializes_without_custom_js_and_creates_no_document_on_open",
+          "ok": true
+        },
+        {
+          "name": "fullpage_cancel_and_top_back_link_clear_native_unload_prompt",
+          "ok": true
+        },
+        {
+          "name": "asset_failure_keeps_native_submit_blocked_and_back_navigation_available",
+          "ok": true
+        },
+        {
+          "name": "late_crm_jquery_dependency_initializes_once_after_load",
+          "ok": true
+        },
+        {
+          "name": "missing_crm_dependencies_stays_blocked_and_cancel_still_works",
+          "ok": true
+        },
+        {
+          "name": "duplicate_loader_and_api_init_do_not_duplicate_picker_or_preview",
+          "ok": true
+        },
+        {
+          "name": "fullpage_selection_keeps_1_1_ajax_contract_and_no_native_submit",
+          "ok": true
+        },
+        {
+          "name": "modal_cancel_and_reopen_preserve_one_init_per_native_form",
+          "ok": true
+        }
+      ],
+      "passed": 8,
+      "failed": 0
+    },
+    "syntax": {
+      "checks": [
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "classes/return_selection_ui.php",
+          "ok": true,
+          "output": "No syntax errors detected in release/felice_finance/classes/return_selection_ui.php\n"
+        },
+        {
+          "runtime": "PHP 8.3.36",
+          "file": "extensions/return_selection_guard.php",
+          "ok": true,
+          "output": "No syntax errors detected in release/felice_finance/extensions/return_selection_guard.php\n"
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "classes/return_selection_ui.php",
+          "ok": true,
+          "output": "No syntax errors detected in release/felice_finance/classes/return_selection_ui.php\n"
+        },
+        {
+          "runtime": "PHP 8.4.27",
+          "file": "extensions/return_selection_guard.php",
+          "ok": true,
+          "output": "No syntax errors detected in release/felice_finance/extensions/return_selection_guard.php\n"
+        },
+        {
+          "runtime": "Node.js",
+          "file": "assets/return_selection_bootstrap.js",
+          "ok": true,
+          "output": ""
+        }
+      ],
+      "passed": 5,
+      "failed": 0
+    },
+    "control_installer": {
+      "runtime": "PHP 8.4.27 with actual Phar extension",
+      "checks": [
+        {
+          "ok": true,
+          "case": "install_roundtrip",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.3",
+            "changed": 5
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 5
+          },
+          "expected_changed": 5,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true,
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "edited_base",
+          "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/classes/return_selection_ui.php",
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "absent_required_base",
+          "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/classes/return_selection_ui.php",
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "empty_required_base",
+          "rejection": "Файл на сервере отличается от ожидаемой версии: felice_finance/classes/return_selection_ui.php",
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "extra_archive",
+          "rejection": "Неверный список файлов",
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "identical_existing_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.3",
+            "changed": 4
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 4
+          },
+          "expected_changed": 4,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true,
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "complete_noop",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.3",
+            "changed": 0
+          },
+          "rollback": {
+            "kind": "finance",
+            "restored": 0
+          },
+          "expected_changed": 0,
+          "before_hashes_match_baseline": true,
+          "layout_preserved": true,
+          "ui_preserved": true,
+          "exact_tree_restored": true,
+          "exit_code": 0
+        },
+        {
+          "ok": true,
+          "case": "rollback_modified_target",
+          "installed": {
+            "kind": "finance",
+            "release": "0.6.5.6.3",
+            "changed": 5
+          },
+          "rejection": "Файл изменён после установки — откат остановлен",
+          "exit_code": 0
+        }
+      ],
+      "passed": 8,
+      "failed": 0
+    }
+  },
+  "unchanged": [
+    "Return calculation and draft creation backend from 0.6.5.6.2",
+    "Main selection UI asset and API 1.1.0",
+    "Existing PHP action from 0.6.5.6.2",
+    "Database schema and stored automation settings"
+  ],
+  "limits": [
+    "Global authentication boot is not available in the supplied CRM source; its outer gate is explicitly a fixture.",
+    "No live CRM session or production database was used.",
+    "DOM and network use jsdom/fixtures; no live browser session was used.",
+    "Control install/rollback runs use temporary copies, not the customer server."
+  ],
+  "installed_on_customer_server": false
+}

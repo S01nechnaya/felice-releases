@@ -1,7 +1,7 @@
 {
   "schema": "felice.control.feed.v1",
   "module": "finance",
-  "release": "0.6.5.6.2",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_5_6_2_RETURN_SELECTION.tar.gz",
-  "sha256": "18842668dbe0db092911aaf1b228366c0a43502fb11a7d2ec35b71c17bac87de"
+  "release": "0.6.5.6.3",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_5_6_3_RETURN_LAUNCH_FIX.tar.gz",
+  "sha256": "28ebcf60f3e7ec06f9df87abe664513641a669ba364be2ea2d34fc21c859816a"
 }

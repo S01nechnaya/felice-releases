@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.76 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.2 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.3 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 
 Control Center **0.9.75.2** provides three separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback.
@@ -22,5 +22,6 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** 0.6.5.6.2 adds product and quantity selection to the native customer-return process. The form script is supplied by the module; both JavaScript fields in the process stay empty. Install over verified 0.6.5.6.1, then replace the PHP action and enable its confirmation dialog as described in [release notes](releases/FELICE_FINANCE_v0_6_5_6_2_NOTES.md). The update preserves customized `includes/layout_bottom.php`; expected-before-file checks remain in force.
+**FINANCE:** 0.6.5.6.3 fixes direct customer-return automation launches: the native selection form opens even when confirmation text is empty. Install over verified 0.6.5.6.2. The PHP action from 0.6.5.6.2 stays compatible and both process JavaScript fields stay empty. See [release notes](releases/FELICE_FINANCE_v0_6_5_6_3_NOTES.md). Customized `includes/layout_bottom.php` and existing financial calculations are preserved; expected-before-file checks remain in force.
+
 
