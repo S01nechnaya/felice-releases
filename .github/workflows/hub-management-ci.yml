@@ -45,6 +45,15 @@ jobs:
           python3 -m compileall -q felice_private/hub/app
           python3 -m unittest discover -s tests -v
           python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+      - name: Complete trainer regression gate
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer-management.json
+          python3 -c "import json; r=json.load(open('trainer-management.json')); print(r['counts']); print(r['release_gate']); assert r['counts'].get('failed',0)==0; assert r['release_gate']['fixture_release_allowed'] is True"
       - name: Native MariaDB case lifecycle
         if: always()
         working-directory: candidate
