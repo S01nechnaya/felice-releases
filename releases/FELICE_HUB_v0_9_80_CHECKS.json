@@ -1,0 +1,103 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.80",
+  "base_release": "0.9.79.1",
+  "date": "2026-12-04",
+  "status": "passed",
+  "repository": "S01nechnaya/felice-releases",
+  "source_commit": "1c5325aa1dba441b82346cfb934432b3c4435eeb",
+  "source_tree": "c7bb3f30ba04ff22728906d05fa78c797f018baa",
+  "source_archive": {
+    "path": "development/hub-management-0.9.80-source.zip",
+    "files": 95,
+    "size": 1129347,
+    "sha256": "221501bfda19104f27ab70506ab9f743154bf9e8aa16464ce0f28f3c5b15817c",
+    "git_blob": "3db9a7e3ae6ae0091dbdcd68754900f437c19e43"
+  },
+  "ci": {
+    "provider": "GitHub Actions",
+    "run_id": 47313489401,
+    "job_id": 144974509268,
+    "workflow_id": 440742076,
+    "url": "https://github.com/S01nechnaya/felice-releases/actions/runs/47313489401",
+    "conclusion": "success"
+  },
+  "tests": {
+    "python_management": {
+      "count": 196,
+      "status": "passed",
+      "skipped_native_class": 1,
+      "native_separate_stage": true
+    },
+    "python_existing": {
+      "count": 41,
+      "status": "passed"
+    },
+    "trainer": {
+      "count": 88,
+      "status": "passed",
+      "fixture_release_allowed": true,
+      "production_ready": false
+    },
+    "native_mariadb": {
+      "case_tests": 30,
+      "execution_tests": 29,
+      "status": "passed",
+      "skips": 0
+    },
+    "php_syntax": {
+      "status": "passed"
+    },
+    "php_behavior": {
+      "groups": 18,
+      "status": "passed"
+    },
+    "native_php_mariadb": {
+      "groups": 7,
+      "status": "passed"
+    },
+    "chromium_production_js": {
+      "status": "passed"
+    }
+  },
+  "counts_note": "Suites overlap; counts must not be added as unique tests. Thirty-seven new Python regressions are included in the management total.",
+  "package": {
+    "schema": "felice.management.package-check.v1",
+    "release": "0.9.80",
+    "base_release": "0.9.79.1",
+    "archive": "FELICE_HUB_v0_9_80_MANAGEMENT.tar.gz",
+    "sha256": "354bc966276a20fe795c3d5e155af213fa9a55e6511869f26a45f4d7ac2c7a41",
+    "size": 488875,
+    "release_component_count": 70,
+    "archive_hashes_verified": true,
+    "self_hash_cycle": false,
+    "live_server_installed": false,
+    "live_worker_restarted": false,
+    "worker_sha256": "74f1498fef253890a6b42b1d3e8faa1287ad2f9511bb1fad88952c0deb0ffaf7"
+  },
+  "evidence": {
+    "actual_execution_policy_matches_diagnostics": true,
+    "compound_prohibitions_apply_before_io": true,
+    "missing_or_foreign_proposal_evidence_blocks_publication": true,
+    "action_result_criteria_next_step_visible": true,
+    "history_recheck_preserves_original_periods": true,
+    "evidence_available_does_not_confirm_execution_or_business_impact": true,
+    "accepted_legacy_case_preserved_on_new_typed_proposal": true,
+    "native_transactions_and_stale_revision_guards_verified": true,
+    "ci_and_local_package_sha256_identical": true
+  },
+  "production": {
+    "installed": false,
+    "worker_restarted": false,
+    "business_api_called": false,
+    "crm_database_accessed": false,
+    "server_acceptance": "User performs after manual installation"
+  },
+  "limitations": [
+    "Historical data availability and source timezone on the production server are not established by isolated tests.",
+    "Automatic evidence recheck currently supports dated Avito events for explicitly selected listing IDs; other evidence types require a manager review.",
+    "No automatic advertising or CRM actions, CRM lead-quality validation, causal-effect claim or strategy learning.",
+    "No API backfill or new readers for retention history or synchronization diagnostics.",
+    "Existing untyped decisions are retained and cannot be reclassified automatically."
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.80",
+  "base_release": "0.9.79.1",
+  "archive": "FELICE_HUB_v0_9_80_MANAGEMENT.tar.gz",
+  "sha256": "354bc966276a20fe795c3d5e155af213fa9a55e6511869f26a45f4d7ac2c7a41",
+  "size": 488875,
+  "changed_files": {
+    "felice_hub/classes/hub_v0979/management.php": {
+      "sha256": "fac828e3b241d23202f803a65ecc92fd2d516bbd605f451e818fe8c63fd5a476",
+      "size": 38471,
+      "before_sha256": "6825cdb2ab62da7b6366bee28148b0c11e87700be7187e1fb643019ea15811b1"
+    },
+    "felice_hub/modules/agent/views/management_case.php": {
+      "sha256": "515616175a61066148a863632b553ac48e419cc9c4f8048a5a75f28488f309f4",
+      "size": 16472,
+      "before_sha256": "f67ffcca09f41f65a52f5faab06d6f9b8c327b7ecdf1d87db17e333817e65122"
+    },
+    "felice_hub/modules/agent/views/question_renderer.php": {
+      "sha256": "1ab99e20868bcb3b19eac39916938d7fb606df86b4a88629b2acf4286f2aa412",
+      "size": 71863,
+      "before_sha256": "9ecc0dc9083a832f2c149c6ae11d1bbffb73e49ca21d6d363965bedb0131d687"
+    },
+    "felice_private/hub/app/agent_contracts.py": {
+      "sha256": "d319b13301f5d9f34d179ade3832a416fdb8d5166540734e45ca9d1f3fd5f6d8",
+      "size": 50503,
+      "before_sha256": "39c8a5b925889044f10cb1538c30f5f9baad217b7c4316977c37a18cb38e2615"
+    },
+    "felice_private/hub/app/agent_execution_policy.py": {
+      "sha256": "49879a2c1ad7788cab08ff28b8a2ea1ac9d4b300f6a1efaeac00af5761070ef1",
+      "size": 30199,
+      "before_sha256": "3db1347fa434dd1bab3ad8dfb77458112ce6b9e6542aa22a542b3078239eedf7"
+    },
+    "felice_private/hub/app/agent_management.py": {
+      "sha256": "4087f8f85bff6cf6d5277c7b114900c37886b47051bf2762e528723b0fbfa1fc",
+      "size": 83141,
+      "before_sha256": "06498858572ec1642b075485269e647fd107269c9a6721c8096dcfac45c8bbe4"
+    },
+    "felice_private/hub/app/agent_management_cases.py": {
+      "sha256": "1efab487db7c4a3a749f3b276c1c62ebeeb42203df4aec7a18a01a4d9d89c053",
+      "size": 31872,
+      "before_sha256": "2a155abc9efbdbb2575765e24edf9613e8960375cbfd0d8b3b54747fa2b32c18"
+    },
+    "felice_private/hub/app/agent_management_host.py": {
+      "sha256": "775fcc6d503bfb8801e2fbed1d521b0b0b33145e886423bed78df11e1344a38f",
+      "size": 42499,
+      "before_sha256": "3b4763e3736507d7bb5901395573b70e8253e4ce8af76ec4e8987cbcbd27294f"
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "424959dcc60846a282a7fc1b1a380cdeb91ff3fe0e8c23f4df246f2a330812c7",
+      "size": 23885,
+      "before_sha256": "85057678451ba184f9694ce9342e30bfe8247d5b074ad3197ff1b036600200e2"
+    },
+    "felice_private/hub/app/trainer_cases_v1.json": {
+      "sha256": "b1221a448edc3e7618281dc9cc898de24c8aeef74d5673715e6e2986a48c6302",
+      "size": 206844,
+      "before_sha256": "f7603010472a0ff7598f46c73dc0f447a6b9e606cbf66ff1459af6fda58f378b"
+    },
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "74f1498fef253890a6b42b1d3e8faa1287ad2f9511bb1fad88952c0deb0ffaf7",
+      "size": 1437039,
+      "before_sha256": "651e136bd9efdd3a2a8a21c971cec3d38999451af31cf1f50a42c97a880662d4"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "bce54637a9643d5ab4f5024c98454cb801ad26f67cf8bddc56a71b91f6968ee7",
+      "size": 120650,
+      "before_sha256": "175bbcd49a1ec1b8101f5d5d7bb9c5e214a960d078051fa56b8d1561900082e5"
+    }
+  },
+  "release_component_count": 70,
+  "archive_hashes_verified": true,
+  "self_hash_cycle": false,
+  "live_server_installed": false,
+  "live_worker_restarted": false,
+  "worker_sha256": "74f1498fef253890a6b42b1d3e8faa1287ad2f9511bb1fad88952c0deb0ffaf7"
+}
