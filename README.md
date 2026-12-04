@@ -6,7 +6,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 
 | Component | Catalog | State |
 | --- | --- | --- |
-| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.78 |
+| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.79 |
 | FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.7 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.36 for 0.10.35 PARTIAL_INVENTORY |
@@ -22,6 +22,8 @@ The older interface identifies this bootstrap as **HUB**, because it uses the na
 For convenience the controller-specific feed is [latest-control.json](latest-control.json). The original [latest.json](latest.json) **remains the legacy FINANCE feed** so older installations continue working. Do not change it to HUB, Mail or Catalog.
 
 Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 is checked when present, and individual files are integrity-checked by the installer. FINANCE, Mail and Catalog generic packages support before-file SHA-256 safeguards. Catalog additionally checks its base release and the version in its payload. Installations are **explicitly approved by an administrator**, never automatic. Packages are **not digitally signed**: SHA-256 detects tampering relative to the feed, but the feed must be trusted.
+
+**HUB / Agent:** 0.9.79 adds one saved-data management workflow for Avito, Direct/Metrica, sales, inventory and manager conversations: actual bounded checks, an owned proposal, a human decision, a separately dated manual-execution report, and comparable outcome observations. Approval does not execute external actions; an observed improvement does not prove causation. Targets HUB 0.9.78. After installation use **Службы Хаба → FELICE Agent → Чистый перезапуск с проверкой** to verify the running version and code SHA. All release CI gates passed; acceptance on the installed production server remains separate. See [release notes](docs/MANAGEMENT_RELEASE_0_9_79.md), [checks](releases/FELICE_HUB_v0_9_79_CHECKS.json) and [the successful CI run](https://github.com/S01nechnaya/felice-releases/actions/runs/47297210143).
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
