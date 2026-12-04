@@ -1,0 +1,46 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.79.1",
+  "base_release": "0.9.79",
+  "archive": "FELICE_HUB_v0_9_79_1_MANAGEMENT.tar.gz",
+  "sha256": "41e5ecb72bd3cd2608c5f6245dfb954c85841acbbcc5f7615a5e8ae1de16efdf",
+  "size": 414836,
+  "changed_files": {
+    "felice_private/hub/app/agent_contracts.py": {
+      "sha256": "39c8a5b925889044f10cb1538c30f5f9baad217b7c4316977c37a18cb38e2615",
+      "size": 33003,
+      "before_sha256": "0dbb9333b86261b92dce5d0eed995d38da9364b4296bd7ff3aa83fbce724fbf9"
+    },
+    "felice_private/hub/app/agent_management_host.py": {
+      "sha256": "3b4763e3736507d7bb5901395573b70e8253e4ce8af76ec4e8987cbcbd27294f",
+      "size": 39419,
+      "before_sha256": "4ef706b0e0325a93bb48bd099e936146dc86b523988f7ac44aceb6a43300a5c1"
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "85057678451ba184f9694ce9342e30bfe8247d5b074ad3197ff1b036600200e2",
+      "size": 22631,
+      "before_sha256": "a50d7bc1e2bbfdc2ff2a861e68d5b36bfe226cb4516d05f1725058213eb429c4"
+    },
+    "felice_private/hub/app/trainer_cases_v1.json": {
+      "sha256": "f7603010472a0ff7598f46c73dc0f447a6b9e606cbf66ff1459af6fda58f378b",
+      "size": 206210,
+      "before_sha256": "3a9388d00ed488f3794b0dd03f3146fdddbefefec4b1355ced80b76c3c79152b"
+    },
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "651e136bd9efdd3a2a8a21c971cec3d38999451af31cf1f50a42c97a880662d4",
+      "size": 1431389,
+      "before_sha256": "1dc5e9265cdb4fd592b522070643f3b06352e21a562e0497f6c181058878ccd3"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "175bbcd49a1ec1b8101f5d5d7bb9c5e214a960d078051fa56b8d1561900082e5",
+      "size": 117843,
+      "before_sha256": "730db10cab161306daa5eff843047ced3cffa0dbfc12a55732deaf007782bada"
+    }
+  },
+  "release_component_count": 70,
+  "archive_hashes_verified": true,
+  "self_hash_cycle": false,
+  "live_server_installed": false,
+  "live_worker_restarted": false,
+  "worker_sha256": "651e136bd9efdd3a2a8a21c971cec3d38999451af31cf1f50a42c97a880662d4"
+}

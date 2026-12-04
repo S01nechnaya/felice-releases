@@ -1,0 +1,142 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.79.1",
+  "base_release": "0.9.79",
+  "checked_date": "2026-12-04",
+  "status": "PASSED",
+  "source": {
+    "commit": "6bfef07a6927d12cf5afe1d06c1a09da998831e2",
+    "path": "development/hub-management-0.9.79.1-source.zip",
+    "sha256": "2de9f470ae21cdcd9275b725b9bf3f7f0e40ab4796744ba7dd10983677d57dfe",
+    "size": 1057326,
+    "files": 85
+  },
+  "ci": {
+    "url": "https://github.com/S01nechnaya/felice-releases/actions/runs/47301393327",
+    "run_id": 47301393327,
+    "job_id": 144933541356,
+    "conclusion": "success",
+    "steps": [
+      {
+        "name": "Set up job",
+        "conclusion": "success"
+      },
+      {
+        "name": "Initialize containers",
+        "conclusion": "success"
+      },
+      {
+        "name": "Run actions/checkout@v4",
+        "conclusion": "success"
+      },
+      {
+        "name": "Prepare isolated source and Python dependency",
+        "conclusion": "success"
+      },
+      {
+        "name": "Python syntax and isolated behavioral tests",
+        "conclusion": "success"
+      },
+      {
+        "name": "Complete trainer regression gate",
+        "conclusion": "success"
+      },
+      {
+        "name": "Native MariaDB case lifecycle",
+        "conclusion": "success"
+      },
+      {
+        "name": "PHP syntax and isolated behavior",
+        "conclusion": "success"
+      },
+      {
+        "name": "Native PHP and MariaDB transactions",
+        "conclusion": "success"
+      },
+      {
+        "name": "Browser behavior with isolated responses",
+        "conclusion": "success"
+      },
+      {
+        "name": "Reproducible package and release identity",
+        "conclusion": "success"
+      },
+      {
+        "name": "Post Run actions/checkout@v4",
+        "conclusion": "success"
+      },
+      {
+        "name": "Stop containers",
+        "conclusion": "success"
+      },
+      {
+        "name": "Complete job",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "regressions": {
+    "exact_final_prompt": "PASSED through process_jobs and final presentation",
+    "exact_memo_prompt": "PASSED through process_jobs and final presentation",
+    "ordinary_comparison": "PASSED without history reads or management case",
+    "fake_management_prose": "BLOCKED as expected without structured execution",
+    "explicit_listing_scope": "PASSED; only requested item history and detail; account aggregates separately labelled",
+    "negated_and_variant_requests": "PASSED",
+    "new_regression_tests": 22
+  },
+  "gates": {
+    "python": {
+      "tests": 159,
+      "skipped": 1,
+      "status": "PASSED"
+    },
+    "existing_python": {
+      "tests": 41,
+      "status": "PASSED"
+    },
+    "trainer": {
+      "passed": 88,
+      "failed": 0,
+      "fixture_release_allowed": true,
+      "production_ready": false
+    },
+    "native_python": {
+      "case_tests": 22,
+      "execution_tests": 29,
+      "skipped": 0,
+      "status": "PASSED"
+    },
+    "php": {
+      "syntax": "PASSED",
+      "behavior_groups": 15,
+      "native_mariadb_groups": 6,
+      "status": "PASSED"
+    },
+    "chromium": "PASSED",
+    "package": {
+      "components": 70,
+      "changed_files": 6,
+      "identical_local_and_ci": true,
+      "status": "PASSED"
+    }
+  },
+  "counts_note": "Suites overlap; the native class skipped in the normal Python suite is checked in the native MariaDB stage.",
+  "archive": {
+    "name": "FELICE_HUB_v0_9_79_1_MANAGEMENT.tar.gz",
+    "size": 414836,
+    "sha256": "41e5ecb72bd3cd2608c5f6245dfb954c85841acbbcc5f7615a5e8ae1de16efdf",
+    "worker_sha256": "651e136bd9efdd3a2a8a21c971cec3d38999451af31cf1f50a42c97a880662d4"
+  },
+  "publication": {
+    "status": "prepared",
+    "channel": "latest-hub.json"
+  },
+  "production": {
+    "installed": false,
+    "worker_restarted": false,
+    "acceptance_performed": false,
+    "data_read": false,
+    "live_api_called": false
+  },
+  "requires_agent_restart": true
+}
