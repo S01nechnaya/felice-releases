@@ -1,0 +1,136 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.79",
+  "base_release": "0.9.78",
+  "archive": "FELICE_HUB_v0_9_79_MANAGEMENT.tar.gz",
+  "sha256": "77dac94d9dea976651fdeedfbd11e4314cfd85a6faf8014d140b1d5e598a1092",
+  "size": 588102,
+  "changed_files": {
+    "felice_hub/classes/hub_v080/repository.php": {
+      "sha256": "ed8592f1a85105f8ce642d86ac1f87a1108203e972c2030d4b766ae9c7584133",
+      "size": 50630,
+      "before_sha256": "09a188ba73f1785eed5aa0e7f63e71c397ab18c8e0df04bb39a872a0363cc442"
+    },
+    "felice_hub/classes/hub_v0968/question_submission.php": {
+      "sha256": "941c197b7b97540fcac72eac6ab2f304f88acc83ba9099e81759f4b10337166c",
+      "size": 16498,
+      "before_sha256": "fcd9d61a95aa962c4ce9d05918ff5490042715e62fbd936b712900f0e5956f8e"
+    },
+    "felice_hub/classes/hub_v0979/management.php": {
+      "sha256": "6825cdb2ab62da7b6366bee28148b0c11e87700be7187e1fb643019ea15811b1",
+      "size": 36766,
+      "before_sha256": null
+    },
+    "felice_hub/modules/agent/actions/index.php": {
+      "sha256": "55f47a92782cdc5743f784a060db75bf7e5cbdc9eac4f6322d5283de3bbf85ee",
+      "size": 28831,
+      "before_sha256": "26592b0056937a27a1e427c83cec9fb4150fab6f1b22b5cc5fc083a35ec8de6b"
+    },
+    "felice_hub/modules/agent/views/autonomy_digest.php": {
+      "sha256": "b196c0ee83dc0e11b73ba974de7b80421bddd34d4e319679f0cbc811fd172632",
+      "size": 8985,
+      "before_sha256": "05a75a2aa4eba5dc385a4eb27ce8d0927ace045d2dee81653fec1af1345dd98c"
+    },
+    "felice_hub/modules/agent/views/index.php": {
+      "sha256": "c4122cd01482e7dfa68996ab2218620194b72469c88f0e9843af882b11c91fda",
+      "size": 90747,
+      "before_sha256": "bd4606a7562333ca1f3be7d5331d0377bcec6a7e9df7fbcc0a0d32865267eaca"
+    },
+    "felice_hub/modules/agent/views/management_case.php": {
+      "sha256": "f67ffcca09f41f65a52f5faab06d6f9b8c327b7ecdf1d87db17e333817e65122",
+      "size": 14271,
+      "before_sha256": null
+    },
+    "felice_hub/modules/agent/views/question_renderer.php": {
+      "sha256": "9ecc0dc9083a832f2c149c6ae11d1bbffb73e49ca21d6d363965bedb0131d687",
+      "size": 69086,
+      "before_sha256": "8331ef1c13ffcd511de390044e9b49788c58e253f8ca1ddb67e1a454f35aa380"
+    },
+    "felice_private/hub/app/agent_contracts.py": {
+      "sha256": "0dbb9333b86261b92dce5d0eed995d38da9364b4296bd7ff3aa83fbce724fbf9",
+      "size": 29507,
+      "before_sha256": "e75ae660301f86fcdf20145cc5c4a0884e0d8026fef22c3b0efc596b31df2bea"
+    },
+    "felice_private/hub/app/agent_execution_policy.py": {
+      "sha256": "3db1347fa434dd1bab3ad8dfb77458112ce6b9e6542aa22a542b3078239eedf7",
+      "size": 23033,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management.py": {
+      "sha256": "06498858572ec1642b075485269e647fd107269c9a6721c8096dcfac45c8bbe4",
+      "size": 74240,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management_cases.py": {
+      "sha256": "2a155abc9efbdbb2575765e24edf9613e8960375cbfd0d8b3b54747fa2b32c18",
+      "size": 20057,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management_digest.py": {
+      "sha256": "29fe46e8659fa3cbaee077b4fc8047d776e9377b975b4bbf07faf50fc1d97de9",
+      "size": 15949,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management_host.py": {
+      "sha256": "4ef706b0e0325a93bb48bd099e936146dc86b523988f7ac44aceb6a43300a5c1",
+      "size": 33666,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management_readers.py": {
+      "sha256": "28f131081f64eac2ebff0e352af5818bcb90e85e9348e57ce66257ae5ffc0941",
+      "size": 62364,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "a50d7bc1e2bbfdc2ff2a861e68d5b36bfe226cb4516d05f1725058213eb429c4",
+      "size": 21705,
+      "before_sha256": "72d24359c0cdf56a7cd82a89fb0520b4801e15b6454a07a7267e7e7521d22329"
+    },
+    "felice_private/hub/app/avito_collector.py": {
+      "sha256": "1d871e090e3befb12639f38dbc2167e1870a1fa744274c4a2802bbf2999fdce3",
+      "size": 91564,
+      "before_sha256": "1d8e218960a6071f237e974b8b6d437e7c08b8e751d09a8d5b3ba6c01102fe19"
+    },
+    "felice_private/hub/app/hub073_autonomy.py": {
+      "sha256": "3d6ac538b101fac8b9e2a36972eeeadfefc407de13c4b6815870e026d8b3ab5d",
+      "size": 29869,
+      "before_sha256": "d37be9eb7ca655ddef69c75321cbb89c152521ee6d4b01d1809e6075ade9e67b"
+    },
+    "felice_private/hub/app/learning_candidate_runner.py": {
+      "sha256": "1902c47eb8ba34f5554060e495fe1ef068f06756b27b93ad6bc99ffa65cdd8ea",
+      "size": 26203,
+      "before_sha256": "16edb0bd1121c0a09d39de230ac2c8c05bc3074322a911f4dfc607631bdd6090"
+    },
+    "felice_private/hub/app/trainer_cases_v1.json": {
+      "sha256": "3a9388d00ed488f3794b0dd03f3146fdddbefefec4b1355ced80b76c3c79152b",
+      "size": 205814,
+      "before_sha256": "a1ad3fd6d76fa36bfa82c20f86dd0466eebaad44fff913fb05b046126032b59b"
+    },
+    "felice_private/hub/app/trainer_foundation.py": {
+      "sha256": "918163bc2b2cda6ab5e8b47897ba709b2ab6bdd32bf31e29f82cda4963816d09",
+      "size": 28992,
+      "before_sha256": "4d5b245e18a0ea9da21bae32da1fe2fe205468cc1facb757f0aed5d14456229e"
+    },
+    "felice_private/hub/app/trainer_scenarios.py": {
+      "sha256": "30a3f31e012c75c44ef5a29a5e900e0877613af04a3c818bcbb90e12e83e6e9d",
+      "size": 24441,
+      "before_sha256": "a4d693111fb258059bda556cc9f26555fd24bdcd00983abde2839e2664130ef4"
+    },
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "1dc5e9265cdb4fd592b522070643f3b06352e21a562e0497f6c181058878ccd3",
+      "size": 1431226,
+      "before_sha256": "8e12cb55f2c50ac42b57122df91d2610aa9f86a7607f547361ba8b36ef21793a"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "730db10cab161306daa5eff843047ced3cffa0dbfc12a55732deaf007782bada",
+      "size": 115808,
+      "before_sha256": "956c43bcf55ca8ed704e0e02cff9532ea814d464f81266e5297f83583479d7f7"
+    }
+  },
+  "release_component_count": 70,
+  "archive_hashes_verified": true,
+  "self_hash_cycle": false,
+  "live_server_installed": false,
+  "live_worker_restarted": false,
+  "worker_sha256": "1dc5e9265cdb4fd592b522070643f3b06352e21a562e0497f6c181058878ccd3"
+}

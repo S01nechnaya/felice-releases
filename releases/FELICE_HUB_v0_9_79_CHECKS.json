@@ -1,0 +1,178 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.79",
+  "base_release": "0.9.78",
+  "checked_date": "2026-12-04",
+  "scope": "isolated_release_acceptance",
+  "status": "PASSED",
+  "source": {
+    "commit": "fc789e462c786694a975b30060a60707fbce3711",
+    "path": "development/hub-management-0.9.79-source.zip",
+    "size": 1041251,
+    "sha256": "65045cda10124199a33effa2a17b5b7ee4be38466f95540a13022ba0d90f9502",
+    "files": 82
+  },
+  "ci": {
+    "url": "https://github.com/S01nechnaya/felice-releases/actions/runs/47297210143",
+    "run_id": 47297210143,
+    "job_id": 144919589172,
+    "conclusion": "success",
+    "steps": [
+      {
+        "name": "Set up job",
+        "conclusion": "success"
+      },
+      {
+        "name": "Initialize containers",
+        "conclusion": "success"
+      },
+      {
+        "name": "Run actions/checkout@v4",
+        "conclusion": "success"
+      },
+      {
+        "name": "Prepare isolated source and Python dependency",
+        "conclusion": "success"
+      },
+      {
+        "name": "Python syntax and isolated behavioral tests",
+        "conclusion": "success"
+      },
+      {
+        "name": "Complete trainer regression gate",
+        "conclusion": "success"
+      },
+      {
+        "name": "Native MariaDB case lifecycle",
+        "conclusion": "success"
+      },
+      {
+        "name": "PHP syntax and isolated behavior",
+        "conclusion": "success"
+      },
+      {
+        "name": "Native PHP and MariaDB transactions",
+        "conclusion": "success"
+      },
+      {
+        "name": "Browser behavior with isolated responses",
+        "conclusion": "success"
+      },
+      {
+        "name": "Reproducible package and release identity",
+        "conclusion": "success"
+      },
+      {
+        "name": "Post Run actions/checkout@v4",
+        "conclusion": "success"
+      },
+      {
+        "name": "Stop containers",
+        "conclusion": "success"
+      },
+      {
+        "name": "Complete job",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Ubuntu 24.04",
+    "php": "8.3.6",
+    "mariadb": "11.4.14",
+    "playwright": "1.62.1",
+    "browser": "Chromium"
+  },
+  "gates": [
+    {
+      "id": "python_isolated",
+      "status": "PASSED",
+      "tests": 137,
+      "skipped": 1,
+      "skip_reason": "Native MariaDB class is run in a separate native stage."
+    },
+    {
+      "id": "existing_python",
+      "status": "PASSED",
+      "tests": 41
+    },
+    {
+      "id": "trainer",
+      "status": "PASSED",
+      "passed": 88,
+      "failed": 0,
+      "fixture_release_allowed": true,
+      "production_ready": false
+    },
+    {
+      "id": "python_mariadb",
+      "status": "PASSED",
+      "case_suite_tests": 22,
+      "execution_suite_tests": 29,
+      "native_digest_tests_in_execution_suite": 2,
+      "skipped": 0
+    },
+    {
+      "id": "php_syntax",
+      "status": "PASSED"
+    },
+    {
+      "id": "php_isolated",
+      "status": "PASSED",
+      "behavior_groups": 15
+    },
+    {
+      "id": "php_mysqli_mariadb",
+      "status": "PASSED",
+      "behavior_groups": 6
+    },
+    {
+      "id": "chromium",
+      "status": "PASSED",
+      "scope": "Production JS with synthetic HTTP responses; decisions, stale revisions, recheck, one refresh, draft/focus/scroll preservation."
+    },
+    {
+      "id": "package_identity",
+      "status": "PASSED",
+      "components": 70,
+      "changed_files": 24,
+      "reproducible_local_and_ci": true
+    }
+  ],
+  "counts_note": "Suites overlap; counts must not be summed as unique test cases.",
+  "archive": {
+    "name": "FELICE_HUB_v0_9_79_MANAGEMENT.tar.gz",
+    "sha256": "77dac94d9dea976651fdeedfbd11e4314cfd85a6faf8014d140b1d5e598a1092",
+    "size": 588102,
+    "worker_sha256": "1dc5e9265cdb4fd592b522070643f3b06352e21a562e0497f6c181058878ccd3",
+    "component_count": 70,
+    "changed_files": 24
+  },
+  "publication": {
+    "status": "prepared",
+    "channel": "latest-hub.json"
+  },
+  "boundaries": {
+    "management_mode": "saved_only",
+    "new_management_external_actions": false,
+    "internal_case_analysis_writes": true,
+    "manual_execution_evidence": "user_report_with_explicit_date",
+    "automatic_causal_claims": false,
+    "automatic_successful_strategy_generalization": false,
+    "database_migrations": false,
+    "requires_agent_restart": true
+  },
+  "production": {
+    "installed": false,
+    "worker_restarted": false,
+    "acceptance_performed": false,
+    "data_read": false,
+    "live_api_called": false
+  },
+  "install": [
+    "Установить HUB 0.9.79 через канал HUB в Центре управления поверх 0.9.78.",
+    "Службы Хаба → FELICE Agent → Чистый перезапуск с проверкой.",
+    "Проверить версию 0.9.79 и совпадение SHA процесса с установленным файлом.",
+    "Выполнить приёмку на сохранённых данных, начиная с исходного вопроса Авито."
+  ]
+}
