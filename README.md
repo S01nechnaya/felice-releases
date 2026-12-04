@@ -6,7 +6,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 
 | Component | Catalog | State |
 | --- | --- | --- |
-| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.79.1 |
+| HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.80 |
 | FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.7 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.36 for 0.10.35 PARTIAL_INVENTORY |
@@ -23,7 +23,7 @@ For convenience the controller-specific feed is [latest-control.json](latest-con
 
 Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 is checked when present, and individual files are integrity-checked by the installer. FINANCE, Mail and Catalog generic packages support before-file SHA-256 safeguards. Catalog additionally checks its base release and the version in its payload. Installations are **explicitly approved by an administrator**, never automatic. Packages are **not digitally signed**: SHA-256 detects tampering relative to the feed, but the feed must be trusted.
 
-**HUB / Agent:** 0.9.79.1 preserves all required parts of compound management questions through final publication: comparison, investigation, history reads and the proposal. Explicit listing IDs are pinned before old context is restored; account totals remain distinct from selected-item evidence. A plain report cannot satisfy a required management execution. Targets HUB 0.9.79. After installation use **Службы Хаба → FELICE Agent → Чистый перезапуск с проверкой** to verify the running version and code SHA. All CI gates passed, including full question-to-saved-answer regression tests; production acceptance remains separate. See [patch notes](docs/MANAGEMENT_PATCH_0_9_79_1.md), [checks](releases/FELICE_HUB_v0_9_79_1_CHECKS.json), [successful CI](https://github.com/S01nechnaya/felice-releases/actions/runs/47301393327) and [the underlying management workflow](docs/MANAGEMENT_RELEASE_0_9_79.md).
+**HUB / Agent:** 0.9.80 checks that a management proposal has the correct scope, real evidence and visible expected result, completion criteria and next step. One prohibition parser and the actual execution policy govern request handling and diagnostics. Evidence collection is reviewed against the original historical periods; it is not measured as advertising impact or marked as completed automatically. Older untyped decisions are preserved, and new typed proposals use separate cards. Targets HUB 0.9.79.1. After installation use **Службы Хаба → FELICE Agent → Чистый перезапуск с проверкой** to verify the running version and code SHA. All CI gates passed, including native MariaDB, PHP and Chromium. See [release notes](docs/MANAGEMENT_RELEASE_0_9_80.md), [checks](releases/FELICE_HUB_v0_9_80_CHECKS.json), [successful CI](https://github.com/S01nechnaya/felice-releases/actions/runs/47313489401) and [the underlying management workflow](docs/MANAGEMENT_RELEASE_0_9_79.md). Production installation and data availability remain separate checks.
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
