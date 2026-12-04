@@ -44,7 +44,9 @@ jobs:
         run: |
           python3 -m compileall -q felice_private/hub/app
           python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
       - name: Native MariaDB case lifecycle
+        if: always()
         working-directory: candidate
         env:
           PYTHONPATH: felice_private/hub/app
@@ -53,9 +55,37 @@ jobs:
           FELICE_TEST_MARIADB_PORT: "3306"
           FELICE_TEST_MARIADB_USER: root
           FELICE_TEST_MARIADB_PASSWORD: isolated-management-ci
-        run: python3 -m unittest discover -s tests -p test_management_cases.py -v
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
       - name: PHP syntax and isolated behavior
+        if: always()
         working-directory: candidate
         run: |
           find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
           php -n tests/test_management_php.php
+      - name: Native PHP and MariaDB transactions
+        if: always()
+        working-directory: candidate
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-management-ci
+        run: php tests/test_management_php_mariadb.php
+      - name: Browser behavior with isolated responses
+        if: always()
+        working-directory: candidate
+        run: |
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+      - name: Reproducible package and release identity
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 tools/build_management_release.py --output release
+          python3 -c "import release_acceptance; r,m,f=release_acceptance.check_integrity('.'); print(r); assert r['status']=='PASSED'; checks=release_acceptance.check_python_and_version('.',m,f); print(checks); assert all(c['status']=='PASSED' for c in checks)"
