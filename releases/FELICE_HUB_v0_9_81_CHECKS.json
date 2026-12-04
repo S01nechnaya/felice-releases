@@ -1,0 +1,212 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.81",
+  "base_release": "0.9.80",
+  "date": "2026-12-04",
+  "publication_status": "release_ready",
+  "ci": {
+    "status": "passed",
+    "commit": "b9d1104f53bdf5a70b8bc4bff445f7b79a1ef007",
+    "branch": "hub-management-0.9.81",
+    "run_id": 47327215058,
+    "job_id": 145021357395,
+    "url": "https://github.com/S01nechnaya/felice-releases/actions/runs/47327215058",
+    "previous_run": {
+      "run_id": 47326281058,
+      "status": "failed",
+      "test_failures": 2,
+      "reason": "New native test fixtures lacked a complete retained source proof and used a reserved SQL alias; both corrected without changing production code."
+    },
+    "conclusion": "success",
+    "all_steps_passed": true,
+    "package_sha256_matches_local": true,
+    "checks": [
+      {
+        "name": "isolated_python",
+        "status": "passed",
+        "reported_tests": 254,
+        "skipped_native_classes": 3
+      },
+      {
+        "name": "existing_python",
+        "status": "passed",
+        "reported_tests": 41
+      },
+      {
+        "name": "complete_trainer",
+        "status": "passed",
+        "passed_scenarios": 88,
+        "production_ready": false
+      },
+      {
+        "name": "mariadb_case_lifecycle",
+        "status": "passed",
+        "reported_tests": 31,
+        "native_database_enabled": true
+      },
+      {
+        "name": "mariadb_execution",
+        "status": "passed",
+        "reported_tests": 29,
+        "native_database_enabled": true
+      },
+      {
+        "name": "collector_sqlite_and_mariadb",
+        "status": "passed",
+        "reported_tests": 30,
+        "native_database_enabled": true
+      },
+      {
+        "name": "saved_diagnostics_mariadb",
+        "status": "passed",
+        "reported_tests": 8,
+        "native_database_enabled": true
+      },
+      {
+        "name": "php_syntax_and_behavior",
+        "status": "passed",
+        "behavior_groups": 19
+      },
+      {
+        "name": "php_native_mariadb",
+        "status": "passed",
+        "behavior_groups": 7
+      },
+      {
+        "name": "chromium_behavior",
+        "status": "passed"
+      },
+      {
+        "name": "reproducible_package_and_release_identity",
+        "status": "passed",
+        "checked_components": 71
+      }
+    ],
+    "test_count_note": "Suite counts are reported independently; shared SQLite checks can occur again in native runs. They must not be added as distinct test cases."
+  },
+  "local": {
+    "python": {
+      "status": "passed",
+      "native_classes_run_separately": 3,
+      "tests_reported": 254,
+      "scope": "isolated Python discovery; native classes are run separately in CI; totals across suites may overlap"
+    },
+    "existing_python": {
+      "status": "passed",
+      "tests": 41
+    },
+    "trainer": {
+      "counts": {
+        "passed": 88
+      },
+      "release_gate": {
+        "blocking_cases": [],
+        "complete_scope": true,
+        "fixture_release_allowed": true,
+        "missing_domain_evidence": [],
+        "production_ready": false,
+        "reason": "Проверены фиксированные сценарии; рабочие источники требуют отдельной приёмки.",
+        "status": "passed"
+      }
+    },
+    "manifest": {
+      "status": "PASSED",
+      "checked_files": 71,
+      "sha256": "553021f7600ffb10afcd6a0ef61369611ad4bc56fd6a566b459c78e90aeaf5dd"
+    }
+  },
+  "package": {
+    "schema": "felice.management.package-check.v1",
+    "release": "0.9.81",
+    "base_release": "0.9.80",
+    "archive": "FELICE_HUB_v0_9_81_MANAGEMENT.tar.gz",
+    "sha256": "245c07d9b9c0b3c58b9fc295a23fefd955a44a7a7080a9d4295ea48f5dffe877",
+    "size": 494597,
+    "changed_files": {
+      "felice_hub/modules/agent/views/management_case.php": {
+        "sha256": "6bb6c86edbf8271f907d1d11e0623fb48a7b4637169e11bdf7c7cc7bf2d70e8b",
+        "size": 17781,
+        "before_sha256": "515616175a61066148a863632b553ac48e419cc9c4f8048a5a75f28488f309f4"
+      },
+      "felice_private/hub/app/agent_avito_queue_reader.py": {
+        "sha256": "570d902a2269b9cb507dedba0a9426149762b0c15cc4ad1f6682cd8eb32b8a71",
+        "size": 25600,
+        "before_sha256": null
+      },
+      "felice_private/hub/app/agent_contracts.py": {
+        "sha256": "c88433108eb8a7618d3a18b73a2233df1df9c318a649237d8ce832d72ac9c261",
+        "size": 52100,
+        "before_sha256": "d319b13301f5d9f34d179ade3832a416fdb8d5166540734e45ca9d1f3fd5f6d8"
+      },
+      "felice_private/hub/app/agent_management.py": {
+        "sha256": "8e3dd6cef6c2b60cada645381b82ede6f91d3de3837e747aeb80d1d277e9e180",
+        "size": 89050,
+        "before_sha256": "4087f8f85bff6cf6d5277c7b114900c37886b47051bf2762e528723b0fbfa1fc"
+      },
+      "felice_private/hub/app/agent_management_cases.py": {
+        "sha256": "2117e3873cbeef359cebf882b98e7bfb6e8858635cb739b22f0fed3021603957",
+        "size": 32131,
+        "before_sha256": "1efab487db7c4a3a749f3b276c1c62ebeeb42203df4aec7a18a01a4d9d89c053"
+      },
+      "felice_private/hub/app/agent_management_host.py": {
+        "sha256": "62da0e63548c00ff2bd5e93bd3e5fb4a72b177da3cbb79cc4be8f20761739c81",
+        "size": 42815,
+        "before_sha256": "775fcc6d503bfb8801e2fbed1d521b0b0b33145e886423bed78df11e1344a38f"
+      },
+      "felice_private/hub/app/agent_management_readers.py": {
+        "sha256": "ec438ecef108574e2f36f9d6dd2f63619805fbc62e782f5ed4e59935db264ee1",
+        "size": 107769,
+        "before_sha256": "28f131081f64eac2ebff0e352af5818bcb90e85e9348e57ce66257ae5ffc0941"
+      },
+      "felice_private/hub/app/agent_release_manifest.json": {
+        "sha256": "553021f7600ffb10afcd6a0ef61369611ad4bc56fd6a566b459c78e90aeaf5dd",
+        "size": 25745,
+        "before_sha256": "424959dcc60846a282a7fc1b1a380cdeb91ff3fe0e8c23f4df246f2a330812c7"
+      },
+      "felice_private/hub/app/avito_collector.py": {
+        "sha256": "323d1612c1a1fd67d8f387bf341375c252cc321e51152f4f491d763c38f2cc93",
+        "size": 105170,
+        "before_sha256": "1d871e090e3befb12639f38dbc2167e1870a1fa744274c4a2802bbf2999fdce3"
+      },
+      "felice_private/hub/app/unified_agent.py": {
+        "sha256": "f567ce87bc30ab94d2c4f30f151580d6b033cb04e8c27af8791966f60773615c",
+        "size": 1437039,
+        "before_sha256": "74f1498fef253890a6b42b1d3e8faa1287ad2f9511bb1fad88952c0deb0ffaf7"
+      },
+      "felice_private/module_manifest.json": {
+        "sha256": "33ff72912450dfc6e469a7e0382b18902bf6754ff143613aabe7c9183770bfc5",
+        "size": 124173,
+        "before_sha256": "bce54637a9643d5ab4f5024c98454cb801ad26f67cf8bddc56a71b91f6968ee7"
+      }
+    },
+    "release_component_count": 71,
+    "archive_hashes_verified": true,
+    "self_hash_cycle": false,
+    "live_server_installed": false,
+    "live_worker_restarted": false,
+    "worker_sha256": "f567ce87bc30ab94d2c4f30f151580d6b033cb04e8c27af8791966f60773615c"
+  },
+  "source": {
+    "path": "development/hub-management-0.9.81-source.zip",
+    "files": 104,
+    "size": 1180471,
+    "sha256": "6599279a26f9f317aa2b07a9cc549c451715b51e1fc551a24137b6a0d7257c27",
+    "git_blob": "af49005c95adffd53505e8436caae80315880ca5"
+  },
+  "production": {
+    "installed": false,
+    "worker_restarted": false,
+    "database_read": false,
+    "advertising_api_called": false
+  },
+  "limits": [
+    "Saved availability metadata is not a historical event or proof of business causality.",
+    "Ordinary inventory reads now preserve observations; past events are not reconstructed.",
+    "No automatic historical backfill or new API method is added."
+  ],
+  "publication_target": {
+    "branch": "main",
+    "channel": "latest-hub.json",
+    "feed_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-hub.json"
+  }
+}
