@@ -1,0 +1,177 @@
+{
+  "release": "0.9.80.1",
+  "component": "control",
+  "compatible_hub_versions_tested": [
+    "0.9.79.1",
+    "0.9.80"
+  ],
+  "source_control_versions_tested": [
+    "0.9.75.2",
+    "0.9.78.1"
+  ],
+  "verified_at_utc": "2026-12-04T10:17:12.263034+00:00",
+  "runtime": "PHP 8.4.28 with actual PharData/native updater",
+  "scope": [
+    "Unmodified production PHP/PharData for native bootstrap, downgrade guards, next-request rendering and rollback.",
+    "Feed and POST-chain fixtures replace only HTTPS resolver and downloader in disposable Control copies; actual feed parser and action/installer bodies execute. No live HTTP or user CRM execution."
+  ],
+  "passed": 26,
+  "failed": 0,
+  "checks": [
+    {
+      "case": "old_control_downgrade",
+      "label": "old0752 on HUB 0.9.79.1 rejects stale Control .78.1",
+      "passed": true
+    },
+    {
+      "case": "native_downgrade",
+      "label": "old0752 on HUB 0.9.79.1 native updater independently rejects downgrade",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_roundtrip",
+      "label": "old0752 on HUB 0.9.79.1 bootstrap changes only three files and rolls back exactly",
+      "passed": true
+    },
+    {
+      "case": "old_control_downgrade",
+      "label": "old0781 on HUB 0.9.79.1 rejects stale Control .78.1",
+      "passed": true
+    },
+    {
+      "case": "native_downgrade",
+      "label": "old0781 on HUB 0.9.79.1 native updater independently rejects downgrade",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_roundtrip",
+      "label": "old0781 on HUB 0.9.79.1 bootstrap changes only three files and rolls back exactly",
+      "passed": true
+    },
+    {
+      "case": "old_control_downgrade",
+      "label": "old0752 on HUB 0.9.80 rejects stale Control .78.1",
+      "passed": true
+    },
+    {
+      "case": "native_downgrade",
+      "label": "old0752 on HUB 0.9.80 native updater independently rejects downgrade",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_roundtrip",
+      "label": "old0752 on HUB 0.9.80 bootstrap changes only three files and rolls back exactly",
+      "passed": true
+    },
+    {
+      "case": "old_control_downgrade",
+      "label": "old0781 on HUB 0.9.80 rejects stale Control .78.1",
+      "passed": true
+    },
+    {
+      "case": "native_downgrade",
+      "label": "old0781 on HUB 0.9.80 native updater independently rejects downgrade",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_roundtrip",
+      "label": "old0781 on HUB 0.9.80 bootstrap changes only three files and rolls back exactly",
+      "passed": true
+    },
+    {
+      "case": "bootstrap_keep",
+      "label": "Old Control installs new bootstrap and preserves HUB",
+      "passed": true
+    },
+    {
+      "case": "new_control_view",
+      "label": "Next PHP request loads .80.1 and renders Catalog panel",
+      "passed": true
+    },
+    {
+      "case": "native_downgrade",
+      "label": "New Control still rejects native downgrade against HUB .81",
+      "passed": true
+    },
+    {
+      "case": "catalog_parse",
+      "label": "Unchanged Catalog .36 TAR.GZ remains supported",
+      "passed": true
+    },
+    {
+      "case": "feed_reject",
+      "label": "old0752 TAR.GZ in JSON feed field",
+      "passed": true
+    },
+    {
+      "case": "feed_reject",
+      "label": "new0801 TAR.GZ in JSON feed field",
+      "passed": true
+    },
+    {
+      "case": "feed_save_reject",
+      "label": "New Control rejects saving archive as feed without overwriting settings",
+      "passed": true
+    },
+    {
+      "case": "feed_read",
+      "label": "New Control reads correct JSON feed",
+      "passed": true
+    },
+    {
+      "case": "restore_hub_feed",
+      "label": "Hub JSON feed can be restored independently",
+      "passed": true
+    },
+    {
+      "case": "action_check",
+      "label": "Exact old UI check with latest-control.json prepares .80.1",
+      "passed": true
+    },
+    {
+      "case": "action_install",
+      "label": "Exact old UI install action applies prepared bootstrap",
+      "passed": true
+    },
+    {
+      "case": "new_control_view",
+      "label": "Fresh GET after exact POST sequence exposes Catalog",
+      "passed": true
+    },
+    {
+      "case": "action_restore",
+      "label": "Exact UI restore HUB channel action succeeds",
+      "passed": true
+    },
+    {
+      "case": "action_csrf",
+      "label": "POST CSRF protection remains active",
+      "passed": true
+    }
+  ],
+  "artifacts": {
+    "FELICE_CONTROL_v0_9_80_1_CATALOG_BOOTSTRAP.tar.gz": {
+      "sha256": "bde95574c3be92bb661f6fac3f490f896dc45184e942e6b4ae1a9bb12ab3b81d",
+      "size": 12739
+    },
+    "FELICE_CONTROL_v0_9_80_1_CATALOG_BOOTSTRAP_MANUAL.zip": {
+      "sha256": "6f0c35cc69e31d140d37306b9f7218e923ef85a39f10be3818f898bb265cb99b",
+      "size": 14162
+    }
+  },
+  "source_sha256": {
+    "felice_hub/classes/control_v0975.php": "8f76f72d55754d98ea9464f81fa49060236efb33a68438b9f6bb12b5c7bc1509",
+    "felice_hub/modules/control_center/views/index.php": "64c84c3538ee2308556f1c46d6904d4534f2e682cee75bfa5646eb62e785f2e0",
+    "felice_hub/modules/control_center/actions/index.php": "04c9f6577c9ac06c42e591290410ef74599c504784966622e9e3e27e31599eae"
+  },
+  "native_updater_sha256": "cbe9224ee036a645fe7c94490a57b0de1b6b849b3b0428722f21ede755c93f10",
+  "catalog_archive_sha256": "34d8818702b57c5724fe0c392af226d79a29ab4bf4486ab43a2ae8aafeeaf92a",
+  "preserved": [
+    "HUB/Agent private manifest and Agent files",
+    "Native downgrade guards",
+    "Catalog source-version/hash checks",
+    "Admin and CSRF checks",
+    "Unrelated saved feed URLs"
+  ],
+  "production_installation_performed": false
+}

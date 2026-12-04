@@ -11,13 +11,15 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.36 for 0.10.35 PARTIAL_INVENTORY |
 
-Control Center **0.9.78.1** provides four separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback. Catalog shows its installed version without executing the Catalog plugin.
+Control Center **0.9.80.1** provides four separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback. Catalog shows its installed version without executing the Catalog plugin.
 
-To enable the Catalog channel in an existing Control Center, paste this direct archive URL into the release-link field and select Check Update, followed by Install:
+To enable the Catalog channel on HUB **0.9.79.1 or 0.9.80**, install Control **0.9.80.1**. The field **"Адрес каталога обновлений"** accepts a **JSON feed**, not a TAR.GZ archive.
 
-`https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_CONTROL_v0_9_78_1_CATALOG_CHANNEL.tar.gz`
+1. In the existing **ХАБ** panel, temporarily set its feed to `https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-control.json`, click **Сохранить адрес**, then **Проверить обновления ХАБ** and install the verified **0.9.80.1** package.
+2. Refresh the page. Return the **ХАБ** feed to `https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-hub.json` and save it.
+3. Use the new **Каталог** panel to check and install Catalog **0.10.36**.
 
-The older interface identifies this bootstrap as **HUB**, because it uses the native package format. The package replaces only three Control files; HUB/Agent files, their private manifest and installed Agent version are preserved. The verified sequence is Control 0.9.75.2 on HUB 0.9.78 → Control 0.9.78.1 → Catalog 0.10.35 to 0.10.36. Refresh the page after installing Control, then use the new Catalog panel. See [Control installation notes](releases/FELICE_CONTROL_v0_9_78_1_NOTES.md).
+The bootstrap uses the native HUB package format but replaces only three Control files. It preserves HUB/Agent files, their private manifest and the installed Agent version. Existing downgrade checks remain enabled. The former Control 0.9.78.1 bootstrap is older than HUB 0.9.79.1/0.9.80 and is not the package to install on those versions. See [the corrected Control installation instructions](releases/FELICE_CONTROL_v0_9_80_1_NOTES.md).
 
 For convenience the controller-specific feed is [latest-control.json](latest-control.json). The original [latest.json](latest.json) **remains the legacy FINANCE feed** so older installations continue working. Do not change it to HUB, Mail or Catalog.
 
