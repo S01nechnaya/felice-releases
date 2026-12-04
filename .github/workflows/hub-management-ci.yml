@@ -1,0 +1,61 @@
+name: HUB management release checks
+
+on:
+  push:
+    branches: [hub-management-0.9.79]
+    paths:
+      - development/hub-management-0.9.79-source.zip
+      - .github/workflows/hub-management-ci.yml
+
+permissions:
+  contents: read
+
+jobs:
+  management:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-management-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            development/hub-management-0.9.79-source.zip
+          sparse-checkout-cone-mode: false
+      - name: Prepare isolated source and Python dependency
+        run: |
+          python3 -m zipfile -e development/hub-management-0.9.79-source.zip candidate
+          python3 -m pip install PyMySQL==1.1.1
+          php -v
+      - name: Python syntax and isolated behavioral tests
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m compileall -q felice_private/hub/app
+          python3 -m unittest discover -s tests -v
+      - name: Native MariaDB case lifecycle
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-management-ci
+        run: python3 -m unittest discover -s tests -p test_management_cases.py -v
+      - name: PHP syntax and isolated behavior
+        working-directory: candidate
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
