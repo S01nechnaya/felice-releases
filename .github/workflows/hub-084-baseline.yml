@@ -1,0 +1,30 @@
+name: HUB 0.9.84 verified source transfer
+on:
+  push:
+    branches:
+      - feature/hub-0.9.84-marketing-leads-and-sales-signals
+    paths:
+      - development/hub-084/rebuild_baseline.py
+      - .github/workflows/hub-084-baseline.yml
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild and certify exact published 0.9.83.1 source
+        run: |
+          python3 development/hub-084/rebuild_baseline.py . audited_0831
+          python3 - <<'PY'
+          import pathlib,zipfile
+          root=pathlib.Path('audited_0831')
+          with zipfile.ZipFile('HUB_0831_full_audited_source.zip','w',compression=zipfile.ZIP_DEFLATED,compresslevel=7) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file(): z.write(p,p.relative_to(root))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-084-audited-0831-source
+          path: HUB_0831_full_audited_source.zip
+          retention-days: 7

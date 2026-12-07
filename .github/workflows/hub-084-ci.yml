@@ -1,0 +1,119 @@
+name: HUB 0.9.84 approved KPI and inventory signals CI
+on:
+  push:
+    branches:
+      - feature/hub-0.9.84-marketing-leads-and-sales-signals
+    paths:
+      - development/hub-084/**
+      - .github/workflows/hub-084-ci.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-hub084
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild published 0.9.83.1 and integrate approved HUB 1.0 strategy
+        run: |
+          python3 development/hub-084/rebuild_baseline.py . base0831
+          cp -a base0831 candidate084
+          python3 development/hub-084/apply_hub1.py . candidate084
+          cp development/hub-084/test_hub1_strategy_084.py candidate084/tests/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('candidate084/tests/test_management_execution.py')
+          s=p.read_text()
+          old="        payment = next(s for s in out['execution']['steps'] if s['capability'] == 'sales.payment_availability')\n        self.assertEqual(payment['status'], 'unavailable')\n        self.assertTrue(payment['evidence_refs'])"
+          new="        self.assertFalse(any('payment' in step['capability'] for step in out['execution']['steps']))\n        self.assertIn('Аналитик продаж HUB', out['strategy_review']['headline'])"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          python3 -m pip install PyMySQL==1.1.1
+
+      - name: Python source and regression tests
+        working-directory: candidate084
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m compileall -q felice_private/hub/app
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+
+      - name: Trainer acceptance
+        working-directory: candidate084
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer084.json
+          python3 -c "import json; r=json.load(open('trainer084.json')); assert r['counts'].get('failed',0)==0 and r['release_gate']['fixture_release_allowed'] is True"
+
+      - name: Native MariaDB readers and management
+        working-directory: candidate084
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-hub084
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
+          python3 -m unittest discover -s tests -p test_avito_collection_history.py -v
+          python3 -m unittest discover -s tests -p test_avito_saved_diagnostics_mariadb.py -v
+
+      - name: PHP, MariaDB and browser
+        working-directory: candidate084
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-hub084
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
+          php tests/test_management_php_mariadb.php
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+
+      - name: Package integrity
+        run: |
+          python3 development/hub-084/build_release.py base0831 candidate084 candidate_release084
+          PYTHONPATH=candidate084/felice_private/hub/app python3 - <<'PY'
+          import sys,json,hashlib,pathlib
+          sys.path.insert(0,str(pathlib.Path('candidate084/felice_private/hub/app').resolve()))
+          import release_acceptance
+          r,m,f=release_acceptance.check_integrity('candidate084')
+          assert r['status']=='PASSED' and r['checked_files']==75, r
+          checks=release_acceptance.check_python_and_version('candidate084',m,f)
+          assert all(x['status']=='PASSED' for x in checks),checks
+          info=json.loads(pathlib.Path('candidate_release084/FELICE_HUB_v0_9_84_PACKAGE_CHECK.json').read_text())
+          p=pathlib.Path('candidate_release084/FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==info['sha256']
+          assert info['base_release']=='0.9.83.1'
+          print('VERIFIED',r['checked_files'],info['sha256'],info['worker_sha256'])
+          PY
+
+      - name: Upload checked candidate for review (not published)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-084-approved-goals-candidate
+          path: candidate_release084/
+          retention-days: 7
