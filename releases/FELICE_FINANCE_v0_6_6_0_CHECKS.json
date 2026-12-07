@@ -1,0 +1,55 @@
+{
+  "release": "0.6.6.0",
+  "base_release": "0.6.5.6.7",
+  "github_asset": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_PREVIEW.tar.gz",
+  "sha256": "f6e3a45fbabab489ba754cf0b44233cdb8ef0092b5c89073652a10ac2d58ca26",
+  "bytes": 26784,
+  "payload_files": {
+    "felice_finance/application_top.php": {
+      "sha256": "b1a74afa625d09a0e984bab7207fc28c34d86cda13cc527aa5210ae58640773c",
+      "size": 3623,
+      "before_sha256": "b57b4dd64585069aa5f671612b033c429e8b1b22115927eeeeb12c62ac41d46d"
+    },
+    "felice_finance/classes/schema.php": {
+      "sha256": "d21d57dbb1852d31316a7f40d4a54aab74541dc081e4a6f7e041b063b202c4c4",
+      "size": 65408,
+      "before_sha256": "b980463a832c49bfc6b63de1c4c53bac096a7142ea8d4853b520f9c46105e23e"
+    },
+    "felice_finance/menu.php": {
+      "sha256": "e459c97354b762f0f88ff61d65a047d32601e67cdcd95debd84d5c5aab8b9b32",
+      "size": 4294,
+      "before_sha256": "0bea63f889fa5a3c518511ee0eebc27216e37730c099dcb362e0e69130bb6b7b"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "005de06d7f8cdaeb5e61379ac7e2abbdf2f9997bb4a9b4acef0655833a3e63a4",
+      "size": 9983,
+      "before_sha256": "af3fde1b0a0f98bbacb653d29f313fe1edf1dc4a3408b17817f1792c8a99a741"
+    },
+    "felice_finance/classes/sales_payroll.php": {
+      "sha256": "6929aca79bf7e617a92a2db90d2163212054c84ba88e695589d16f3cbce0cafb",
+      "size": 21513
+    },
+    "felice_finance/modules/sales_payroll/actions/index.php": {
+      "sha256": "9331a2d46d03a461fe2cfd41c3a5bb329e2eecfaae01fe2f96cab90e126a57e0",
+      "size": 2571
+    },
+    "felice_finance/modules/sales_payroll/module_top.php": {
+      "sha256": "9a0c2d7026445e1a9b4817a7127c94faa4c773bc92a5447338662b7ff7248c27",
+      "size": 193
+    },
+    "felice_finance/modules/sales_payroll/views/index.php": {
+      "sha256": "1a72ba54c91f48eb6b49fbe79ec5150356860e74a62a0f5bbf8693cd4a5b1bc1",
+      "size": 20202
+    }
+  },
+  "validation": {
+    "php_files_linted": 7,
+    "control_manifest": "pass",
+    "tar_integrity": "pass",
+    "base7_application_sha": "b57b4dd64585069aa5f671612b033c429e8b1b22115927eeeeb12c62ac41d46d",
+    "base7_manifest_sha": "af3fde1b0a0f98bbacb653d29f313fe1edf1dc4a3408b17817f1792c8a99a741",
+    "live_crm_tested": false,
+    "installer_roundtrip_tested": false,
+    "real_employee_payments_created": false
+  }
+}

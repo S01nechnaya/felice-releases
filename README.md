@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.5.6.7 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.0 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.38 for 0.10.37 |
 
@@ -29,7 +29,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** 0.6.5.6.7 shows the specific orders counted by the counterparty financial-check warning. The card includes native order links and reasons, independent of the current balance filter, with record permissions and separate general loading errors. Install over verified 0.6.5.6.6. Financial totals and the existing quantity-first return window are preserved; no automation code changes are needed. See [release notes](releases/FELICE_FINANCE_v0_6_5_6_7_NOTES.md) and [verification](releases/FELICE_FINANCE_v0_6_5_6_7_CHECKS.json).
+**FINANCE:** 0.6.6.0 adds an administrator-only pilot of sales performance and paid-profit payroll: manager metrics, payment recognition from DDS allocations, top buyers/products, expense allocation and monthly salary/bonus settings. It targets the verified 0.6.5.6.7 base and preserves that release's counterparty diagnostic feature. After an explicitly approved CONTROL install, upgrade the FINANCE database schema to 23 in Settings. No salary approval or cash payout is included. **Live CRM financial reconciliation is still required.** See [release notes](releases/FELICE_FINANCE_v0_6_6_0_NOTES.md) and [checks](releases/FELICE_FINANCE_v0_6_6_0_CHECKS.json).
 
 **Catalog:** 0.10.38 restores lost native revision invoice lines from a prepared inventory without recounting items or touching native storage locations (27/247), weights (27/717) or stock. The new **«Вернуть в начало»** action accepts the original fully emptied, unposted revision or another empty, unposted revision. It uses saved deltas and unit costs, blocks already posted or partly linked documents, and updates revision-line references in one transaction. Targets exact Catalog 0.10.37 with before-file SHA-256 checks; existing revision PHP action V7 remains unchanged. See [release notes](releases/FELICE_CATALOG_v0_10_38_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_38_CHECKS.json).
 
