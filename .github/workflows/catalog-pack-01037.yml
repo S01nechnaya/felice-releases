@@ -1,0 +1,35 @@
+name: Catalog 0.10.37 candidate pack & verify
+on:
+  push:
+    branches: [catalog-inventory-snapshot-01037]
+    paths:
+      - .github/workflows/catalog-pack-01037.yml
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax all shipped source files and regression
+        run: |
+          find development/catalog-0.10.36-source/felice_catalog -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l tests/catalog_inventory_snapshot_01037.php
+          php tests/catalog_inventory_snapshot_01037.php
+      - name: Package verified update with exact before SHA-256
+        run: python3 tools/build_catalog_01037.py
+      - name: Validate archive contents and full ZIP
+        run: |
+          tar -tzf releases/FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT.tar.gz | head -15
+          unzip -t releases/FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT_FULL.zip | tail -2
+      - name: Commit candidate packages to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add development/catalog-0.10.36-source/felice_catalog/VERIFY_0.10.37.json
+          git add releases/FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT.tar.gz
+          git add releases/FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT_FULL.zip
+          git add releases/FELICE_CATALOG_v0_10_37_CHECKS.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Build verified Catalog 0.10.37 candidate update"
+          git push
