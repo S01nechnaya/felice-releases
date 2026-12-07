@@ -570,6 +570,141 @@ trait felice_catalog_inventory
         });};
         self::inv_lock('inventory_wh_'.$warehouse,function()use($run,$revision){if($revision)return self::inv_lock('invoice_'.$revision,$run);return $run();});return self::inv_detail($id);
     }
+    // Revision recovery: rebuild deleted NATIVE invoice lines without starting inventory
+    // over, repricing counted goods, reapplying warehouse addresses or writing stock.
+    // The existing prepared inventory remains approved and its rows are immutable.
+    private static function inv_reissue_specs($rows) {
+        $specs=[];$counted=0;$oldIds=[];
+        foreach($rows as $r){
+            $pid=(int)$r['product_id'];
+            if($r['fact_qty']===null){
+                if($r['revision_line_id']!==null||$r['unit_cost']!==null)
+                    throw new RuntimeException('У непосчитанного товара #'.$pid.' обнаружены данные ревизии. Требуется проверка администратора.');
+                continue;
+            }
+            $counted++;$delta=self::inv_decimal($r['delta']);
+            if($delta==='0'){
+                if($r['revision_line_id']!==null||$r['unit_cost']!==null)
+                    throw new RuntimeException('У товара #'.$pid.' без расхождения найдена строка ревизии. Требуется проверка администратора.');
+                continue;
+            }
+            $lid=(int)$r['revision_line_id'];if($lid<1)
+                throw new RuntimeException('У товара #'.$pid.' отсутствует связь с первоначальной строкой ревизии. Требуется проверка администратора.');
+            $raw=trim((string)($r['unit_cost']??''));
+            if(!preg_match('/^\d{1,22}(?:\.\d{1,8})?$/D',$raw))
+                throw new RuntimeException('У товара #'.$pid.' отсутствует достоверная зафиксированная учётная цена. Новую цену брать нельзя.');
+            $qty=ltrim($delta,'-');
+            if((float)$qty<=0||(float)$qty>999999999)
+                throw new RuntimeException('Некорректное расхождение товара #'.$pid.'.');
+            if(isset($oldIds[$lid]))throw new RuntimeException('Повторная связь на строку ревизии №'.$lid.'.');
+            $oldIds[$lid]=true;
+            $specs[]=['product_id'=>$pid,'old_line_id'=>$lid,'quantity'=>$qty,
+                'movement_type'=>$delta[0]==='-'?5:4,'unit_cost'=>$raw];
+        }
+        if(!$counted||!$specs)
+            throw new RuntimeException('В подготовленной ведомости нет подтверждённых расхождений для повторной ревизии.');
+        return $specs;
+    }
+    public static function inv_reissue($id,$version,$revision) {
+        self::inv_assert('inventory_approve');self::inv_guard_assert();
+        $id=self::id($id);$version=self::id($version);$revision=self::id($revision);
+        [$initial,]=self::inv_load($id);
+        if($initial['status']!=='prepared'||!(int)$initial['revision_id'])
+            throw new RuntimeException('Вернуть к подготовке можно только ведомость в состоянии «Ожидает проведения».');
+        $warehouse=(int)$initial['warehouse_id'];$previous=(int)$initial['revision_id'];
+        // Match invoice process GET_LOCK names; lock both in ascending order to
+        // avoid simultaneous reissue to the same target under a different inventory.
+        $lockIds=array_values(array_unique([$previous,$revision]));sort($lockIds,SORT_NUMERIC);
+        $run=function()use($id,$version,$revision,$previous,$warehouse){
+            return self::inv_transaction(function()use($id,$version,$revision,$previous,$warehouse){
+                self::inv_guard_mutex();
+                [$d,$rows]=self::inv_load($id,true);
+                self::inv_version($d,$version);
+                if($d['status']!=='prepared'||(int)$d['revision_id']!==$previous)
+                    throw new RuntimeException('Состояние ведомости изменилось. Обновите страницу.');
+                self::inv_assert_partial_revision_process($rows);
+                $specs=self::inv_reissue_specs($rows);
+                self::inv_require_innodb([self::INV_DOC,self::INV_ROW,self::INV_MUTEX,self::INV_USED,
+                    self::TABLE_AUDIT,'app_entity_27','app_entity_31','app_entity_32','app_related_items_30_31']);
+                if(self::table_exists('app_entity_32_values'))self::inv_require_innodb(['app_entity_32_values']);
+                if(db_fetch_array(db_query('SELECT product_id FROM '.self::INV_USED.' WHERE inventory_id='.$id.' LIMIT 1')))
+                    throw new RuntimeException('По ведомости уже зарегистрированы складские движения. Повторное проведение запрещено.');
+                $m=self::invoice_integration_meta();
+                if(!self::native_can(31,'view')||!(int)$m['status_field']||!(int)$m['unposted_value']||
+                    !(int)$m['type_field']||!(int)$m['revision_value']||!(int)$m['from_field']||!(int)$m['to_field'])
+                    throw new RuntimeException('Не удалось проверить статус, тип и склады штатной ревизии.');
+                $old=db_fetch_array(db_query('SELECT e.* FROM app_entity_31 e WHERE e.id='.$previous.self::native_access_sql(31).' FOR UPDATE'));
+                if(!$old||(int)$old['field_'.$m['status_field']]!==(int)$m['unposted_value']||
+                    (int)$old['field_'.$m['type_field']]!==(int)$m['revision_value']||
+                    (int)$old['field_'.$m['from_field']]!==$warehouse||
+                    (int)$old['field_'.$m['to_field']]!==$warehouse)
+                    throw new RuntimeException('Исходная ревизия №'.$previous.' уже проведена, изменила реквизиты или недоступна. Восстановление запрещено.');
+                if(db_fetch_array(db_query('SELECT id FROM app_entity_32 WHERE parent_item_id='.$previous.' LIMIT 1')))
+                    throw new RuntimeException('В прежней ревизии №'.$previous.' ещё есть строки. Для безопасного повторного заполнения она должна быть полностью пустой.');
+                if(db_fetch_array(db_query('SELECT entity_30_items_id FROM app_related_items_30_31 WHERE entity_31_items_id='.$previous.' LIMIT 1')))
+                    throw new RuntimeException('У прежней ревизии №'.$previous.' есть связанные складские движения. Восстановление запрещено.');
+                // Even if someone has manually moved an original line to another
+                // invoice, do not overwrite or orphan the corresponding reference.
+                foreach(array_chunk(array_column($specs,'old_line_id'),400) as $oldIds)
+                    if(db_fetch_array(db_query('SELECT id FROM app_entity_32 WHERE id IN ('.implode(',',array_map('intval',$oldIds)).') LIMIT 1')))
+                        throw new RuntimeException('Некоторые первоначальные строки ревизии ещё существуют в CRM. Требуется проверка администратора.');
+                $assigned=db_fetch_array(db_query('SELECT id FROM '.self::INV_DOC.' WHERE revision_id='.$revision.' AND id<>'.$id.' LIMIT 1'));
+                if($assigned)throw new RuntimeException('Выбранная ревизия уже привязана к другой ведомости.');
+                // Requires an unposted, empty, same-warehouse revision. No auto-delete
+                // of existing native invoice lines or historical movement records.
+                $meta=self::inv_native_revision($revision,$warehouse,true);
+                if(!self::inv_guard_patch_revision())
+                    throw new RuntimeException('Защищённый процесс проведения ревизии не настроен.');
+                // Recheck the ORIGINAL stock signature, but do not require the
+                // subgroup to remain unchanged since the count was approved.
+                $ids=array_map('intval',array_column($rows,'product_id'));
+                $ledger=self::inv_ledger($ids,$warehouse);
+                foreach($rows as $r){
+                    $pid=(int)$r['product_id'];$l=$ledger[$pid]??null;
+                    if(!$l||$l['qty']!==self::inv_decimal($r['book_qty'])||$l['sig']!==$r['ledger_sig'])
+                        throw new RuntimeException('По товару #'.$pid.' изменились складские движения после начала инвентаризации. Восстановление остановлено.');
+                }
+                $created=0;
+                foreach($specs as $s){
+                    $pid=(int)$s['product_id'];
+                    $p=db_fetch_array(db_query('SELECT e.* FROM app_entity_27 e WHERE e.id='.$pid.self::access_sql().' FOR UPDATE'));
+                    if(!$p)throw new RuntimeException('Товар #'.$pid.' стал недоступен. Строки ревизии не созданы.');
+                    $data=['parent_item_id'=>$revision,'date_added'=>time(),'date_updated'=>0,'created_by'=>self::inv_user(),
+                        'field_331'=>(string)$pid,'field_332'=>$s['quantity'],
+                        // Must reuse the approved (historical) cost, not today's 27/937.
+                        'field_333'=>$s['unit_cost'],'field_338'=>$s['movement_type']];
+                    if(self::field_exists(32,339))
+                        $data['field_339']=number_format((float)$s['quantity']*(float)$s['unit_cost'],8,'.','');
+                    foreach([335=>233,336=>237,879=>236] as $to=>$from)
+                        if(self::field_exists(32,$to)&&self::field_exists(27,$from))
+                            $data['field_'.$to]=(string)($p['field_'.$from]??'');
+                    $newId=self::invoice_insert_line($data);
+                    $saved=db_fetch_array(db_query('SELECT * FROM app_entity_32 WHERE id='.$newId.' LIMIT 1'));
+                    if(!$saved||(int)$saved['parent_item_id']!==$revision||(int)$saved['field_331']!==$pid||
+                        self::inv_decimal($saved['field_332'])!==self::inv_decimal($s['quantity'])||
+                        (int)$saved['field_338']!==(int)$s['movement_type']||
+                        self::inv_decimal($saved['field_333'])!==self::inv_decimal($s['unit_cost']))
+                        throw new RuntimeException('Не подтверждена повторная запись строки ревизии для товара #'.$pid.'.');
+                    db_perform(self::INV_ROW,['revision_line_id'=>$newId],'update',
+                        'inventory_id='.$id.' AND product_id='.$pid);
+                    $created++;
+                }
+                self::inv_touch($d,['revision_id'=>$revision]);
+                self::audit('inventory_revision_reissue',0,0,
+                    ['inventory_id'=>$id,'previous_revision_id'=>$previous,
+                     'revision_id'=>$revision,'restored_lines'=>$created]);
+                return $created;
+            });
+        };
+        $acquire=function($n)use(&$acquire,$lockIds,$run){
+            if($n>=count($lockIds))return $run();
+            return self::inv_lock('invoice_'.$lockIds[$n],function()use(&$acquire,$n){return $acquire($n+1);});
+        };
+        $created=self::inv_lock('inventory_wh_'.$warehouse,function()use($acquire){return $acquire(0);});
+        $detail=self::inv_detail($id);
+        $detail['restored_lines']=$created;
+        return $detail;
+    }
     public static function inv_preflight($id,$version) {
         self::inv_assert('inventory_approve');self::inv_guard_assert();[$d,$rows]=self::inv_load($id);self::inv_version($d,$version);
         if($d['status']!=='prepared'||!$d['revision_id'])throw new RuntimeException('Документ не ожидает проведения.');
