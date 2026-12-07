@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import re
 from typing import Iterable
 
-_EMAIL = re.compile(r'(?<![\\w.+-])[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}(?!\\w)')
-_PHONE = re.compile(r'(?<!\\w)(?:\\+?\\d[\\s\\-()]*){10,15}(?!\\w)')
+_EMAIL = re.compile(r'(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}(?!\w)')
+_PHONE = re.compile(r'(?<!\w)(?:\+?\d[\s\-()]*){10,15}(?!\w)')
 _RULE_TAGS = frozenset({
     'ask_dimensions', 'clarify_product', 'avoid_unverified_price',
     'avoid_unverified_deadline', 'explain_measurement', 'tone_shorter',
