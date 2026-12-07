@@ -136,6 +136,7 @@ class ApprovedHub1KpiTests(unittest.TestCase):
         self.assertEqual(u['skill'],'business_cross')
         self.assertFalse(u['needs_clarification'],u.get('clarification'))
         self.assertEqual(u['cross_domains'],['avito','direct','sales'])
+        self.assertIn('yandex_metrica',u['cross_pin']['sources'])
         with patch.object(adapters,'execute',side_effect=fixture.broker):
             answer,meta=agent.answer_request_with_meta(fixture.con,question,u)
         self.assertEqual(meta['handler'],'management_cross_source')
@@ -144,6 +145,22 @@ class ApprovedHub1KpiTests(unittest.TestCase):
         self.assertFalse(meta['external_write_performed'])
         self.assertFalse(meta['new_api_requests'])
         self.assertTrue(agent.validate_answer(u,answer,meta)['publishable'])
+
+    def test_direct_implicit_metrica_rights_checked_before_any_account_read(self):
+        fixture=ManagementHostTests('test_real_dispatcher_host_engine_reads_and_saves_provable_analysis')
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        self.addCleanup(fixture.doCleanups)
+        restricted=deepcopy(fixture.actor)
+        restricted['allowed_sources']=['avito','yandex_direct','sales']
+        question=('Сквозной управленческий анализ Авито «Фабрика мебели» и Директ. '
+                  'Сравни 9–22 ноября 2026 года и 23 ноября – 6 декабря 2026 года. '
+                  'Только сохранённые данные.')
+        with patch.object(cross, '_catalog', side_effect=AssertionError('Unauthorized account catalog read')):
+            scope=cross.prepare(fixture.con,question,restricted,agent._explicit_date_ranges)
+        self.assertTrue(scope['needs_clarification'])
+        self.assertIn('yandex_metrica',scope['clarification'])
+        self.assertNotIn('cross_pin',scope)
 
 if __name__=='__main__':
     unittest.main()
