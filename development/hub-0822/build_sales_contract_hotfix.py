@@ -140,6 +140,13 @@ def apply_source_fix(work: Path) -> None:
         "business_source_scope": "unchanged; existing hardware/materials dataset is not kitchen orders"
     }
     write_json(work / MODULE_MANIFEST, module)
+    # The agent manifest records a checksum of the separate module manifest.
+    # Seal that dependency LAST; otherwise integrity reports a stale hash.
+    module_bytes = (work / MODULE_MANIFEST).read_bytes()
+    assert "module_manifest.json" in manifest["components"]
+    manifest["components"]["module_manifest.json"] = {
+        "sha256": digest(module_bytes), "size": len(module_bytes)}
+    write_json(work / APP_MANIFEST, manifest)
 
 def make_release(root: Path, output: Path, previous: dict[str, bytes]):
     output.mkdir(parents=True, exist_ok=True)
