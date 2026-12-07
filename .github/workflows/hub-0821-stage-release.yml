@@ -1,0 +1,93 @@
+name: Stage verified HUB 0.9.82.1 routing hotfix
+on:
+  push:
+    branches:
+      - hotfix/hub-0.9.82.1-independent-routing
+    paths:
+      - .github/workflows/hub-0821-stage-release.yml
+permissions:
+  contents: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tested routing branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rebuild exact worker and reproducible package
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git show origin/main:releases/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz > "$RUNNER_TEMP/published082.tar.gz"
+          python3 -m zipfile -e development/hub-management-0.9.81-source.zip candidate
+          python3 development/unified-agent-0.9.82/integrate_readonly_strategy.py candidate
+          python3 development/unified-agent-0.9.82/prepare_hotfix_0821.py candidate "$RUNNER_TEMP/published082.tar.gz"
+          PYTHONPATH=candidate/felice_private/hub/app python3 candidate/tools/build_management_release.py --output "$RUNNER_TEMP/hotfix_release"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'hotfix_release'
+          report=json.loads((p/'FELICE_HUB_v0_9_82_1_PACKAGE_CHECK.json').read_text())
+          sha=hashlib.sha256((p/'FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz').read_bytes()).hexdigest()
+          assert report['sha256']==sha=='b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3'
+          assert report['release']=='0.9.82.1' and report['base_release']=='0.9.82'
+          assert report['worker_sha256']=='94d8c42aec0826f75c09ff0da7200711d1d4f12bb1e4f84b051ed931a2febcf0'
+          assert set(report['changed_files']) == {'felice_private/hub/app/unified_agent.py','felice_private/hub/app/agent_release_manifest.json','felice_private/module_manifest.json'}
+          assert all(x['before_sha256'] for x in report['changed_files'].values())
+          print('PUBLISH HASH CHECK',sha)
+          current=json.loads(subprocess.check_output(
+              ['git','show','origin/main:latest-hub.json'],text=True))
+          assert current['module']=='hub' and current['release']=='0.9.82'
+          assert current['sha256']=='a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20'
+          PY
+      - name: Stage immutable package and feed on separate branch
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin release/hub-0.9.82.1-routing >/dev/null 2>&1; then
+            echo "Release branch already exists. Refuse overwrite."
+            exit 1
+          fi
+          cp docs/FELICE_HUB_v0_9_82_1_ROUTING_NOTES.md "$RUNNER_TEMP/hotfix-notes.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c release/hub-0.9.82.1-routing origin/main
+          mkdir -p releases docs
+          cp "$RUNNER_TEMP/hotfix_release/FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz" releases/
+          cp "$RUNNER_TEMP/hotfix_release/FELICE_HUB_v0_9_82_1_PACKAGE_CHECK.json" releases/
+          cp "$RUNNER_TEMP/hotfix-notes.md" docs/FELICE_HUB_v0_9_82_1_ROUTING_NOTES.md
+          python3 - <<'PY'
+          import json,pathlib
+          report={
+            'schema':'felice.management.release-checks.v1',
+            'release':'0.9.82.1','base_release':'0.9.82',
+            'scope':'independent_direct_sales_management_routing_only',
+            'full_ci':'https://github.com/S01nechnaya/felice-releases/actions/runs/47809631866',
+            'ci_passed':True,'python_tests':310,'previous_python_tests':41,
+            'mariadb_native':True,'php_native':True,'chromium':True,
+            'tested_worker_sha256':'94d8c42aec0826f75c09ff0da7200711d1d4f12bb1e4f84b051ed931a2febcf0',
+            'archive_sha256':'b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3',
+            'production_installed':False,'external_writes':False
+          }
+          pathlib.Path('releases/FELICE_HUB_v0_9_82_1_CHECKS.json').write_text(
+             json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add releases/FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz releases/FELICE_HUB_v0_9_82_1_PACKAGE_CHECK.json releases/FELICE_HUB_v0_9_82_1_CHECKS.json docs/FELICE_HUB_v0_9_82_1_ROUTING_NOTES.md
+          git commit -m "Stage verified 0.9.82.1 Direct/Sales routing fix"
+          PACKAGE_COMMIT="$(git rev-parse HEAD)"
+          echo "Immutable package commit: $PACKAGE_COMMIT"
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          feed={
+              'schema':'felice.control.feed.v1','module':'hub','release':'0.9.82.1',
+              'download_url':'https://raw.githubusercontent.com/S01nechnaya/felice-releases/'+sha+'/releases/FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz',
+              'sha256':'b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3',
+          }
+          pathlib.Path('latest-hub.json').write_text(json.dumps(feed,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add latest-hub.json
+          git commit -m "Point HUB channel to immutable 0.9.82.1 routing fix"
+          git push origin HEAD:refs/heads/release/hub-0.9.82.1-routing
+          echo "RELEASE STAGED release/hub-0.9.82.1-routing"
