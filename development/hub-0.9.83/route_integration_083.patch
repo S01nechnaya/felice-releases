@@ -1,0 +1,90 @@
+--- felice_private/hub/app/unified_agent.py
++++ felice_private/hub/app/unified_agent.py
+@@ -18,6 +18,7 @@
+ import agent_contracts
+ import agent_execution_policy as execution_policy
+ import agent_management_host
++import agent_business_cross
+ import agent_management_cases
+ from contextlib import nullcontext
+ import agent_learning
+@@ -31,7 +32,7 @@
+ import hub074_digest_answer
+ import pymysql
+ 
+-VERSION = "0.9.82.2"
++VERSION = "0.9.83"
+ PERF_OPTIMIZATIONS = "2026-12-02"
+ TRAINING_MODE=os.environ.get('FELICE_TRAINING_MODE')=='1'
+ SALES_TRUST_START='2026-09-09'
+@@ -6863,6 +6864,14 @@
+         'expected_output':str(u.get('expected_output') or ''),
+         'why_scenario':str(u.get('why_scenario') or ''),
+         'required_capabilities':list(u.get('required_capabilities') or [])})
++    if u.get('skill')=='business_cross':
++        u['execution_handler']='management_cross_source'
++        u['required_capabilities']=['cross.saved_source_review']
++        u['management_execution_plan']=[{'capability':'cross.saved_source_review','required':True}]
++        u['expected_output']='Раздельно подтверждённые результаты источников и до трёх проектов управленческих решений без недоказанной атрибуции.'
++        u['why_scenario']='Один вопрос охватывает несколько независимо авторизованных источников.'
++        u['side_effect_policy']={'mode':'READ_ANALYZE_PROPOSE','external_writes_allowed':False}
++        return
+     engine=agent_management_host.agent_management
+     if isinstance(execution,dict):
+         steps=[step for step in execution.get('steps') or [] if isinstance(step,dict)]
+@@ -8677,10 +8686,13 @@
+     u=agent_management_host.request_from_digest(ROOT,payload,user_id,text,actor)
+     if u is None:u=agent_management_host.request_from_case(con,payload,user_id,text,actor)
+     if u is None:
+-        with agent_tool_adapters.interpretation_scope(actor,user_id):
+-            u=_interpret_question_impl(con,text,user_id,learning_feedback_id,force_learning,force_request_contract,request_payload)
+-        u=agent_management_host.pin_explicit_avito_objects(text,u)
+-        u=agent_management_host.resume_owned_case(con,payload,user_id,text,actor,u)
++        if agent_business_cross.requested_domains(text):
++            u=agent_business_cross.prepare(con,text,actor,_explicit_date_ranges)
++        else:
++            with agent_tool_adapters.interpretation_scope(actor,user_id):
++                u=_interpret_question_impl(con,text,user_id,learning_feedback_id,force_learning,force_request_contract,request_payload)
++            u=agent_management_host.pin_explicit_avito_objects(text,u)
++            u=agent_management_host.resume_owned_case(con,payload,user_id,text,actor,u)
+     u['actor_context']=actor;u['user_id']=user_id
+     if not u.get('management_operation') and not u.get('case_id'):
+         u=agent_management_host.resolve_direct_request(con,u,text,actor)
+@@ -12406,6 +12418,13 @@
+     u=understanding or interpret_question(con,text)
+     normalized_management=agent_management_host.normalize_management_request(u)
+     if normalized_management is not u:u.update(normalized_management)
++    if u.get('skill')=='business_cross' and u.get('needs_clarification'):
++        return str(u.get('clarification') or 'Нужно уточнить аккаунты или периоды.'), {
++            'handler':'management_cross_clarification','skill':'business_cross',
++            'source':'multi_source','intent':'management_insight','needs_clarification':True,
++            'read_only':True,'new_api_requests':False,'external_write_performed':False,
++            'crm_write_performed':False,'business_write_performed':False,
++            'no_side_effects':True,'queried_sources':[]}
+     policy=_question_execution_policy(text,u)
+     u['execution_policy']=policy
+     if not isinstance(u.get('task_contract'),dict):
+@@ -12422,7 +12441,11 @@
+              if u.get('skill')=='avito' and i(u.get('account_id'))>0 and u.get('account_external_id') else nullcontext())
+     with execution_policy.execution_scope(policy) as run, binding:
+         if management:
+-            result,meta=agent_management_host.handle(globals(),con,text,u,checkpoint=checkpoint)
++            if u.get('skill')=='business_cross':
++                actor=agent_tool_adapters.actor_snapshot(u.get('actor_context'),int(u.get('user_id') or 0))
++                result,meta=agent_business_cross.handle(globals(),con,text,u,actor)
++            else:
++                result,meta=agent_management_host.handle(globals(),con,text,u,checkpoint=checkpoint)
+             if u.get('management_read_limitation'):
+                 result+='\nОграничение: '+u['management_read_limitation']
+                 meta.setdefault('diagnostic_limitations',[]).append(u['management_read_limitation'])
+--- felice_private/hub/app/agent_management_host.py
++++ felice_private/hub/app/agent_management_host.py
+@@ -235,7 +235,7 @@
+     if u.get('management_operation') == 'recheck':
+         return True
+     if str(u.get('intent') or '') in MANAGEMENT_INTENTS:
+-        return str(u.get('skill') or '') in ('avito', 'direct', 'sales', 'inventory', 'employees', 'managers', 'messenger')
++        return str(u.get('skill') or '') in ('avito', 'direct', 'sales', 'inventory', 'employees', 'managers', 'messenger', 'business_cross')
+     required = set((u.get('task_contract') or {}).get('required_outputs') or [])
+     return bool(required & {'management_insight', 'cause_analysis', 'history_events', 'action_recommendation', 'task_proposal'}) and str(u.get('skill') or '') in ('avito', 'direct', 'sales', 'inventory', 'employees', 'managers', 'messenger')
+ 
