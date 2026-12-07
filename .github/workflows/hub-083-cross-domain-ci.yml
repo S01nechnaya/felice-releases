@@ -1,0 +1,216 @@
+name: HUB 0.9.83 cross-domain unified analytics full CI
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.83-cross-domain
+    paths:
+      - development/hub-0.9.83/**
+      - .github/workflows/hub-083-cross-domain-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-cross-domain-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reassemble exact published 0.9.82.2 source
+        run: |
+          set -euo pipefail
+          git fetch origin fix/hub-0.9.82.2-sales-contract-scope
+          git show origin/fix/hub-0.9.82.2-sales-contract-scope:development/hub-0822/build_sales_contract_hotfix.py > /tmp/0822_base_builder.py
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('/tmp/0822_base_builder.py')
+          s=f.read_text()
+          old='assert read_json(repo / "latest-hub.json")["release"] == BASE, "Main channel changed; do not stage"'
+          assert s.count(old)==1, "Unknown published base builder"
+          s=s.replace(old,'assert read_json(repo / "latest-hub.json")["release"] == RELEASE, "Main channel is not 0.9.82.2"')
+          f.write_text(s)
+          PY
+          python3 /tmp/0822_base_builder.py --repository . --work audited_0822 --output /tmp/base_release_check
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('/tmp/base_release_check/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json')
+          j=json.loads(p.read_text())
+          assert j['sha256']=='983432d329a23c3aed411896f1faec01a25835cf6a1a60ba24051dbf85b872a8'
+          assert j['worker_sha256']=='ab34ff6600cd9460ca2f05a2cbd49768b63a3f4ccbd484ac38ac0479f16629df'
+          PY
+
+      - name: Verify reviewed implementation files and create deterministic 0.9.83 package
+        run: |
+          set -euo pipefail
+          python3 -m pip install PyMySQL==1.1.1
+          python3 - <<'PY'
+          import hashlib,pathlib
+          root=pathlib.Path('development/hub-0.9.83')
+          checks={
+          'agent_business_cross.py':'52f4901c27148aed890d6dfdbfa77cb4e52afea363abf316aaed4c64d39fd80b',
+          'build_cross_release.py':'f30b02b63bfb7d7a015e824dd746362368c153aa68c14c60fbbbf1e817517ede',
+          'route_integration_083.patch':'2ec5dc316bb1be0a84c2dc8e9001b561ad0a0140366d6f2f8bbe0b29e547fde8',
+          'test_cross_business_083.py':'ac38814d713fe226184490085d7ba079fd8942e37051871376e99c49f8253ffb'}
+          for f,d in checks.items():
+            assert hashlib.sha256((root/f).read_bytes()).hexdigest()==d,f
+          print('VERIFIED_TRANSFER_SOURCE',len(checks))
+          PY
+          python3 development/hub-0.9.83/build_cross_release.py \
+            --base audited_0822 \
+            --dev development/hub-0.9.83 \
+            --work candidate_083 \
+            --out candidate_release_083
+          cp development/hub-0.9.83/test_cross_business_083.py candidate_083/tests/
+          python3 -m compileall -q candidate_083/felice_private/hub/app candidate_083/tests
+          python3 - <<'PY'
+          import hashlib,pathlib,json
+          p=pathlib.Path('candidate_release_083/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz')
+          actual=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert actual=='548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd',actual
+          info=json.loads(pathlib.Path('candidate_release_083/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json').read_text())
+          assert info['base_release']=='0.9.82.2' and len(info['changed_files'])==5
+          assert info['release_component_count']==73
+          assert info['worker_sha256']=='6d6336bc4703606b1fb9a9783cd0c447cbc27021c96ed9c706534cebbb1e2726'
+          print('VERIFIED_REPRODUCIBLE_SHA256',actual)
+          PY
+
+      - name: Full Python management and cross-domain route tests
+        working-directory: candidate_083
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+
+      - name: Trainer acceptance and protected historical feedback
+        working-directory: candidate_083
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer_results_083.json
+          python3 -c "import json; r=json.load(open('trainer_results_083.json')); print(r['counts']); print(r['release_gate']); assert r['counts'].get('failed',0)==0 and r['release_gate']['fixture_release_allowed'] is True"
+
+      - name: Native MariaDB case lifecycle, management, collector and diagnostics
+        working-directory: candidate_083
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-cross-domain-ci
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
+          python3 -m unittest discover -s tests -p test_avito_collection_history.py -v
+          python3 -m unittest discover -s tests -p test_avito_saved_diagnostics_mariadb.py -v
+
+      - name: PHP syntax and behavior
+        working-directory: candidate_083
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
+
+      - name: PHP native MariaDB decision verification
+        working-directory: candidate_083
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-cross-domain-ci
+        run: php tests/test_management_php_mariadb.php
+
+      - name: Browser behavior Chromium
+        working-directory: candidate_083
+        run: |
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+
+      - name: Release manifest and component integrity
+        working-directory: candidate_083
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib, release_acceptance
+          r,m,f=release_acceptance.check_integrity('.')
+          print('integrity',r)
+          assert r['status']=='PASSED' and r['checked_files']==73 and not r['mismatched_files']
+          versions=release_acceptance.check_python_and_version('.',m,f)
+          assert all(x['status']=='PASSED' for x in versions),versions
+          p=pathlib.Path('../candidate_release_083/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz')
+          info=json.loads(pathlib.Path('../candidate_release_083/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json').read_text())
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==info['sha256']
+          assert all(key=='felice_private/hub/app/agent_business_cross.py'
+                     or isinstance(item.get('before_sha256'),str) and len(item['before_sha256'])==64
+                     for key,item in info['changed_files'].items())
+          print('VERIFIED_ARCHIVE_SHA',info['sha256'])
+          PY
+
+      - name: Stage immutable release without changing the live HUB channel
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          python3 - <<'PY'
+          import json,subprocess
+          current=json.loads(subprocess.check_output(['git','show','origin/main:latest-hub.json'],text=True))
+          assert current['module']=='hub' and current['release']=='0.9.82.2'
+          assert current['sha256']=='983432d329a23c3aed411896f1faec01a25835cf6a1a60ba24051dbf85b872a8'
+          PY
+          if git ls-remote --exit-code --heads origin release/hub-0.9.83-cross-domain >/dev/null 2>&1; then
+            echo "Staging branch already exists; refusing overwrite"
+            exit 1
+          fi
+          cp docs/FELICE_HUB_v0_9_83_CROSS_DOMAIN.md "$RUNNER_TEMP/083-notes.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c release/hub-0.9.83-cross-domain origin/main
+          mkdir -p releases docs
+          cp candidate_release_083/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz releases/
+          cp candidate_release_083/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json releases/
+          cp "$RUNNER_TEMP/083-notes.md" docs/FELICE_HUB_v0_9_83_CROSS_DOMAIN.md
+          python3 - <<'PY'
+          import json, pathlib, os
+          info=json.loads(pathlib.Path('releases/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json').read_text())
+          checks={'schema':'felice.management.release-checks.v1','release':'0.9.83',
+                  'base_release':'0.9.82.2','scope':'saved-only cross-source management analysis',
+                  'archive_sha256':info['sha256'],'worker_sha256':info['worker_sha256'],
+                  'ci_run':'https://github.com/S01nechnaya/felice-releases/actions/runs/'+os.environ['GITHUB_RUN_ID'],
+                  'components_verified':73,'live_server_installed':False,
+                  'live_api_tested':False,'new_external_writes':False,
+                  'cross_attribution_proven':False,'sales_dataset':'hardware/materials only'}
+          pathlib.Path('releases/FELICE_HUB_v0_9_83_CHECKS.json').write_text(json.dumps(checks,indent=2,ensure_ascii=False)+'\n')
+          PY
+          git add releases/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz releases/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json releases/FELICE_HUB_v0_9_83_CHECKS.json docs/FELICE_HUB_v0_9_83_CROSS_DOMAIN.md
+          git commit -m "Stage verified HUB 0.9.83 cross-source management release"
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          info=json.loads(pathlib.Path('releases/FELICE_HUB_v0_9_83_PACKAGE_CHECK.json').read_text())
+          obj={'schema':'felice.control.feed.v1','module':'hub','release':'0.9.83',
+               'download_url':'https://raw.githubusercontent.com/S01nechnaya/felice-releases/'+sha+
+                              '/releases/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz',
+               'sha256':info['sha256']}
+          pathlib.Path('latest-hub.json').write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add latest-hub.json
+          git commit -m "Point HUB feed to immutable verified 0.9.83 package"
+          git push origin HEAD:refs/heads/release/hub-0.9.83-cross-domain
+          echo "Staged branch: release/hub-0.9.83-cross-domain"
