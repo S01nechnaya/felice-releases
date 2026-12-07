@@ -1,0 +1,15 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.83",
+  "base_release": "0.9.82.2",
+  "scope": "saved-only cross-source management analysis",
+  "archive_sha256": "548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd",
+  "worker_sha256": "6d6336bc4703606b1fb9a9783cd0c447cbc27021c96ed9c706534cebbb1e2726",
+  "ci_run": "https://github.com/S01nechnaya/felice-releases/actions/runs/47843928646",
+  "components_verified": 73,
+  "live_server_installed": false,
+  "live_api_tested": false,
+  "new_external_writes": false,
+  "cross_attribution_proven": false,
+  "sales_dataset": "hardware/materials only"
+}

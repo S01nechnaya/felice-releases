@@ -1,0 +1,42 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.83",
+  "base_release": "0.9.82.2",
+  "archive": "FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz",
+  "sha256": "548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd",
+  "size": 398372,
+  "changed_files": {
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "6d6336bc4703606b1fb9a9783cd0c447cbc27021c96ed9c706534cebbb1e2726",
+      "size": 1443080,
+      "before_sha256": "ab34ff6600cd9460ca2f05a2cbd49768b63a3f4ccbd484ac38ac0479f16629df"
+    },
+    "felice_private/hub/app/agent_management_host.py": {
+      "sha256": "ace74deaff8aa8a5b4e3e408e5f0f72ce5add3e3109b41f57f01a7527ab1be36",
+      "size": 42833,
+      "before_sha256": "62da0e63548c00ff2bd5e93bd3e5fb4a72b177da3cbb79cc4be8f20761739c81"
+    },
+    "felice_private/hub/app/agent_business_cross.py": {
+      "sha256": "52f4901c27148aed890d6dfdbfa77cb4e52afea363abf316aaed4c64d39fd80b",
+      "size": 22330,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "06fd35d7fce6fefe89b31b546887d076e7413ba51b99f2f28417a4de277c01f2",
+      "size": 28694,
+      "before_sha256": "6933d14c02d73089058d19afd8bdd07aaec04cfbb789e0e2d0de3463aa32d512"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "dc4112b6bf3397c44e88958ed05e1f83060992454dcdf73e2694e169939c7724",
+      "size": 128846,
+      "before_sha256": "624085707e5790c0c61742bbc3dcb568485d275597baf4108ec13f685201a6ed"
+    }
+  },
+  "release_component_count": 73,
+  "archive_hashes_verified": true,
+  "source_manifest_integrity": "PASSED",
+  "worker_sha256": "6d6336bc4703606b1fb9a9783cd0c447cbc27021c96ed9c706534cebbb1e2726",
+  "live_server_installed": false,
+  "new_external_writes": false,
+  "read_mode": "saved_only"
+}
