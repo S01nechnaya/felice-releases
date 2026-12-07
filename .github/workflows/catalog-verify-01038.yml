@@ -1,0 +1,39 @@
+name: Catalog inventory 0.10.38 revision-recovery regression
+on:
+  push:
+    branches: [catalog-inventory-reissue-01038]
+    paths:
+      - .github/workflows/catalog-verify-01038.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax all Catalog files and reissue tests
+        run: |
+          find development/catalog-0.10.36-source/felice_catalog -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l tests/catalog_inventory_reissue_01038.php
+          php tests/catalog_inventory_reissue_01038.php
+          php tests/catalog_inventory_snapshot_01037.php
+      - name: Verify integration hooks and no destructive SQL
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          php=Path('development/catalog-0.10.36-source/felice_catalog/includes/inventory.php').read_text()
+          api=Path('development/catalog-0.10.36-source/felice_catalog/modules/catalog/actions/api.php').read_text()
+          ui=Path('development/catalog-0.10.36-source/felice_catalog/modules/catalog/views/inventory.php').read_text()
+          fn=php[php.index('public static function inv_reissue('):php.index('public static function inv_preflight(')]
+          assert 'self::inv_guard_mutex()' in fn
+          assert "self::inv_native_revision($revision,$warehouse,true)" in fn
+          assert "self::inv_touch($d,['revision_id'=>$revision])" in fn
+          assert 'self::inv_apply_weights(' not in fn
+          assert 'self::inv_apply_addresses(' not in fn
+          assert "db_query('DELETE" not in fn and "items::insert(30" not in fn
+          assert "'inventory_reissue'" in api
+          assert "id=\"fci-reissue-toggle\"" in ui
+          assert "id=\"fci-reissue-revision\"" in ui
+          assert "id=\"fci-reissue-submit\"" in ui
+          print('Readiness, CSRF mutation route, UI and no re-apply of native fields checked.')
+          PY
