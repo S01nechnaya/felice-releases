@@ -6,6 +6,7 @@ All status checks require trusted server-side source readers in production.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
+from datetime import date
 from decimal import Decimal
 from enum import Enum
 from hashlib import sha256
@@ -71,8 +72,12 @@ class Fact:
     def __post_init__(self):
         if not self.metric or not self.definition_version or not self.unit:
             raise ContractError("Metric definition and units required")
-        if not self.period_start or not self.period_end or self.period_start > self.period_end:
-            raise ContractError("Invalid period")
+        try:
+            start, end = date.fromisoformat(self.period_start), date.fromisoformat(self.period_end)
+        except (ValueError, TypeError) as exc:
+            raise ContractError("Invalid ISO period") from exc
+        if start > end or (end - start).days + 1 != self.expected_days:
+            raise ContractError("Invalid period or declared coverage")
         if self.expected_days <= 0 or not 0 <= self.confirmed_days <= self.expected_days:
             raise ContractError("Coverage invalid")
         if self.state is not EvidenceState.VERIFIED and self.value is not None:
@@ -81,6 +86,8 @@ class Fact:
             self.confirmed_days != self.expected_days or self.value is None
         ):
             raise ContractError("Verified metric requires complete coverage and value")
+        if self.value is not None and (not isinstance(self.value, int) or isinstance(self.value, bool)):
+            raise ContractError("Non-integer source amount/count")
         if not self.evidence_id:
             raise ContractError("Evidence reference mandatory")
 
@@ -129,6 +136,8 @@ class PaidOrder:
     payment_evidence_id: str
     cost_kopeks: int | None
     cost_evidence_id: str
+    dds_reconciled: bool = False
+    paid_in_full: bool = False
 
 
 def confirmed_paid_margin(attribution: Attribution, order: PaidOrder) -> int:
@@ -139,6 +148,8 @@ def confirmed_paid_margin(attribution: Attribution, order: PaidOrder) -> int:
         raise ContractError("Order identity mismatch")
     if order.payment_source is not Source.FINANCE or not order.payment_evidence_id:
         raise ContractError("Payment must be proven by FINANCE/DDS")
+    if not order.dds_reconciled or not order.paid_in_full:
+        raise ContractError("Paid order must have reconciled full payment")
     if not order.cost_evidence_id or order.cost_kopeks is None:
         raise ContractError("Missing verified cost: margin unknown")
     if order.received_kopeks is None or order.received_kopeks <= 0:
