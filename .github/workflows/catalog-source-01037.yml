@@ -1,0 +1,40 @@
+name: Catalog snapshot 0.10.36 source extraction
+on:
+  push:
+    branches: [catalog-inventory-snapshot-01037]
+    paths:
+      - .github/workflows/catalog-source-01037.yml
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract verified source package
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import hashlib
+          src=Path('releases/FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.zip')
+          assert hashlib.sha256(src.read_bytes()).hexdigest()=='659e63b0f763c7728b4068e03a2a860383caee5c8e89c5edd9f10f4d1b7bb5d5'
+          base=Path('development/catalog-0.10.36-source')
+          with ZipFile(src) as z:
+              for item in z.infolist():
+                  name=item.filename
+                  if item.is_dir(): continue
+                  assert name.startswith('felice_catalog/') and not any(p in ['..',''] for p in Path(name).parts)
+                  dest=base/name
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(z.read(item))
+          print('Extracted',sum(1 for _ in base.rglob('*') if _.is_file()),'files')
+          PY
+      - name: Commit extracted source in working branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add development/catalog-0.10.36-source
+          git diff --cached --quiet && exit 0
+          git commit -m "Track Catalog 0.10.36 source for snapshot membership fix"
+          git push
