@@ -1,0 +1,119 @@
+name: Stage verified HUB 0.9.82 analytics-only release
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.82-avito-manager
+    paths:
+      - .github/workflows/hub-082-stage-release.yml
+
+permissions:
+  contents: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout review branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rebuild from exact published 0.9.81 source
+        run: |
+          python3 -m zipfile -e development/hub-management-0.9.81-source.zip candidate
+          python3 development/unified-agent-0.9.82/integrate_readonly_strategy.py candidate
+          python3 -m pip install PyMySQL==1.1.1
+      - name: Inspect code and regression tests (prior full CI required)
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m compileall -q felice_private/hub/app
+          python3 -m unittest discover -s tests -q
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -q
+          php -n -l felice_hub/modules/agent/views/management_case.php
+      - name: Reproducible archive gate
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 tools/build_management_release.py --output "$RUNNER_TEMP/082_release"
+          python3 -c "import release_acceptance; r,m,f=release_acceptance.check_integrity('.'); print(r); assert r['status']=='PASSED'; checks=release_acceptance.check_python_and_version('.',m,f); print(checks); assert all(c['status']=='PASSED' for c in checks)"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'082_release'
+          p=dest/'FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz'
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected='a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20'
+          assert digest==expected, 'Package differs from fully passed CI; STAGING BLOCKED'
+          checks=json.loads((dest/'FELICE_HUB_v0_9_82_PACKAGE_CHECK.json').read_text())
+          assert checks['base_release']=='0.9.81' and checks['release']=='0.9.82'
+          assert len(checks['changed_files'])==6 and checks['release_component_count']==72
+          assert all('before_sha256' in x for x in checks['changed_files'].values())
+          print('VERIFIED_SOURCE_AND_ARCHIVE_SHA256',digest)
+          PY
+      - name: Stage immutable archive on release branch, NOT main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never publish if the public channel is no longer the expected base.
+          git fetch origin main
+          python3 - <<'PY'
+          import json,subprocess
+          channel=json.loads(subprocess.check_output(
+              ['git','show','origin/main:latest-hub.json'],text=True))
+          assert channel['module']=='hub' and channel['release']=='0.9.81', 'Unexpected main channel; refuse stage'
+          PY
+          if git ls-remote --exit-code --heads origin release/hub-0.9.82-analytics >/dev/null 2>&1; then
+            echo "Release branch already exists; refuse overwrite"
+            exit 1
+          fi
+          cp docs/FELICE_HUB_0_9_82_ANALYTICS_RELEASE.md "$RUNNER_TEMP/082-release-notes.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c release/hub-0.9.82-analytics origin/main
+          mkdir -p releases docs
+          cp "$RUNNER_TEMP/082_release/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz" releases/
+          cp "$RUNNER_TEMP/082_release/FELICE_HUB_v0_9_82_PACKAGE_CHECK.json" releases/
+          cp "$RUNNER_TEMP/082-release-notes.md" docs/FELICE_HUB_0_9_82_ANALYTICS_RELEASE.md
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('releases/FELICE_HUB_v0_9_82_CHECKS.json')
+          report={
+            'schema':'felice.management.release-checks.v1',
+            'release':'0.9.82',
+            'base_release':'0.9.81',
+            'release_scope':'analytics_and_recommendation_drafts_only',
+            'previous_full_ci':'https://github.com/S01nechnaya/felice-releases/actions/runs/47796370453',
+            'full_ci_verified':True,
+            'full_ci_tests':{'python_management':259,'python_existing':41,
+                             'trainer':88,'mariadb_native':True,'php_native':True,
+                             'chromium':True,'manifest_components':72},
+            'reproducible_archive_sha256':'a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20',
+            'live_server_installed':False,'external_writes_included':False,
+            'production_api_tested':False,
+            'important':'Full Avito/Direct/CRM supervised execution is not included.'
+          }
+          p.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add releases/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz releases/FELICE_HUB_v0_9_82_PACKAGE_CHECK.json releases/FELICE_HUB_v0_9_82_CHECKS.json docs/FELICE_HUB_0_9_82_ANALYTICS_RELEASE.md
+          git commit -m "Stage verified 0.9.82 analytics-only package (base 0.9.81)"
+          PACKAGE_COMMIT="$(git rev-parse HEAD)"
+          echo "Immutable package commit: $PACKAGE_COMMIT"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          obj={
+              'schema':'felice.control.feed.v1',
+              'module':'hub',
+              'release':'0.9.82',
+              'download_url':'https://raw.githubusercontent.com/S01nechnaya/felice-releases/'+sha+'/releases/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz',
+              'sha256':'a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20'
+          }
+          pathlib.Path('latest-hub.json').write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add latest-hub.json
+          git commit -m "Point HUB channel to immutable 0.9.82 analytics-only package"
+          git push origin HEAD:refs/heads/release/hub-0.9.82-analytics
+          echo "Staged branch: release/hub-0.9.82-analytics"
