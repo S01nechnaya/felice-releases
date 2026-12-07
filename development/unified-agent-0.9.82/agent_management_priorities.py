@@ -159,6 +159,8 @@ def build_priorities(result):
                 _steps(result, {'sales.lines_saved'})))
     else:
         headline = 'Результаты сохранённых проверок ограничены выбранным направлением и доступными основаниями.'
+    for priority, item in enumerate(items[:3], 1):
+        item['priority'] = priority
     return {'schema': SCHEMA, 'domain': domain, 'scope_hash': result['execution']['scope_hash'],
             'headline': headline, 'account_comparisons': stats[:3], 'limitations': limitations[:3],
             'priorities': items[:3], 'read_only': True,
