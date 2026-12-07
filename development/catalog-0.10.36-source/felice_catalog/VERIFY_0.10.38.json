@@ -1,0 +1,23 @@
+{
+  "version": "0.10.38",
+  "base_release": "0.10.37",
+  "feature": "Recover emptied unposted native revision lines from immutable prepared inventory results",
+  "schema_change": false,
+  "new_tables": false,
+  "movement_on_unchecked_products": false,
+  "revision_action_change": false,
+  "php_lint": "passed (CI)",
+  "snapshot_regression": "passed (CI, no live CRM)",
+  "revision_reissue_regression": "passed (CI, synthetic CRM with rollback simulation)",
+  "production_tested": false,
+  "files": [
+    "includes/catalog.php",
+    "includes/inventory.php",
+    "modules/catalog/actions/api.php",
+    "modules/catalog/actions/setup.php",
+    "modules/catalog/views/inventory.php",
+    "modules/catalog/views/setup.php",
+    "README_INVENTORY_0.10.38.txt",
+    "VERIFY_0.10.38.json"
+  ]
+}

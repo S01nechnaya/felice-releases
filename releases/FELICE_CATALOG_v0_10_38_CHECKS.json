@@ -1,0 +1,33 @@
+{
+  "version": "0.10.38",
+  "base_release": "0.10.37",
+  "feature": "Recover emptied unposted native revision lines from immutable prepared inventory results",
+  "schema_change": false,
+  "new_tables": false,
+  "movement_on_unchecked_products": false,
+  "revision_action_change": false,
+  "php_lint": "passed (CI)",
+  "snapshot_regression": "passed (CI, no live CRM)",
+  "revision_reissue_regression": "passed (CI, synthetic CRM with rollback simulation)",
+  "production_tested": false,
+  "files": [
+    "includes/catalog.php",
+    "includes/inventory.php",
+    "modules/catalog/actions/api.php",
+    "modules/catalog/actions/setup.php",
+    "modules/catalog/views/inventory.php",
+    "modules/catalog/views/setup.php",
+    "README_INVENTORY_0.10.38.txt",
+    "VERIFY_0.10.38.json"
+  ],
+  "artifacts": {
+    "FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz": {
+      "sha256": "74bdd5af4e44fd72d6f16a745dfeaea29b752c7c6b7b1cd81fb1e87996ce615f",
+      "size": 118440
+    },
+    "FELICE_CATALOG_v0_10_38_REVISION_REISSUE_FULL.zip": {
+      "sha256": "94d2aced037ad90756bff7b44e9975aae3d91d46a65374e8f05c30fdd0c62540",
+      "size": 310896
+    }
+  }
+}
