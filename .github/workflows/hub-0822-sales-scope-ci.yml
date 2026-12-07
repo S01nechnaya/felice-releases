@@ -1,0 +1,170 @@
+name: HUB 0.9.82.2 sales scope fix full CI and staged release
+
+on:
+  push:
+    branches:
+      - fix/hub-0.9.82.2-sales-contract-scope
+    paths:
+      - development/hub-0822/**
+      - .github/workflows/hub-0822-sales-scope-ci.yml
+
+permissions:
+  contents: write
+
+jobs:
+  tested-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-sales-scope-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rebuild exact official 0.9.82.1 base and apply narrow hotfix
+        run: |
+          python3 development/hub-0822/build_sales_contract_hotfix.py \
+            --repository . --work candidate_0822 --output candidate_release_0822
+          cp development/hub-0822/test_sales_scope_0822.py candidate_0822/tests/
+          cp development/hub-0822/test_priority_integrated.py candidate_0822/tests/
+          python3 -m pip install PyMySQL==1.1.1
+          python3 -m compileall -q candidate_0822/felice_private/hub/app
+          python3 -m compileall -q candidate_0822/tests
+
+      - name: Complete Python and new source-scope regressions
+        working-directory: candidate_0822
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+
+      - name: Trainer acceptance and protected learning
+        working-directory: candidate_0822
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer_results_0822.json
+          python3 -c "import json; r=json.load(open('trainer_results_0822.json')); print(r['counts']); print(r['release_gate']); assert r['counts'].get('failed',0)==0 and r['release_gate']['fixture_release_allowed'] is True"
+
+      - name: Native MariaDB case lifecycle, management, collector and diagnostics
+        working-directory: candidate_0822
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-sales-scope-ci
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
+          python3 -m unittest discover -s tests -p test_avito_collection_history.py -v
+          python3 -m unittest discover -s tests -p test_avito_saved_diagnostics_mariadb.py -v
+
+      - name: PHP syntax and behavior
+        working-directory: candidate_0822
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
+
+      - name: PHP native MariaDB decisions
+        working-directory: candidate_0822
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-sales-scope-ci
+        run: php tests/test_management_php_mariadb.php
+
+      - name: Browser behavior Chromium
+        working-directory: candidate_0822
+        run: |
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+
+      - name: Release manifest and archive integrity
+        working-directory: candidate_0822
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib, release_acceptance
+          r,m,f=release_acceptance.check_integrity('.')
+          print('integrity',r)
+          assert r['status']=='PASSED'
+          v=release_acceptance.check_python_and_version('.',m,f)
+          print('python-version',v)
+          assert all(x['status']=='PASSED' for x in v)
+          info=json.loads(pathlib.Path('../candidate_release_0822/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json').read_text())
+          p=pathlib.Path('../candidate_release_0822/FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==info['sha256']
+          assert info['base_release']=='0.9.82.1'
+          assert len(info['changed_files'])==4
+          assert all(isinstance(row.get('before_sha256'),str) and len(row['before_sha256'])==64 for row in info['changed_files'].values())
+          print('verified archive sha',info['sha256'], 'worker sha',info['worker_sha256'])
+          PY
+
+      - name: Stage immutable release without changing the live HUB channel
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          python3 - <<'PY'
+          import json,subprocess
+          current=json.loads(subprocess.check_output(['git','show','origin/main:latest-hub.json'],text=True))
+          assert current['module']=='hub' and current['release']=='0.9.82.1'
+          assert current['sha256']=='b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3'
+          PY
+          if git ls-remote --exit-code --heads origin release/hub-0.9.82.2-sales-scope >/dev/null 2>&1; then
+            echo "Release staging branch already exists; refusing overwrite"
+            exit 1
+          fi
+          cp docs/FELICE_HUB_v0_9_82_2_SALES_SCOPE.md "$RUNNER_TEMP/0822-notes.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c release/hub-0.9.82.2-sales-scope origin/main
+          mkdir -p releases docs
+          cp candidate_release_0822/FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz releases/
+          cp candidate_release_0822/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json releases/
+          cp "$RUNNER_TEMP/0822-notes.md" docs/FELICE_HUB_v0_9_82_2_SALES_SCOPE.md
+          python3 - <<'PY'
+          import json,pathlib
+          info=json.loads(pathlib.Path('releases/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json').read_text())
+          checks={'schema':'felice.management.release-checks.v1','release':'0.9.82.2',
+                  'base_release':'0.9.82.1','scope':'sales source-contract hotfix only',
+                  'archive_sha256':info['sha256'],'worker_sha256':info['worker_sha256'],
+                  'live_server_installed':False,'new_external_writes':False,
+                  'actual_sales_dataset':'crm_hardware_materials; kitchens not confirmed',
+                  'case164_regression':'tested sales-only source scope'}
+          pathlib.Path('releases/FELICE_HUB_v0_9_82_2_CHECKS.json').write_text(json.dumps(checks,indent=2,ensure_ascii=False)+'\n')
+          PY
+          git add releases/FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz releases/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json releases/FELICE_HUB_v0_9_82_2_CHECKS.json docs/FELICE_HUB_v0_9_82_2_SALES_SCOPE.md
+          git commit -m "Stage verified HUB 0.9.82.2 sales source-contract hotfix"
+          python3 - <<'PY'
+          import json,pathlib,subprocess
+          sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          info=json.loads(pathlib.Path('releases/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json').read_text())
+          obj={'schema':'felice.control.feed.v1','module':'hub','release':'0.9.82.2',
+               'download_url':'https://raw.githubusercontent.com/S01nechnaya/felice-releases/'+sha+
+                              '/releases/FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz',
+               'sha256':info['sha256']}
+          pathlib.Path('latest-hub.json').write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
+          PY
+          git add latest-hub.json
+          git commit -m "Point HUB feed to immutable 0.9.82.2 hotfix"
+          git push origin HEAD:refs/heads/release/hub-0.9.82.2-sales-scope
+          echo "Staged branch: release/hub-0.9.82.2-sales-scope"
