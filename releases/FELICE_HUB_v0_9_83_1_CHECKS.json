@@ -1,0 +1,12 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.83.1",
+  "base_release": "0.9.83",
+  "scope": "business_cross route and publication validation",
+  "archive_sha256": "2d7cb1eca8f28769d43609219c8803c555ae5875f23cbcdc152a4c95d02662a2",
+  "worker_sha256": "47ff6d6c34a794e8a62bf3d5cb16fcc66e5571739ce7458a121a3af29ea4c826",
+  "source_coverage": "Avito, Direct/Metrika and sales, saved-only",
+  "external_writes": false,
+  "production_server_installed": false,
+  "real_job_166": "regression replayed in isolated account catalog"
+}
