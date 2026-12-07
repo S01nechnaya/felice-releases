@@ -17,3 +17,17 @@ jobs:
           php -l tests/catalog_inventory_snapshot_01037.php
       - name: Snapshot membership & defer tests
         run: php tests/catalog_inventory_snapshot_01037.php
+
+      - name: Inspect previous Control archive format
+        run: |
+          python3 - <<'PY'
+          import tarfile, json
+          p='releases/FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.tar.gz'
+          with tarfile.open(p,'r:gz') as f:
+              names=f.getnames()
+              print('ARCHIVE MEMBERS',names[:18])
+              for name in names:
+                  if 'manifest' in name.lower() or name.endswith('.json') and len(name.split('/'))<3:
+                      obj=f.extractfile(name)
+                      if obj: print('MANIFEST',name,obj.read().decode('utf-8')[:15000])
+          PY
