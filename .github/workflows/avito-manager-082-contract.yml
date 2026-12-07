@@ -25,4 +25,4 @@ jobs:
         run: python -m compileall -q development/avito-manager-0.9.82
       - name: Run isolated safety tests
         working-directory: development/avito-manager-0.9.82
-        run: python -m unittest -v test_contract.py
+        run: python -m unittest -v test_contract.py test_learning.py
