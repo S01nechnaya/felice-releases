@@ -1,0 +1,28 @@
+name: Agent 0.9.82 Avito operator contract draft
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.82-avito-manager
+    paths:
+      - development/avito-manager-0.9.82/**
+      - .github/workflows/avito-manager-082-contract.yml
+  pull_request:
+    paths:
+      - development/avito-manager-0.9.82/**
+      - .github/workflows/avito-manager-082-contract.yml
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile prototypes
+        run: python -m compileall -q development/avito-manager-0.9.82
+      - name: Run isolated safety tests
+        working-directory: development/avito-manager-0.9.82
+        run: python -m unittest -v test_contract.py
