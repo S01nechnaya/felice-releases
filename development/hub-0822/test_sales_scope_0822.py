@@ -4,6 +4,7 @@ Avito/Direct data-read request. Uses isolated SQLite and mock broker only.
 from __future__ import annotations
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 import agent_contracts as c
 import unified_agent as agent
@@ -37,6 +38,12 @@ class Sales164SourceContractTests(unittest.TestCase):
     def setUp(self):
         self.fixture = ManagementHostTests('test_real_dispatcher_host_engine_reads_and_saves_provable_analysis')
         self.fixture.setUp()
+        p1=patch.object(agent, '_detect_manufacturer', return_value='')
+        p2=patch.object(agent, '_detect_employee', return_value=None)
+        self.addCleanup(p1.stop)
+        self.addCleanup(p2.stop)
+        p1.start()
+        p2.start()
         self.addCleanup(self.close_fixture)
 
     def close_fixture(self):
