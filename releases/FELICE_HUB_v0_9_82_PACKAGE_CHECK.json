@@ -1,0 +1,46 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.82",
+  "base_release": "0.9.81",
+  "archive": "FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz",
+  "sha256": "a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20",
+  "size": 410168,
+  "changed_files": {
+    "felice_hub/modules/agent/views/management_case.php": {
+      "sha256": "4f6ce816fde0163d842c2ea377b053218c8e3cde295b15d355eb34ee73d2deb3",
+      "size": 18850,
+      "before_sha256": "6bb6c86edbf8271f907d1d11e0623fb48a7b4637169e11bdf7c7cc7bf2d70e8b"
+    },
+    "felice_private/hub/app/agent_management.py": {
+      "sha256": "29caf056c8b4d2f82d3695a2f0143e94cc1740081f9f4a6883dc7ca0ba896ffb",
+      "size": 90533,
+      "before_sha256": "8e3dd6cef6c2b60cada645381b82ede6f91d3de3837e747aeb80d1d277e9e180"
+    },
+    "felice_private/hub/app/agent_management_priorities.py": {
+      "sha256": "b1d82915292320884c1270578964e295e1c87689084dd48354d630d4ed06981e",
+      "size": 13965,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "b8029f1b19d9734dd20db60d20bed57b2a218728d1dcf265dd920b3e46e6e988",
+      "size": 27677,
+      "before_sha256": "553021f7600ffb10afcd6a0ef61369611ad4bc56fd6a566b459c78e90aeaf5dd"
+    },
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "4f8dd9be27a3c80bcde8354271f394dc23290138bbd6683cccf64576c935d38f",
+      "size": 1437039,
+      "before_sha256": "f567ce87bc30ab94d2c4f30f151580d6b033cb04e8c27af8791966f60773615c"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "616ac50c784565bd0e4bbaf7f26f801d73ab79d556fc81242f986cf6f995f662",
+      "size": 127717,
+      "before_sha256": "33ff72912450dfc6e469a7e0382b18902bf6754ff143613aabe7c9183770bfc5"
+    }
+  },
+  "release_component_count": 72,
+  "archive_hashes_verified": true,
+  "self_hash_cycle": false,
+  "live_server_installed": false,
+  "live_worker_restarted": false,
+  "worker_sha256": "4f8dd9be27a3c80bcde8354271f394dc23290138bbd6683cccf64576c935d38f"
+}

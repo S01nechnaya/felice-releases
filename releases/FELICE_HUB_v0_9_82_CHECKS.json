@@ -1,0 +1,22 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.82",
+  "base_release": "0.9.81",
+  "release_scope": "analytics_and_recommendation_drafts_only",
+  "previous_full_ci": "https://github.com/S01nechnaya/felice-releases/actions/runs/47796370453",
+  "full_ci_verified": true,
+  "full_ci_tests": {
+    "python_management": 259,
+    "python_existing": 41,
+    "trainer": 88,
+    "mariadb_native": true,
+    "php_native": true,
+    "chromium": true,
+    "manifest_components": 72
+  },
+  "reproducible_archive_sha256": "a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20",
+  "live_server_installed": false,
+  "external_writes_included": false,
+  "production_api_tested": false,
+  "important": "Full Avito/Direct/CRM supervised execution is not included."
+}
