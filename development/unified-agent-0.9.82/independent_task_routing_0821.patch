@@ -115,7 +115,7 @@
 -    separate_source=bool((pure_sources and 'avito' not in pure_sources) or (not pure_sources and re.search(r'продаж|выруч|прибыл|марж|средн(?:ий|его)\s+чек',low,re.I)))
 +    separate_source=bool(primary_task_domain in ('sales','direct') or (pure_sources and 'avito' not in pure_sources) or (not pure_sources and re.search(r'продаж|выруч|прибыл|марж|средн(?:ий|его)\s+чек',low,re.I)))
      pre_avito_matches=[] if separate_source or _synthetic_lead_requested(low) else _match_avito_accounts(con,original)
-     pre_avito_account=(pre_avito_matches[0][1] if pre_avito_matches and not (len(pre_avito_matches)>1 and pre_avito_matches[0][0]==pre_avito_matches[0][0]) else None)
+     pre_avito_account=(pre_avito_matches[0][1] if pre_avito_matches and not (len(pre_avito_matches)>1 and pre_avito_matches[0][0]==pre_avito_matches[1][0]) else None)
      if continuation_applied and pre_avito_account is None:pre_avito_account=_avito_account_from_completed_report_context(con,continuation_context)
 @@ -7925,6 +7973,7 @@
        'clarification_text':str(transport.get('clarification_text') or ''),
