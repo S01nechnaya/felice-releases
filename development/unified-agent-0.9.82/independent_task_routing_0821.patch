@@ -1,0 +1,146 @@
+--- a/felice_private/hub/app/unified_agent.py
++++ b/felice_private/hub/app/unified_agent.py
+@@ -31,7 +31,7 @@
+ import hub074_digest_answer
+ import pymysql
+ 
+-VERSION = "0.9.82"
++VERSION = "0.9.82.1"
+ PERF_OPTIMIZATIONS = "2026-12-02"
+ TRAINING_MODE=os.environ.get('FELICE_TRAINING_MODE')=='1'
+ SALES_TRUST_START='2026-09-09'
+@@ -7035,7 +7035,8 @@
+     x=str(low or '').lower().replace('ё','е')
+     account_name=_explicit_avito_account_name(original)
+     report_versions=_extract_avito_report_versions(original)
+-    report_discrepancy=bool(_avito_report_discrepancy_request(original))
++    independent_domain=_explicit_current_task_domain(original)
++    report_discrepancy=bool(independent_domain not in ('direct','sales') and _avito_report_discrepancy_request(original))
+     metrics=[]
+     for code,pattern in (
+         ('views',r'\bпросмотр\w*\b'),('contacts',r'\b(?:обращен\w*|контакт\w*)\b'),
+@@ -7043,16 +7044,16 @@
+         if re.search(pattern,x,re.I):metrics.append(code)
+     if report_discrepancy:
+         metrics=list(dict.fromkeys(metrics+['views','contacts','spend']))
+-    explicit_real=bool(report_discrepancy or _explicit_avito_ad_diagnostics_request(x) or (
++    explicit_real=bool(independent_domain not in ('direct','sales') and (report_discrepancy or _explicit_avito_ad_diagnostics_request(x) or (
+         re.search(r'\b(?:авито|avito)\b',x,re.I) and metrics and
+         (account_name or _comparison_requested(x) or re.search(r'\b(?:отчет\w*|отч[её]т\w*|статистик\w*|активност\w*)\b',x,re.I))
+-    ))
+-    quality_requested,cause_requested=_avito_metrics_quality_flags(original or x)
++    )))
++    quality_requested,cause_requested=((False,False) if independent_domain in ('direct','sales') else _avito_metrics_quality_flags(original or x))
+     out={
+       'question_sha256':hashlib.sha256(str(original or '').encode('utf-8')).hexdigest(),
+       'quality_check_requested':bool(quality_requested),'cause_analysis_requested':bool(cause_requested),
+       'required_avito_intent':('avito_metrics_quality_and_anomaly' if quality_requested and cause_requested else ('avito_metrics_quality_check' if quality_requested else '')),
+-      'source':'avito' if re.search(r'\b(?:авито|avito)\b',x,re.I) or report_discrepancy else '',
++      'source':'avito' if independent_domain not in ('direct','sales') and (re.search(r'\b(?:авито|avito)\b',x,re.I) or report_discrepancy) else '',
+       'explicit_real_analytics':explicit_real,
+       'explicit_account_name':account_name,
+       'requested_metrics':metrics,
+@@ -7494,12 +7495,42 @@
+ 
+ 
+ 
++def _explicit_current_task_domain(text):
++    """Lock a standalone task's named subject before interpreting other words.
++
++    Only the *opening* explicit task title/assignment is authoritative. Avito,
++    Direct and CRM mentions in restrictions, examples and attribution warnings
++    must not turn a sales assignment into an Avito Messenger task. Ambiguous
++    multi-domain titles deliberately remain unpinned for the usual safeguards.
++    """
++    lines = [re.sub(r'^[\s*#_>]+|[\s*#_]+$', '', str(line)).strip()
++             for line in str(text or '').splitlines() if str(line).strip()]
++    if not lines:
++        return ''
++    first = lines[0].lower().replace('ё', 'е')
++    title = re.match(r'^(?:управленческое\s+задание|задание(?:\s*№?\s*\d+)?|задача)\s*[:.\-—]\s*(.+)$', first, re.I)
++    if title:
++        subject = title.group(1).split('—', 1)[0].split('.', 1)[0].split(';', 1)[0].strip()
++    else:
++        assignment = re.match(r'^проведи\s+(?:самостоятельн\w+\s+)?(?:управленческ\w+\s+)?анализ\s+(.+)$', first, re.I)
++        if not assignment:
++            return ''
++        subject = assignment.group(1).split('.', 1)[0].split(';', 1)[0].split('—', 1)[0][:130]
++    direct = bool(re.search(r'\b(?:яндекс\s+директ|директ|метрик\w*)\b', subject))
++    sales = bool(re.search(r'\b(?:продаж\w*|crm|финанс\w*|finance)\b', subject))
++    avito = bool(re.search(r'\b(?:авито|avito)\b', subject))
++    if sum((direct, sales, avito)) != 1:
++        return ''
++    return 'direct' if direct else 'sales' if sales else 'avito'
++
++
+ def _explicit_sales_analytics_topic(text):
+     """An explicit CRM sales question is not an Avito Messenger task.
+ 
+     Words like «клиенты» and «предложи действия» are ordinary sales analytics
+     language; they are not enough to authorize a Messenger/account route.
+     """
++    if _explicit_current_task_domain(text)=='sales':return True
+     x=_clean_question(agent_contracts.positive_request(text))
+     if _contains(x,'авито','avito','директ','яндекс','метрик','реклам','messenger'):
+         return False
+@@ -7510,6 +7541,22 @@
+ 
+ def _intent_first(low,original='',manufacturer='',avito_account=None):
+     x=agent_contracts.positive_request(original or low)
++    primary=_explicit_current_task_domain(original or low)
++    if primary in ('direct','sales'):
++        plan=_management_intent_plan(original or x)
++        if not plan.get('primary') and _contains(x,'подготовь') and _contains(x,'предложени','решени','рекомендац'):
++            plan={'stages':['action_recommendation'],'primary':'action_recommendation','no_create':True}
++        if primary=='sales':
++            intent=str(plan.get('primary') or ('sales_metrics_compare' if _comparison_requested(x) else 'sales_metrics'))
++            return {'intent':intent,'skill':'sales','sources':['sales'],'confidence':.999,
++                    'why':'В начале нового задания явно указаны продажи/CRM. Упоминание Авито или Директа в ограничениях не меняет источник.',
++                    'expected_output':intent,'management_plan':plan,'explicit_primary_task_domain':'sales'}
++        sources=(['yandex_direct','yandex_metrica'] if _contains(x,'метрик') else ['yandex_direct'])
++        intent=str(plan.get('primary') or ('marketing_cross_source_analysis' if len(sources)>1 else 'direct_summary'))
++        return {'intent':intent,'skill':'marketing_cross' if len(sources)>1 else 'direct',
++                'platform':'yandex_direct','sources':sources,'confidence':.999,
++                'why':'В начале нового задания явно указан Яндекс Директ/Метрика. Объявления и обращения не означают источник Авито.',
++                'expected_output':intent,'management_plan':plan,'explicit_primary_task_domain':'direct'}
+     yandex=bool(_contains(x,'яндекс'))
+     direct=bool(_contains(x,'директ','яндекс директ','рся','поиск яндекс') or (yandex and _contains(x,'кампан','реклам')))
+     metrika=bool(_contains(x,'метрик','визит','посетител','с сайта','цель сайта','источник траф','utm','страниц вход','мобильн посет','устройств'))
+@@ -7840,8 +7887,9 @@
+     continuation_action=str(transport.get('continuation_action') or ('explain_report_difference' if continuation_applied else ''))
+     continuation_expected=('same_period_current_result_provenance' if continuation_action=='verify_current_result_provenance' else 'same_period_report_difference_explanation')
+     unresolved_report_reference=bool(continuation_reference and not continuation_applied and str(transport.get('transport') or '')!='standalone_explicit_topic_change')
++    primary_task_domain=_explicit_current_task_domain(original)
+     pure_sources=agent_contracts.explicit_sources(original)
+-    separate_source=bool((pure_sources and 'avito' not in pure_sources) or (not pure_sources and re.search(r'продаж|выруч|прибыл|марж|средн(?:ий|его)\s+чек',low,re.I)))
++    separate_source=bool(primary_task_domain in ('sales','direct') or (pure_sources and 'avito' not in pure_sources) or (not pure_sources and re.search(r'продаж|выруч|прибыл|марж|средн(?:ий|его)\s+чек',low,re.I)))
+     pre_avito_matches=[] if separate_source or _synthetic_lead_requested(low) else _match_avito_accounts(con,original)
+     pre_avito_account=(pre_avito_matches[0][1] if pre_avito_matches and not (len(pre_avito_matches)>1 and pre_avito_matches[0][0]==pre_avito_matches[0][0]) else None)
+     if continuation_applied and pre_avito_account is None:pre_avito_account=_avito_account_from_completed_report_context(con,continuation_context)
+@@ -7925,6 +7973,7 @@
+       'clarification_text':str(transport.get('clarification_text') or ''),
+       'clarification_payload_audit':{k:transport.get(k) for k in ('parent_found','payload_original_matches_parent','combined_matches_expected','parent_job_id') if k in transport},
+       'pending_task_found':bool(transport.get('pending_task')),
++      'explicit_primary_task_domain':primary_task_domain,
+       'initial_intent':str(intent_hint.get('intent') or ''),
+       'initial_skill':str(intent_hint.get('skill') or ''),
+       'initial_reason':str(intent_hint.get('why') or ''),
+@@ -7968,7 +8017,7 @@
+     synthetic_unsupported_action=bool(synthetic and not explicit_real_analytics and intent_hint and str(intent_hint.get('intent') or '') not in SYNTHETIC_LEAD_INTENTS)
+     if synthetic and not explicit_real_analytics and (not intent_hint or synthetic_unsupported_action):
+         intent_hint={'intent':'lead_context_update','skill':'avito','sources':['synthetic_lead'],'confidence':.995,'why':'Явно включён режим synthetic_lead: используются только сведения из вопроса и отдельного учебного контекста, без чтения реальной переписки.','expected_output':'synthetic_lead_context','sub_intents':['lead_context_update','lead_readiness']}
+-    explicit_domains=['avito'] if synthetic else _explicit_route_domains(low,manufacturer,employee,avito_account)
++    explicit_domains=['avito'] if synthetic else ([primary_task_domain] if primary_task_domain in ('direct','sales') else _explicit_route_domains(low,manufacturer,employee,avito_account))
+     periods=_request_periods(original,30,period_today)
+     if continuation_applied:
+         try:
+@@ -8613,7 +8662,8 @@
+     actor=agent_tool_adapters.actor_snapshot(payload.get('actor_context'),user_id)
+     if _autonomy_digest_requested(text) and not actor.get('is_admin'):
+         raise agent_tool_adapters.ToolAccessError('Последний полный автономный обзор и диагностика источников доступны администратору Хаба.')
+-    declared_sources=agent_contracts.explicit_sources(text)
++    primary_domain=_explicit_current_task_domain(text)
++    declared_sources=(['sales'] if primary_domain=='sales' else (['yandex_direct','yandex_metrica'] if primary_domain=='direct' and _contains(text.lower(),'метрик') else ['yandex_direct'] if primary_domain=='direct' else agent_contracts.explicit_sources(text)))
+     synthetic_request=_synthetic_lead_requested(_clean_question(text))
+     # Pure source checks precede catalog/context interpretation. Mixed marketing
+     # requests may retain explicitly unavailable branches without reading them.
