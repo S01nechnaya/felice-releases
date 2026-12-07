@@ -1,6 +1,6 @@
 <?php
 /**
- * Felice Catalog 0.10.37
+ * Felice Catalog 0.10.38
  * Tree-style catalogue and dynamic product characteristics for CRM Rukovoditel.
  * Target installation: Rukovoditel 3.7.2, product entity 27.
  * No core files are modified.
@@ -13,7 +13,7 @@ require_once __DIR__.'/inventory_guard.php';
 class felice_catalog
 {
     use felice_catalog_inventory, felice_catalog_inventory_guard, felice_catalog_inventory_locations;
-    const VERSION = '0.10.37';
+    const VERSION = '0.10.38';
     const CONFIG_KEY = 'FELICE_CATALOG_V1';
     const NATIVE_ATTR_CONFIG_KEY = 'FELICE_CATALOG_NATIVE_CHARACTERISTICS_V1';
     const FILTER_ORDER_CONFIG_KEY = 'FELICE_CATALOG_FILTER_ORDER_V1';
