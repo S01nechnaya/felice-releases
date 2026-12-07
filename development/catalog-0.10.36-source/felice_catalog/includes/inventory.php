@@ -417,12 +417,23 @@ trait felice_catalog_inventory
             return ['id'=>$newId,'existing'=>false];
         });});
     }
+    // Read-only preview: additions will be appended as uncounted on approval.
+    // The historical original row set is never silently rewritten on page load.
+    private static function inv_late_group_count($d,$rows) {
+        if($d['status']!=='draft'||(int)$d['group_id']===0)return 0;
+        try{
+            $current=self::inv_product_rows((int)$d['group_id']);
+            $original=array_fill_keys(array_map('intval',array_column($rows,'product_id')),true);
+            $n=0;foreach($current as $p)if(!isset($original[(int)$p['id']]))$n++;
+            return $n;
+        }catch(RuntimeException $ex){return null;}
+    }
     public static function inv_detail($id,$for_print=false) {
         self::inv_assert();[$d,$rows]=self::inv_load($id);$approve=self::inv_can('inventory_approve');$finance=self::inv_finance($d,$rows,true);$weight=self::inv_weight_payload($d,$rows);
         foreach($rows as &$r){$r['not_counted']=$r['fact_qty']===null;unset($r['ledger_sig']);foreach(['book_qty','fact_qty','delta'] as $k)if($r[$k]!==null)$r[$k]=self::inv_decimal($r[$k]);if(!$approve&&$d['status']==='draft'){if(!$for_print)unset($r['book_qty']);unset($r['delta']);}}unset($r);
         $d['revision_url']=!empty($d['revision_id'])&&self::native_can(31,'view')?url_for('items/info','path=31-'.(int)$d['revision_id']):'';
         $links=self::inv_remaining_links($d,$rows);$d['source_inventory_id']=$links['source_inventory_id'];
-        return array_merge(['document'=>$d,'rows'=>$rows,'count'=>self::inv_can('inventory_count'),'approve'=>$approve,'can_transfer'=>$approve&&self::can_add_to_invoice(),'can_delete'=>self::inv_can_delete_doc($d,$rows),'finance'=>$finance,'weight'=>$weight,'guard_ready'=>self::inv_guard_installed()],$links);
+        return array_merge(['document'=>$d,'rows'=>$rows,'count'=>self::inv_can('inventory_count'),'approve'=>$approve,'can_transfer'=>$approve&&self::can_add_to_invoice(),'can_delete'=>self::inv_can_delete_doc($d,$rows),'finance'=>$finance,'weight'=>$weight,'guard_ready'=>self::inv_guard_installed(),'new_group_products'=>self::inv_late_group_count($d,$rows)],$links);
     }
     public static function inv_save($id,$version,$raw) {
         self::inv_assert('inventory_count');if(!is_string($raw)||strlen($raw)>4000000||!is_array($edits=json_decode($raw,true))||count($edits)>self::INV_LIMIT)throw new InvalidArgumentException('Некорректный список результатов.');
