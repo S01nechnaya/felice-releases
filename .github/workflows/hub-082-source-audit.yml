@@ -1,0 +1,33 @@
+name: HUB 0.9.82 source audit transfer
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.82-avito-manager
+    paths:
+      - .github/workflows/hub-082-source-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            development/hub-management-0.9.81-source.zip
+          sparse-checkout-cone-mode: false
+      - name: Verify source archive and prepare audit bundle
+        run: |
+          test -s development/hub-management-0.9.81-source.zip
+          echo "published-base 0.9.81"
+          sha256sum development/hub-management-0.9.81-source.zip
+          mkdir source-audit
+          cp development/hub-management-0.9.81-source.zip source-audit/
+          python3 -m zipfile -l development/hub-management-0.9.81-source.zip > source-audit/index.txt
+      - name: Upload source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-082-base-source-audit
+          path: source-audit/
+          retention-days: 7
