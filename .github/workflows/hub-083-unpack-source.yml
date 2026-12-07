@@ -1,0 +1,60 @@
+name: HUB 0.9.83 extract verified development sources
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.83-cross-domain
+    paths:
+      - development/hub-0.9.83/source_bundle.tar.br
+      - .github/workflows/hub-083-unpack-source.yml
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify published bundle bytes and unpack only safe members
+        run: |
+          set -euo pipefail
+          python3 -m pip install brotli==1.1.0
+          python3 - <<'PY'
+          import hashlib, io, pathlib, tarfile, brotli
+          root=pathlib.Path('development/hub-0.9.83')
+          bundle=(root/'source_bundle.tar.br').read_bytes()
+          assert hashlib.sha256(bundle).hexdigest()=='70cde36077f58136b6605541110a29ce45a714dd1fa18ee5ac83bd31c8dc2129'
+          content=brotli.decompress(bundle)
+          checks={
+              'agent_business_cross.py':'52f4901c27148aed890d6dfdbfa77cb4e52afea363abf316aaed4c64d39fd80b',
+              'build_cross_release.py':'f30b02b63bfb7d7a015e824dd746362368c153aa68c14c60fbbbf1e817517ede',
+              'route_integration_083.patch':'2ec5dc316bb1be0a84c2dc8e9001b561ad0a0140366d6f2f8bbe0b29e547fde8',
+              'test_cross_business_083.py':'ac38814d713fe226184490085d7ba079fd8942e37051871376e99c49f8253ffb',
+          }
+          with tarfile.open(fileobj=io.BytesIO(content),mode='r:') as tar:
+              members=tar.getmembers()
+              assert len(members)==len(checks)
+              assert len({m.name for m in members})==len(members)
+              for m in members:
+                  assert m.isfile() and m.name in checks and '/' not in m.name and '\\' not in m.name
+                  raw=tar.extractfile(m).read()
+                  assert hashlib.sha256(raw).hexdigest()==checks[m.name],m.name
+                  (root/m.name).write_bytes(raw)
+          print('VERIFIED_EXTRACTED_SOURCE_FILES',list(checks))
+          PY
+      - name: Commit inspectable source and tests to development branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add development/hub-0.9.83/agent_business_cross.py \
+                  development/hub-0.9.83/build_cross_release.py \
+                  development/hub-0.9.83/route_integration_083.patch \
+                  development/hub-0.9.83/test_cross_business_083.py
+          if git diff --cached --quiet; then
+              echo "No source change needed"
+          else
+              git commit -m "Expose verified 0.9.83 cross-domain implementation and regression sources"
+              git push origin HEAD:feature/hub-agent-0.9.83-cross-domain
+          fi
