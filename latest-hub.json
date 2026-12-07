@@ -1,7 +1,7 @@
 {
   "schema": "felice.control.feed.v1",
   "module": "hub",
-  "release": "0.9.83",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/4b0a9e7085bb21e9e25d164e06ea6c17bb951865/releases/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz",
-  "sha256": "548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd"
+  "release": "0.9.83.1",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/22993b76c61afb088e0366ca874add60af047df1/releases/FELICE_HUB_v0_9_83_1_MANAGEMENT.tar.gz",
+  "sha256": "2d7cb1eca8f28769d43609219c8803c555ae5875f23cbcdc152a4c95d02662a2"
 }
