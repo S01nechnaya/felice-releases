@@ -1,0 +1,105 @@
+name: HUB 0.9.82 integrated read-only strategy checks
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.82-avito-manager
+    paths:
+      - development/unified-agent-0.9.82/**
+      - .github/workflows/hub-082-integrated-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-management-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract exact 0.9.81 source and integrate candidate
+        run: |
+          python3 -m zipfile -e development/hub-management-0.9.81-source.zip candidate
+          python3 development/unified-agent-0.9.82/integrate_readonly_strategy.py candidate
+          python3 -m pip install PyMySQL==1.1.1
+      - name: Python source and full tests
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m compileall -q felice_private/hub/app
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+      - name: Trainer acceptance
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer-results.json
+          python3 -c "import json; r=json.load(open('trainer-results.json')); print(r['counts']); print(r['release_gate']); assert r['counts'].get('failed',0)==0 and r['release_gate']['fixture_release_allowed'] is True"
+      - name: Native MariaDB case lifecycle, management and collector
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-management-ci
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
+          python3 -m unittest discover -s tests -p test_avito_collection_history.py -v
+          python3 -m unittest discover -s tests -p test_avito_saved_diagnostics_mariadb.py -v
+      - name: PHP syntax and behavior
+        if: always()
+        working-directory: candidate
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
+      - name: Native PHP MariaDB decisions
+        if: always()
+        working-directory: candidate
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-management-ci
+        run: php tests/test_management_php_mariadb.php
+      - name: Browser behavior
+        if: always()
+        working-directory: candidate
+        run: |
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+      - name: Build reproducible 0.9.82 developer candidate
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 tools/build_management_release.py --output candidate_release
+          python3 -c "import release_acceptance; r,m,f=release_acceptance.check_integrity('.'); print(r); assert r['status']=='PASSED'; checks=release_acceptance.check_python_and_version('.',m,f); print(checks); assert all(c['status']=='PASSED' for c in checks)"
+          sha256sum candidate_release/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz
+      - name: Store inspectable developer candidate (not public HUB release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: felice-082-readonly-integration-candidate
+          path: candidate/candidate_release/
+          retention-days: 7
