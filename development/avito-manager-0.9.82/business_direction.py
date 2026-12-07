@@ -59,7 +59,7 @@ def pages(records: Iterable[Listing], page_size: int = 50) -> Iterator[list[List
         yield page
 
 def direction_totals(listings: list[Listing], metrics: list[DailyMetric],
-                     direction: str, expected_days: set[str]) -> dict:
+                     direction: str, expected_days: set[str], inventory_complete: bool = False) -> dict:
     """Never infer full totals/rankings from partial rows or title guesses."""
     if direction not in KINDS or not expected_days:
         raise ValueError('Expected direction and explicit dates')
@@ -78,7 +78,7 @@ def direction_totals(listings: list[Listing], metrics: list[DailyMetric],
                 for day in expected_days for name in ('views', 'contacts', 'spend_kopeks')}
     covered = {key for key in expected if key not in duplicates and key in by_key
                and by_key[key].confirmed and by_key[key].value is not None}
-    complete = bool(confirmed_ids) and len(covered) == len(expected) and not tentative and not unknown
+    complete = inventory_complete and bool(confirmed_ids) and len(covered) == len(expected) and not tentative and not unknown
     totals = {name: sum(by_key[k].value for k in covered if k[2] == name)
               for name in ('views', 'contacts', 'spend_kopeks')}
     return {
