@@ -1,0 +1,25 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.84",
+  "base_release": "0.9.83.1",
+  "scope": "approved marketing contacts and inventory signals (read-only)",
+  "full_ci": "https://github.com/S01nechnaya/felice-releases/actions/runs/47861383820",
+  "full_ci_verified": true,
+  "full_ci_test_counts": {
+    "python_main": 308,
+    "python_legacy": 41,
+    "mariadb_native": true,
+    "php": true,
+    "chromium": true,
+    "manifest_components": 75
+  },
+  "archive_sha256": "195714e75e0519d6cec6d35412cee127150c17db074b149ce5400005d5a933fe",
+  "worker_sha256": "c51454b4c4e736cfc411a5e32430d55e3b459679fd53ce39e617143c78296bb5",
+  "live_server_installed": false,
+  "production_api_tested": false,
+  "external_writes_included": false,
+  "known_gaps": [
+    "Direct lead reader not complete",
+    "Stock movement forecasting not complete"
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "felice.management.package-check.v1",
+  "release": "0.9.84",
+  "base_release": "0.9.83.1",
+  "archive": "FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz",
+  "sha256": "195714e75e0519d6cec6d35412cee127150c17db074b149ce5400005d5a933fe",
+  "size": 443609,
+  "worker_sha256": "c51454b4c4e736cfc411a5e32430d55e3b459679fd53ce39e617143c78296bb5",
+  "changed_files": {
+    "felice_private/hub/app/agent_business_cross.py": {
+      "sha256": "3711548818babc6456de8205f6a42f2a1e94d635cdce21df6dc4401f3a954482",
+      "size": 23440,
+      "before_sha256": "52f4901c27148aed890d6dfdbfa77cb4e52afea363abf316aaed4c64d39fd80b"
+    },
+    "felice_private/hub/app/agent_cross_guard.py": {
+      "sha256": "489966682809770b90bd444dd3e432f9c974cc15b2ad9a6d18d2a4bf4fb3704b",
+      "size": 10018,
+      "before_sha256": "9bd4d3a8e8d3f9014d73793ea9bcc70a42486465b3a8eea20300bfc51f2fc80a"
+    },
+    "felice_private/hub/app/agent_hub1_strategy.py": {
+      "sha256": "0e59c8c1c1c833fc02144445e22ffe67c58be2678a40fe16f2da603b7b21965f",
+      "size": 17763,
+      "before_sha256": null
+    },
+    "felice_private/hub/app/agent_management.py": {
+      "sha256": "56e4789e5e8a33af260bb56229b7e2378682467e8c8d9b3fdc79c75d0da668e6",
+      "size": 90503,
+      "before_sha256": "29caf056c8b4d2f82d3695a2f0143e94cc1740081f9f4a6883dc7ca0ba896ffb"
+    },
+    "felice_private/hub/app/agent_management_priorities.py": {
+      "sha256": "7e404d50bc6768aa83efae89af41501e623e18d4e6864f20e2555bc32f2620ce",
+      "size": 3790,
+      "before_sha256": "b1d82915292320884c1270578964e295e1c87689084dd48354d630d4ed06981e"
+    },
+    "felice_private/hub/app/agent_management_readers.py": {
+      "sha256": "5050fb7061af8edd439731ccad9fcc3112ae6f50e9666ac26eaa90cd98e51587",
+      "size": 107852,
+      "before_sha256": "ec438ecef108574e2f36f9d6dd2f63619805fbc62e782f5ed4e59935db264ee1"
+    },
+    "felice_private/hub/app/agent_release_manifest.json": {
+      "sha256": "bfa84982d56db2b2b90b71ac7260156dda72b705cfa5c0873d91ed5b1f1f2023",
+      "size": 29543,
+      "before_sha256": "9f59ac8dda778fd57f64262db29838c7ae48f830bdf5b4b06b4d915d662b0383"
+    },
+    "felice_private/hub/app/unified_agent.py": {
+      "sha256": "c51454b4c4e736cfc411a5e32430d55e3b459679fd53ce39e617143c78296bb5",
+      "size": 1443777,
+      "before_sha256": "47ff6d6c34a794e8a62bf3d5cb16fcc66e5571739ce7458a121a3af29ea4c826"
+    },
+    "felice_private/module_manifest.json": {
+      "sha256": "17b4b8b1b5bb21c68fc1b17bbd59e7150efe005dac8f44cfd9ce31bfea3a11ca",
+      "size": 129378,
+      "before_sha256": "10780ad073d8aa09247281d52d67077c863f801c01b92df7ba9c7342bd238c35"
+    }
+  },
+  "release_component_count": 75,
+  "archive_hashes_verified": true,
+  "live_server_installed": false,
+  "external_writes_included": false,
+  "new_live_api_reads": false,
+  "scope": "approved marketing contacts and inventory signals, draft only"
+}
