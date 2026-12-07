@@ -1,0 +1,61 @@
+name: HUB 0.9.83 audited baseline source transfer
+on:
+  push:
+    branches:
+      - feature/hub-agent-0.9.83-cross-domain
+    paths:
+      - .github/workflows/hub-083-baseline-transfer.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reassemble exactly published HUB 0.9.82.2 source
+        run: |
+          set -euo pipefail
+          git fetch origin fix/hub-0.9.82.2-sales-contract-scope
+          git show origin/fix/hub-0.9.82.2-sales-contract-scope:development/hub-0822/build_sales_contract_hotfix.py > /tmp/build_sales_contract_hotfix.py
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path('/tmp/build_sales_contract_hotfix.py')
+          s=path.read_text()
+          old='assert read_json(repo / "latest-hub.json")["release"] == BASE, "Main channel changed; do not stage"'
+          assert s.count(old)==1
+          s=s.replace(old,'assert read_json(repo / "latest-hub.json")["release"] == RELEASE, "Main channel differs from intended baseline"')
+          path.write_text(s)
+          PY
+          python3 /tmp/build_sales_contract_hotfix.py --repository . --work audited_0822 --output /tmp/0822-check
+          PYTHONPATH=audited_0822/felice_private/hub/app python3 - <<'PY'
+          import hashlib, json, pathlib, sys
+          root=pathlib.Path('audited_0822')
+          sys.path.insert(0,str(root/'felice_private/hub/app'))
+          import release_acceptance
+          r,m,f=release_acceptance.check_integrity(str(root))
+          assert r['status']=='PASSED', r
+          x=release_acceptance.check_python_and_version(str(root),m,f)
+          assert all(a['status']=='PASSED' for a in x),x
+          expected=json.loads(pathlib.Path('/tmp/0822-check/FELICE_HUB_v0_9_82_2_PACKAGE_CHECK.json').read_text())
+          assert expected['sha256']=='983432d329a23c3aed411896f1faec01a25835cf6a1a60ba24051dbf85b872a8'
+          assert expected['worker_sha256']=='ab34ff6600cd9460ca2f05a2cbd49768b63a3f4ccbd484ac38ac0479f16629df'
+          print('VERIFIED FULL HUB 0.9.82.2 source',len(m['components']))
+          PY
+          python3 - <<'PY'
+          import os,pathlib,zipfile
+          root=pathlib.Path('audited_0822')
+          out=pathlib.Path('HUB_0822_audited_full_source.zip')
+          with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=7) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file(): z.write(p,p.relative_to(root))
+          print('audited source zip bytes',out.stat().st_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-083-audited-0822-source
+          path: HUB_0822_audited_full_source.zip
+          retention-days: 7
