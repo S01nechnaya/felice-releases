@@ -40,7 +40,7 @@ def build(base,modified,out):
                            'before_sha256':digest(before) if before is not None else None}
     required={'felice_private/hub/app/agent_hub1_strategy.py','felice_private/hub/app/agent_management_priorities.py',
         'felice_private/hub/app/agent_management.py','felice_private/hub/app/agent_management_readers.py',
-        'felice_private/hub/app/agent_business_cross.py','felice_private/hub/app/unified_agent.py',
+        'felice_private/hub/app/agent_business_cross.py','felice_private/hub/app/agent_cross_guard.py','felice_private/hub/app/unified_agent.py',
         'felice_private/hub/app/agent_release_manifest.json','felice_private/module_manifest.json'}
     assert set(changed)==required, ('Unexpected changed files',set(changed)^required)
     info={'schema':'felice.update.v1','component':'hub','release':VERSION,'base_release':BASE,
