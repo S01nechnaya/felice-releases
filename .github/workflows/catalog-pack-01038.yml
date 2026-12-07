@@ -1,0 +1,46 @@
+name: Catalog 0.10.38 verified update package
+on:
+  push:
+    branches: [catalog-inventory-reissue-01038]
+    paths:
+      - .github/workflows/catalog-pack-01038.yml
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP and JavaScript syntax
+        run: |
+          find development/catalog-0.10.36-source/felice_catalog -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l tests/catalog_inventory_reissue_01038.php
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('development/catalog-0.10.36-source/felice_catalog/modules/catalog/views/inventory.php').read_text(encoding='utf-8')
+          js=s.split('<script>',1)[1].split('</script>',1)[0]
+          js=re.sub(r'<\?=.+?\?>','0',js,flags=re.S)
+          Path('/tmp/felice_inventory_01038.js').write_text(js,encoding='utf-8')
+          PY
+          node --check /tmp/felice_inventory_01038.js
+      - name: Safety and recovery regression
+        run: |
+          php tests/catalog_inventory_reissue_01038.php
+          php tests/catalog_inventory_snapshot_01037.php
+      - name: Build and verify signed-hash manifest
+        run: |
+          python3 tools/build_catalog_01038.py
+          tar -tzf releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz | head -15
+          unzip -t releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE_FULL.zip | tail -2
+      - name: Save reproducible candidate package
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add development/catalog-0.10.36-source/felice_catalog/VERIFY_0.10.38.json
+          git add releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz
+          git add releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE_FULL.zip
+          git add releases/FELICE_CATALOG_v0_10_38_CHECKS.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Build verified FELICE Catalog 0.10.38 recovery candidate"
+          git push
