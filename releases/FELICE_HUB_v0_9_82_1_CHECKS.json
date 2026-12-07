@@ -1,0 +1,17 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.82.1",
+  "base_release": "0.9.82",
+  "scope": "independent_direct_sales_management_routing_only",
+  "full_ci": "https://github.com/S01nechnaya/felice-releases/actions/runs/47809631866",
+  "ci_passed": true,
+  "python_tests": 310,
+  "previous_python_tests": 41,
+  "mariadb_native": true,
+  "php_native": true,
+  "chromium": true,
+  "tested_worker_sha256": "94d8c42aec0826f75c09ff0da7200711d1d4f12bb1e4f84b051ed931a2febcf0",
+  "archive_sha256": "b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3",
+  "production_installed": false,
+  "external_writes": false
+}
