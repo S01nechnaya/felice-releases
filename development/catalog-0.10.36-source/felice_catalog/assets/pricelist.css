@@ -1,0 +1,84 @@
+/* Scoped to the PDF price-list builder; catalogue filters and cards are untouched. */
+#fc-price-builder{color:#293e4d;font-size:13px}#fc-price-builder *{box-sizing:border-box}
+.fc-price-tabs{display:flex;gap:7px;flex-wrap:wrap;border-bottom:1px solid #dfe5e9;padding-bottom:12px;margin-bottom:14px}
+.fc-price-tabs button{border:1px solid #d8e0e6;border-radius:7px;background:#f5f7f9;padding:9px 14px;color:#526977;cursor:pointer}.fc-price-tabs button.active{background:#293e4d;border-color:#293e4d;color:#fff}
+.fc-price-pane{display:none}.fc-price-pane.active{display:block}.fc-price-grid{display:grid;grid-template-columns:minmax(250px,.85fr) minmax(330px,1.25fr);gap:20px}
+#fc-price-builder h4{margin:3px 0 10px;font-size:15px}#fc-price-builder .fc-price-label{display:block;margin:11px 0 5px;font-size:12px;font-weight:600}
+#fc-price-builder input:not([type=checkbox]):not([type=file]):not([type=radio]),#fc-price-builder select,#fc-price-builder textarea{width:100%;border:1px solid #ced8df;border-radius:6px;padding:7px 9px;background:#fff;color:#293e4d;font:inherit;min-height:33px}
+#fc-price-builder textarea{resize:vertical;min-height:65px}#fc-price-builder label.fc-price-check{display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:400;cursor:pointer}#fc-price-builder input[type=checkbox]{margin:0;flex:0 0 auto;width:15px;height:15px}
+.fc-price-small{color:#788a98;font-size:12px;line-height:1.45}.fc-price-box{border:1px solid #dfe6eb;border-radius:8px;background:#fff;padding:12px}.fc-price-groups{max-height:310px;overflow:auto;border:1px solid #e0e6eb;border-radius:7px;padding:5px 10px;margin-top:9px}.fc-price-groups .sub{padding-left:21px;color:#627581}.fc-price-group-row{padding:4px 0}
+.fc-price-cols{margin:10px 0;max-height:340px;overflow:auto}.fc-price-col{display:grid;grid-template-columns:26px minmax(100px,1fr) 65px 94px;gap:6px;padding:8px 6px;align-items:center;border:1px solid #dfe6eb;border-bottom:0;background:#fff}.fc-price-col:last-child{border-bottom:1px solid #dfe6eb}.fc-price-col .rank{font-size:11px;color:#8898a4;text-align:center}.fc-price-col-tools{display:flex;gap:3px}.fc-price-col-tools button{border:1px solid #dbe2e7;background:#f6f8fa;border-radius:5px;width:28px;height:30px;color:#59717f}.fc-price-add-col{display:grid;grid-template-columns:1fr auto;gap:7px}.fc-price-col-head{display:grid;grid-template-columns:26px 1fr 65px 94px;gap:6px;font-size:11px;color:#81939f;padding:3px 6px}
+.fc-price-options{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.fc-price-alert{padding:10px 12px;border:1px solid #e8d8ab;background:#fff9e8;color:#796634;border-radius:7px;margin-bottom:12px}.fc-price-error{border-color:#e6b9bb;background:#fff1f1;color:#9b2930}.fc-price-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #e0e6eb;margin-top:16px;padding-top:12px}.fc-price-status{flex:1 1 230px;color:#59717f;font-size:12px;white-space:pre-line}.fc-price-status.error{color:#a62c33}.fc-price-brand-preview{padding:12px;background:#f4f7f9;border-radius:7px;min-height:65px;margin:8px 0}.fc-price-brand-preview img{max-height:65px;max-width:230px}.fc-price-wordmark{font-size:23px;font-weight:bold;letter-spacing:.6px}
+.fc-price-find-results,.fc-price-unique-list{max-height:370px;overflow:auto;margin-top:10px}.fc-price-product{display:grid;grid-template-columns:48px minmax(90px,1fr) auto;align-items:center;gap:9px;border:1px solid #e0e6eb;padding:8px;border-radius:7px;margin-bottom:7px}.fc-price-product img{max-width:43px;max-height:43px}.fc-price-product .photo{width:43px;height:43px;background:#f3f6f8;display:flex;align-items:center;justify-content:center;border-radius:5px;color:#adb9c1}.fc-price-product .art{font-size:11px;color:#81939e}.fc-price-product button{border:1px solid #d3dce3;background:#fff;border-radius:6px;padding:6px 10px;color:#b9272f}.fc-price-preview-frame{width:100%;height:62vh;border:1px solid #dbe3e8;border-radius:7px;background:#eff3f6}.fc-price-progress{height:4px;border-radius:3px;overflow:hidden;background:#e3e9ee;margin-top:8px;display:none}.fc-price-progress.active{display:block}.fc-price-progress span{height:100%;width:35%;display:block;background:#b9272f;animation:fcPriceProgress 1.3s infinite alternate ease-in-out}@keyframes fcPriceProgress{from{margin-left:0}to{margin-left:65%}}
+@media(max-width:800px){.fc-price-grid{grid-template-columns:1fr}.fc-price-options{grid-template-columns:1fr 1fr}.fc-price-col{grid-template-columns:20px minmax(80px,1fr) 50px 94px}}
+
+#fc-price-builder .fc-price-diagnostics{margin:0 0 12px;padding:8px 11px;border:1px solid #dfe5e9;border-radius:7px;background:#f8fafb}#fc-price-builder .fc-price-diagnostics summary{cursor:pointer;color:#59717f;font-size:12px}#fc-price-builder .fc-price-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.5;padding:8px;margin:8px 0;background:#fff;border:1px solid #e0e6eb}
+
+/* 0.10.26: a movable, viewport-bounded price dialog. Other catalogue modals keep their layout. */
+#fc-modal-bg .fc-modal.fc-price-modal{
+    position:fixed;transform:none;display:flex;flex-direction:column;
+    width:min(1120px,calc(100vw - 64px));height:min(790px,calc(100vh - 80px));
+    max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:hidden;
+    margin:0;right:auto;bottom:auto;transition:none;
+}
+#fc-modal-bg .fc-price-modal .fc-modal-head{flex:0 0 auto;position:relative;gap:10px;cursor:move;touch-action:none;user-select:none}
+#fc-modal-bg .fc-price-modal .fc-modal-head:focus-visible{outline:2px solid #b9272f;outline-offset:-3px}
+#fc-modal-bg .fc-price-modal #fc-modal-title{min-width:0;line-height:1.35}
+#fc-modal-bg .fc-price-modal .fc-modal-body{flex:1 1 auto;min-height:0;display:flex;padding:0;overflow:hidden}
+#fc-modal-bg .fc-price-modal #fc-price-builder{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+#fc-modal-bg .fc-price-modal #fc-price-scroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px}
+#fc-modal-bg .fc-price-modal .fc-price-actions{flex:0 0 auto;margin:0;padding:12px 16px;background:#fff;box-shadow:0 -3px 12px rgba(37,55,70,.04)}
+#fc-modal-bg .fc-price-modal .fc-price-progress{flex:0 0 4px;margin:0;border-radius:0}
+.fc-price-drag-hint{margin-left:auto;color:#788a98;font-size:11px;white-space:nowrap}
+.fc-price-center{flex:0 0 auto;border:1px solid #d8e0e6;background:#f5f7f9;border-radius:6px;padding:6px 9px;color:#526977;font:inherit;font-size:12px;cursor:pointer}
+#fc-modal-bg .fc-price-modal #fc-modal-close{flex:0 0 auto}
+#fc-modal-bg .fc-price-dragging .fc-modal-head{cursor:grabbing}
+#fc-modal-bg .fc-price-dragging iframe{pointer-events:none}
+#fc-price-builder .fc-price-manufacturer{padding:0 0 10px;margin-bottom:10px;border-bottom:1px solid #e0e6eb}
+#fc-price-builder .fc-price-manufacturer .fc-price-label{margin-top:0}
+#fc-price-builder .fc-price-manufacturer-modes{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:8px}
+#fc-price-builder .fc-price-radio{display:flex;gap:6px;align-items:center;font-weight:400;cursor:pointer;font-size:12px;margin:3px 0}
+#fc-price-builder input[type=radio]{appearance:auto;width:15px;min-height:15px;height:15px;flex:0 0 auto;padding:0;margin:0;accent-color:#b9272f}
+#fc-price-builder #fc-price-manufacturer-help{margin:8px 0 0}
+#fc-price-builder input:disabled,#fc-price-builder select:disabled{background:#f4f6f8;color:#8996a0;cursor:not-allowed}
+#fc-price-builder input[type=radio]:disabled{opacity:.6}
+@supports(height:100dvh){#fc-modal-bg .fc-modal.fc-price-modal{height:min(790px,calc(100dvh - 80px));max-height:calc(100dvh - 16px)}}
+@media(max-width:800px){
+    #fc-modal-bg .fc-modal.fc-price-modal{width:calc(100vw - 32px);height:calc(100vh - 48px);max-height:calc(100vh - 16px)}
+    .fc-price-drag-hint{display:none}
+    #fc-modal-bg .fc-price-modal #fc-modal-title{font-size:13px;margin-right:auto}
+    #fc-modal-bg .fc-price-modal .fc-modal-head{padding:10px;gap:6px}
+    #fc-modal-bg .fc-price-modal #fc-price-scroll{padding:12px}
+    #fc-modal-bg .fc-price-modal .fc-price-actions{padding:10px;gap:6px}
+    #fc-modal-bg .fc-price-modal .fc-price-status{flex-basis:100%}
+    @supports(height:100dvh){#fc-modal-bg .fc-modal.fc-price-modal{height:calc(100dvh - 48px);max-height:calc(100dvh - 16px)}}
+}
+
+/* 0.10.26: administrator-only PDF error journal. */
+#fc-price-builder .fc-price-error-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#fc-price-builder .fc-price-errors{display:flex;flex-direction:column;gap:8px}
+#fc-price-builder .fc-price-error-item{border:1px solid #e1e6ea;border-radius:8px;background:#fff;overflow:hidden}
+#fc-price-builder .fc-price-error-item.resolved{opacity:.72;background:#f8faf9}
+#fc-price-builder .fc-price-error-item summary{cursor:pointer;display:grid;grid-template-columns:auto auto 125px 110px minmax(180px,1fr);gap:9px;align-items:center;padding:9px 11px;list-style:none}
+#fc-price-builder .fc-price-error-item summary::-webkit-details-marker{display:none}
+#fc-price-builder .fc-price-error-state{display:inline-flex;align-items:center;justify-content:center;min-width:58px;padding:2px 7px;border-radius:10px;background:#fff0f1;color:#9d252d;font-size:11px;font-weight:700}
+#fc-price-builder .fc-price-error-item.resolved .fc-price-error-state{background:#eef6ef;color:#3e7048}
+#fc-price-builder .fc-price-error-message{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#596b78}
+#fc-price-builder .fc-price-error-detail{border-top:1px solid #e7ebee;padding:11px 12px;line-height:1.55}
+#fc-price-builder .fc-price-error-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:240px;overflow:auto;background:#f7f9fa;border:1px solid #e0e5e9;border-radius:6px;padding:8px;margin:5px 0 10px;font-size:11px}
+#fc-price-builder .fc-price-error-actions{display:flex;gap:8px;justify-content:flex-end}
+#fc-price-builder .fc-price-error-delete{color:#a3272e;border-color:#e2b9bc}
+@media(max-width:850px){#fc-price-builder .fc-price-error-item summary{grid-template-columns:auto auto 1fr}.fc-price-error-item summary span:nth-of-type(2),.fc-price-error-item summary span:nth-of-type(3){display:none}#fc-price-builder .fc-price-error-message{grid-column:1/-1}}
+
+/* 0.10.26: product-by-product price-list picker. */
+#fc-price-builder .fc-price-picker-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+#fc-price-builder .fc-price-picker-toolbar .fc-price-check{margin:0}
+#fc-price-builder #fc-price-picker-count{margin-left:auto}
+#fc-price-builder .fc-price-picker-row{display:grid;grid-template-columns:22px 48px minmax(120px,1fr);align-items:center;gap:9px;border:1px solid #e0e6eb;padding:8px;border-radius:7px;margin-bottom:7px;background:#fff;cursor:pointer}
+#fc-price-builder .fc-price-picker-row:hover{background:#f7f9fa}
+#fc-price-builder .fc-price-picker-row input{justify-self:center}
+#fc-price-builder .fc-price-picker-row .photo{width:43px;height:43px;background:#f3f6f8;display:flex;align-items:center;justify-content:center;border-radius:5px;color:#adb9c1}
+#fc-price-builder .fc-price-picker-row img{max-width:43px;max-height:43px}
+#fc-price-builder .fc-price-picker-row .art{font-size:11px;color:#81939e}
+#fc-price-builder .fc-price-manual-mode{padding:9px 10px;border:1px solid #d8e1e7;border-radius:7px;background:#f7f9fa}
+@media(max-width:800px){#fc-price-builder #fc-price-picker-count{margin-left:0;flex-basis:100%}#fc-price-builder .fc-price-picker-toolbar button{width:100%}}

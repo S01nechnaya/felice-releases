@@ -1,0 +1,535 @@
+// FELICE_REVISION_COMPLETE_V6 — текущая версия обработчика.
+// FELICE_REVISION_PARTIAL_V1 — поддержка строк «Не посчитано» в FELICE Catalog 0.10.35.
+// FELICE_REVISION_SAFE_V2 — маркер совместимости с FELICE Catalog 0.10.30.
+// FELICE_INV_GUARD_V1 — маркер защиты инвентаризации.
+// Полная замена PHP-действия «Провести Ревизию», сущность 31.
+// Вставлять без тегов PHP. Движения 4/5, количество положительное.
+// Итог: «Статус товара» = «Ревизия проведена», «Проводка» = «Проведен».
+// Уже созданные движения проверяются, а не создаются повторно.
+// Сумма 30/268 читается с учётом типа поля и сравнивается с точностью 8 знаков.
+// Денежное поле допускает обозначение рублей: руб., руб, ₽, RUB.
+// Факт NULL означает «Не посчитано»: движение не создаётся, остаток не меняется.
+// Число 0 остаётся подтверждённым пересчётом и может означать полное списание.
+
+(function ($item_id) {
+    require_once('plugins/felice_catalog/includes/catalog.php');
+    global $app_user, $alerts;
+
+    $locked = false;
+    $transaction = false;
+    $guard_started = false;
+    $guard_context = false;
+    $failure = null;
+    $message = '';
+    $lock_name = 'felice_catalog_invoice_' . $item_id;
+    $amount_type = '';
+    $amount_mode = 'сохранённое число';
+    $amount_select = ', e.field_268 AS felice_amount_value';
+
+    $all = function ($sql) {
+        $result = [];
+        $query = db_query($sql);
+        while ($row = db_fetch_array($query)) { $result[] = $row; }
+        return $result;
+    };
+    $quote = function ($value) { return "'" . db_input((string)$value) . "'"; };
+    $same_name = function ($value, $expected) {
+        $clean = function ($v) {
+            return trim(preg_replace('/[\p{Z}\s]+/u', ' ',
+                str_replace(['ё', 'Ё'], ['е', 'Е'], strip_tags((string)$v))));
+        };
+        return preg_match('/^' . preg_quote($clean($expected), '/') . '$/iu', $clean($value)) === 1;
+    };
+    $decimal = function ($value, $label, $signed = false) {
+        $value = trim((string)$value);
+        if (!preg_match('/^(?<sign>[+-]?)(?<whole>[0-9]{1,22})(?:\.(?<fraction>[0-9]{1,8}))?$/D', $value, $parts)) {
+            throw new RuntimeException($label . ': некорректное число; допускается до 8 знаков после точки.');
+        }
+        $whole = ltrim($parts['whole'], '0');
+        $fraction = rtrim($parts['fraction'] ?? '', '0');
+        $result = ($whole === '' ? '0' : $whole) . ($fraction === '' ? '' : '.' . $fraction);
+        if ($parts['sign'] === '-' && $result !== '0') {
+            if (!$signed) { throw new RuntimeException($label . ': отрицательное значение запрещено.'); }
+            return '-' . $result;
+        }
+        return $result;
+    };
+    $preview = function ($value) {
+        if ($value === null) { return 'NULL'; }
+        if (is_string($value) && strlen($value) > 160) { $value = substr($value, 0, 160) . '…'; }
+        $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        return $encoded === false ? gettype($value) . ': нечисловое значение' : $encoded;
+    };
+    // Только денежная сумма: точное десятичное округление до 8 знаков.
+    // Количество и учётная цена по-прежнему проверяются строгим $decimal.
+    $money = function ($value, $label) use ($preview) {
+        $invalid = function ($reason) use ($label, $value, $preview) {
+            throw new RuntimeException($label . ': ' . $reason . ' Получено: ' . $preview($value) . '.');
+        };
+        if (!is_string($value) && !is_int($value) && !is_float($value)) { $invalid('ожидалось число.'); }
+        if (is_float($value) && !is_finite($value)) { $invalid('бесконечность и NaN недопустимы.'); }
+        $raw = is_float($value) ? json_encode($value, JSON_PRESERVE_ZERO_FRACTION) : trim((string)$value);
+        if ($raw === '' || strlen($raw) > 256) { $invalid('неподдерживаемая запись суммы.'); }
+        // Статическое PHP-поле может хранить «37.41 руб.» вместо «37.41».
+        // Принимаем только известное обозначение рублей в конце строки.
+        // HTML, чужие валюты и произвольный текст не удаляем и не угадываем.
+        if (preg_match('/\A(?<number>.*?)[ \x{00A0}\x{202F}]*(?:руб\.?|₽|RUB)[ \x{00A0}\x{202F}]*\z/iu', $raw, $rubles) === 1) {
+            $raw = preg_replace('/\A[ \x{00A0}\x{202F}]+|[ \x{00A0}\x{202F}]+\z/u', '', $rubles['number']);
+            if (strpos($raw, ',') !== false) {
+                // Запятая с одной или двумя цифрами — десятичный разделитель.
+                // «1,234 руб.» неоднозначно: такую запись отклоняем.
+                if (!preg_match('/\A[+-]?(?:[0-9]+|[0-9]{1,3}(?:[ \x{00A0}\x{202F}][0-9]{3})+),[0-9]{1,2}\z/u', $raw)) {
+                    $invalid('неподдерживаемая запись суммы в рублях.');
+                }
+                $raw = str_replace(',', '.', $raw);
+            }
+            if (preg_match('/[ \x{00A0}\x{202F}]/u', $raw)) {
+                // Разделители тысяч допустимы только в группах по три цифры.
+                if (!preg_match('/\A[+-]?[0-9]{1,3}(?:[ \x{00A0}\x{202F}][0-9]{3})+(?:\.[0-9]+)?\z/u', $raw)) {
+                    $invalid('некорректная группировка разрядов суммы в рублях.');
+                }
+                $raw = str_replace([' ', "\u{00A0}", "\u{202F}"], '', $raw);
+            }
+        }
+        if (!preg_match(
+            '/^(?<sign>[+-]?)(?:(?<whole>[0-9]+)(?:\.(?<fraction>[0-9]*))?|\.(?<small>[0-9]+))(?:[eE](?<exponent>[+-]?[0-9]{1,3}))?$/D',
+            $raw, $parts)) { $invalid('неподдерживаемая запись суммы.'); }
+        $whole = ($parts['whole'] ?? '') === '' ? '0' : $parts['whole'];
+        $fraction = ($parts['small'] ?? '') !== '' ? $parts['small'] : ($parts['fraction'] ?? '');
+        $digits = $whole . $fraction;
+        $exponent = (int)($parts['exponent'] ?? 0);
+        if (abs($exponent) > 128) { $invalid('слишком большая экспонента.'); }
+        if (!preg_match('/[1-9]/', $digits)) { return '0'; }
+        if ($parts['sign'] === '-') { $invalid('отрицательная сумма запрещена.'); }
+        $position = strlen($whole) + $exponent;
+        if ($position <= 0) {
+            $whole = '0'; $fraction = str_repeat('0', -$position) . $digits;
+        } elseif ($position >= strlen($digits)) {
+            $whole = $digits . str_repeat('0', $position - strlen($digits)); $fraction = '';
+        } else {
+            $whole = substr($digits, 0, $position); $fraction = substr($digits, $position);
+        }
+        $whole = ltrim($whole, '0');
+        if ($whole === '') { $whole = '0'; }
+        if (strlen($whole) > 22) { $invalid('сумма выходит за пределы DECIMAL(30,8).'); }
+        $scaled = $whole . str_pad(substr($fraction, 0, 8), 8, '0');
+        if (strlen($fraction) > 8 && substr($fraction, 8, 1) >= '5') {
+            $carry = true;
+            for ($i = strlen($scaled) - 1; $i >= 0 && $carry; --$i) {
+                if ($scaled[$i] === '9') { $scaled[$i] = '0'; }
+                else { $scaled[$i] = chr(ord($scaled[$i]) + 1); $carry = false; }
+            }
+            if ($carry) { $scaled = '1' . $scaled; }
+        }
+        $whole = ltrim(substr($scaled, 0, -8), '0');
+        if ($whole === '') { $whole = '0'; }
+        if (strlen($whole) > 22) { $invalid('сумма переполняется после округления.'); }
+        $fraction = rtrim(substr($scaled, -8), '0');
+        return $whole . ($fraction === '' ? '' : '.' . $fraction);
+    };
+    $field_by_name = function ($name) use ($same_name) {
+        $matches = [];
+        foreach (felice_catalog::fields(31) as $field) {
+            if ($same_name($field['name'] ?? '', $name)) { $matches[] = $field; }
+        }
+        if (count($matches) !== 1) {
+            throw new RuntimeException('В сущности 31 должно быть одно поле «' . $name . '»; найдено: ' . count($matches) . '.');
+        }
+        return reset($matches);
+    };
+    $choice_by_name = function ($field, $name) use ($all, $same_name) {
+        $cfg = new fields_types_cfg((string)($field['configuration'] ?? ''));
+        $list_id = (int)$cfg->get('use_global_list');
+        $sql = $list_id > 0
+            ? 'SELECT id,name FROM app_global_lists_choices WHERE lists_id=' . $list_id
+            : 'SELECT id,name FROM app_fields_choices WHERE fields_id=' . (int)$field['id'];
+        $matches = [];
+        foreach ($all($sql) as $choice) {
+            if ($same_name($choice['name'], $name)) { $matches[] = (int)$choice['id']; }
+        }
+        if (count($matches) !== 1 || (int)reset($matches) <= 0) {
+            throw new RuntimeException('Для поля «' . $field['name'] . '» требуется одно значение «' . $name . '». Проверьте варианты списка.');
+        }
+        return (int)reset($matches);
+    };
+    $movement_key = function ($row, $include_amount = true) use ($decimal, $money, &$amount_type, &$amount_mode) {
+        $context = empty($row['id']) ? 'ожидаемого движения' : 'движения №' . (int)$row['id'];
+        $key = [
+            (int)$row['field_264'], (int)$row['field_267'],
+            $decimal($row['field_265'], 'Количество ' . $context),
+            (int)$row['field_270'], (int)$row['field_271'],
+            $decimal($row['field_266'], 'Учётная цена ' . $context),
+        ];
+        if ($include_amount) {
+            if (!empty($row['id']) && !array_key_exists('felice_amount_value', $row)) {
+                throw new RuntimeException('Не получено значение суммы движения №' . (int)$row['id'] . ' из поля 30/268.');
+            }
+            $value = empty($row['id']) ? $row['field_268'] : $row['felice_amount_value'];
+            $label = 'Сумма ' . $context . (empty($row['id']) ? '' : ' (поле 30/268, ' . $amount_type . ', ' . $amount_mode . ')');
+            $key[] = $money($value, $label);
+        }
+        return json_encode($key);
+    };
+    $line_key = function ($row) use ($decimal) {
+        $qty = $decimal($row['field_332'], 'Количество позиции');
+        return json_encode([(int)$row['id'], (int)$row['field_331'], trim((string)$row['field_338']), $qty,
+            $qty === '0' ? trim((string)$row['field_333']) : $decimal($row['field_333'], 'Цена позиции')]);
+    };
+    $read_movements = function () use ($all, $item_id, &$amount_select) {
+        return $all('SELECT rel.entity_30_items_id AS relation_movement_id,e.*' . $amount_select . ' ' .
+            'FROM app_related_items_30_31 rel LEFT JOIN app_entity_30 e ON e.id=rel.entity_30_items_id ' .
+            'WHERE rel.entity_31_items_id=' . $item_id . ' ORDER BY rel.entity_30_items_id FOR UPDATE');
+    };
+    $verify_movements = function ($expected, $actual) use ($all, $item_id, $movement_key, $money, &$amount_mode) {
+        $remaining = [];
+        $expected_amounts = [];
+        foreach ($expected as $data) {
+            $key = $movement_key($data);
+            $remaining[$key] = ($remaining[$key] ?? 0) + 1;
+            $expected_amounts[$movement_key($data, false)][] = $money($data['field_268'], 'Ожидаемая сумма');
+        }
+        $ids = [];
+        foreach ($actual as $row) {
+            $id = (int)$row['relation_movement_id'];
+            if ($id <= 0 || empty($row['id']) || (int)$row['id'] !== $id) {
+                throw new RuntimeException('У накладной есть связь с отсутствующим движением №' . $id . '. Статусы не изменены.');
+            }
+            if (isset($ids[$id])) {
+                throw new RuntimeException('Движение №' . $id . ' связано с накладной повторно. Статусы не изменены.');
+            }
+            $ids[$id] = $id;
+            $key = $movement_key($row);
+            if (empty($remaining[$key])) {
+                $base = $movement_key($row, false);
+                if (isset($expected_amounts[$base])) {
+                    $parts = json_decode($key, true);
+                    $actual_amount = array_pop($parts);
+                    $expected_values = array_values(array_unique($expected_amounts[$base]));
+                    if (!in_array($actual_amount, $expected_values, true)) {
+                        throw new RuntimeException('Движение №' . $id . ': сумма поля 30/268 (' . $amount_mode . ') равна ' .
+                            $actual_amount . ', ожидается по учётной цене: ' . implode(' / ', $expected_values) . '. Статусы не изменены.');
+                    }
+                }
+                throw new RuntimeException('Движение №' . $id . ' не соответствует позициям ревизии: проверьте товар, тип, количество, оба склада, цену и сумму.');
+            }
+            --$remaining[$key];
+        }
+        if (array_sum($remaining) !== 0) {
+            throw new RuntimeException('Ревизия проведена не полностью: отсутствует движений — ' . array_sum($remaining) . '. Автоматическое дополнение запрещено.');
+        }
+        if (!$ids) { throw new RuntimeException('Не найдены складские движения ревизии.'); }
+        foreach (array_chunk(array_values($ids), 500) as $batch) {
+            if ($all('SELECT entity_31_items_id FROM app_related_items_30_31 WHERE entity_30_items_id IN (' .
+                implode(',', $batch) . ') AND entity_31_items_id<>' . $item_id . ' LIMIT 1 FOR UPDATE')) {
+                throw new RuntimeException('Одно из движений связано с другой накладной. Статусы не изменены.');
+            }
+        }
+        return array_values($ids);
+    };
+    $ledger = function ($products, $warehouse, $excluded = []) use ($all, $decimal) {
+        $result = [];
+        foreach ($products as $product) { $result[(int)$product] = ['qty' => '0', 'sig' => '0:0:0:0']; }
+        $exclude = $excluded ? ' AND e.id NOT IN (' . implode(',', array_map('intval', $excluded)) . ')' : '';
+        foreach (array_chunk($products, 500) as $batch) {
+            $sql = "SELECT CAST(e.field_264 AS UNSIGNED) AS pid, " .
+                "SUM(CASE WHEN e.field_267=4 THEN CAST(e.field_265 AS DECIMAL(30,8)) ELSE -CAST(e.field_265 AS DECIMAL(30,8)) END) AS qty, " .
+                "COUNT(*) AS n, MAX(e.id) AS last_id, " .
+                "SUM(CRC32(CONCAT_WS(':',e.id,e.field_264,e.field_265,e.field_267,e.field_270,e.field_271))) AS checksum, " .
+                "SUM(CASE WHEN e.field_265 IS NULL OR TRIM(e.field_265) NOT REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN 1 ELSE 0 END) AS invalid " .
+                'FROM app_entity_30 e WHERE CAST(e.field_264 AS UNSIGNED) IN (' . implode(',', array_map('intval', $batch)) . ') ' .
+                'AND ((e.field_267=4 AND e.field_271=' . (int)$warehouse . ') OR (e.field_267=5 AND e.field_270=' . (int)$warehouse . '))' .
+                $exclude . ' GROUP BY CAST(e.field_264 AS UNSIGNED)';
+            foreach ($all($sql) as $row) {
+                if ((int)$row['invalid'] > 0 || $row['qty'] === null) {
+                    throw new RuntimeException('Некорректное количество в журнале товара №' . (int)$row['pid'] . '.');
+                }
+                $result[(int)$row['pid']] = [
+                    'qty' => $decimal($row['qty'], 'Остаток журнала', true),
+                    'sig' => $row['n'] . ':' . $row['last_id'] . ':' . $row['checksum'] . ':0',
+                ];
+            }
+        }
+        return $result;
+    };
+
+    try {
+        if ($item_id <= 0 || empty($app_user['id'])) { throw new RuntimeException('Не определены накладная или пользователь.'); }
+        if (!felice_catalog::can_add_to_invoice()) { throw new RuntimeException('Нет доступа к ревизиям FELICE Catalog.'); }
+        if ((int)$app_user['group_id'] !== 0 && !users::has_access('update', users::get_entities_access_schema(31, (int)$app_user['group_id']))) {
+            throw new RuntimeException('Нет права изменять накладные.');
+        }
+        if (!felice_catalog::inv_guard_installed()) { throw new RuntimeException('Защита инвентаризации не установлена. Обновите структуру FELICE Catalog.'); }
+
+        // Формула CRM вычисляется при SELECT; её физический столбец может быть пустым.
+        $movement_fields = felice_catalog::fields(30);
+        $amount_field_id = 268;
+        $amount_field = $movement_fields[$amount_field_id] ?? null;
+        if (!$amount_field) { throw new RuntimeException('Не найдены настройки суммы движений, поле 30/268.'); }
+        $amount_type = (string)$amount_field['type'];
+        $amount_cfg = new fields_types_cfg((string)($amount_field['configuration'] ?? ''));
+        if ($amount_type === 'fieldtype_php_code' && (int)$amount_cfg->get('dinamic_query') === 1) {
+            throw new RuntimeException('Сумма 30/268 вычисляется динамическим PHP-кодом. Требуется проверка этого поля; автоматический запуск кода при восстановлении не выполняется.');
+        }
+        $had_force = array_key_exists('fieldtype_mysql_query_force', $GLOBALS);
+        $old_force = $GLOBALS['fieldtype_mysql_query_force'] ?? null;
+        $GLOBALS['fieldtype_mysql_query_force'] = false;
+        try {
+            if ($amount_type === 'fieldtype_formula') {
+                if (!is_callable(['fieldtype_formula', 'prepare_query_select'])) { throw new RuntimeException('Недоступен штатный расчёт формулы суммы 30/268.'); }
+                $level = ob_get_level();
+                ob_start();
+                try { $expressions = fieldtype_formula::prepare_query_select(30, [], false, ['fields_in_query' => '268']); }
+                finally { while (ob_get_level() > $level) { ob_end_clean(); } }
+                $matches = [];
+                if (is_array($expressions)) {
+                    foreach ($expressions as $expression) {
+                        if (is_string($expression) && preg_match('/\bas\s+field_268\s*$/i', $expression)) { $matches[] = $expression; }
+                    }
+                }
+                if (count($matches) !== 1) { throw new RuntimeException('Не удалось однозначно получить SQL-формулу поля суммы 30/268. Проверьте формулу в настройках поля.'); }
+                $amount_select = ', ' . preg_replace('/\bas\s+field_268\s*$/i', 'AS felice_amount_value', reset($matches));
+                $amount_mode = 'вычисленная формула';
+            } elseif ($amount_type === 'fieldtype_mysql_query' && (int)$amount_cfg->get('dinamic_query') === 1) {
+                if (!is_callable(['fieldtype_mysql_query', 'prepare_query'])) { throw new RuntimeException('Недоступен штатный SQL-расчёт суммы 30/268.'); }
+                $expression = fieldtype_mysql_query::prepare_query($amount_field, 'e', true);
+                if (!is_string($expression) || trim($expression) === '') { throw new RuntimeException('Не получено выражение SQL для суммы 30/268.'); }
+                $amount_select = ', (' . $expression . ') AS felice_amount_value';
+                $amount_mode = 'динамический SQL-расчёт';
+            }
+        } finally {
+            if ($had_force) { $GLOBALS['fieldtype_mysql_query_force'] = $old_force; }
+            else { unset($GLOBALS['fieldtype_mysql_query_force']); }
+        }
+
+        // ID полей и вариантов определяются по настройкам этой CRM.
+        $goods_field = $field_by_name('Статус товара');
+        $posting_field = $field_by_name('Проводка');
+        $type_field = $field_by_name('Тип записи');
+        $goods_done = $choice_by_name($goods_field, 'Ревизия проведена');
+        $goods_draft = $choice_by_name($goods_field, 'Заявка');
+        $posted = $choice_by_name($posting_field, 'Проведен');
+        $unposted = $choice_by_name($posting_field, 'Не проведен');
+        $revision_type = $choice_by_name($type_field, 'Ревизия');
+        $goods_column = 'field_' . (int)$goods_field['id'];
+        $posting_column = 'field_' . (int)$posting_field['id'];
+        $type_column = 'field_' . (int)$type_field['id'];
+        foreach ([$goods_column, $posting_column, $type_column] as $column) {
+            if (!felice_catalog::table_column_exists('app_entity_31', $column)) { throw new RuntimeException('В накладной отсутствует поле ' . $column . '.'); }
+        }
+
+        $state = db_fetch_array(db_query('SELECT @@in_transaction AS active, @@autocommit AS auto_commit'));
+        if (!$state || (int)$state['active'] !== 0 || (int)$state['auto_commit'] !== 1) {
+            throw new RuntimeException('Процесс запущен внутри другой транзакции. Проведение остановлено.');
+        }
+        // Восстановление не наследует разрешение на движения от другого действия.
+        felice_catalog::inv_guard_revision_end();
+        $guard_context = true;
+        $lock = db_fetch_array(db_query('SELECT GET_LOCK(' . $quote($lock_name) . ',5) AS acquired'));
+        if (!$lock || (int)$lock['acquired'] !== 1) { throw new RuntimeException('Накладная уже обрабатывается другим запросом. Повторите позже.'); }
+        $locked = true;
+
+        $tables = ['app_entity_30', 'app_entity_31', 'app_entity_32', 'app_related_items_30_31',
+            felice_catalog::INV_DOC, felice_catalog::INV_ROW, felice_catalog::INV_MUTEX, felice_catalog::INV_USED];
+        foreach (['app_entity_30_values', 'app_entity_31_values'] as $optional) {
+            if (felice_catalog::table_exists($optional)) { $tables[] = $optional; }
+        }
+        foreach ($tables as $table) {
+            $engine = db_fetch_array(db_query('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=' . $quote($table)));
+            if (!$engine || strtolower((string)$engine['ENGINE']) !== 'innodb') { throw new RuntimeException('Для проведения требуется InnoDB: ' . $table); }
+        }
+
+        db_query('START TRANSACTION');
+        $transaction = true;
+        if (!db_fetch_array(db_query('SELECT id FROM ' . felice_catalog::INV_MUTEX . ' WHERE id=1 FOR UPDATE'))) {
+            throw new RuntimeException('Не найдена блокировка инвентаризации.');
+        }
+        $access = items::add_access_query(31, '') . records_visibility::add_access_query(31) . items::add_access_query_for_parent_entities(31);
+        $document = db_fetch_array(db_query('SELECT e.* FROM app_entity_31 e WHERE e.id=' . $item_id . $access . ' FOR UPDATE'));
+        if (!$document) { throw new RuntimeException('Накладная не найдена или недоступна.'); }
+        if ((int)$document[$type_column] !== $revision_type) { throw new RuntimeException('Накладная должна иметь тип «Ревизия».'); }
+        $current_goods = (int)$document[$goods_column];
+        $current_posting = (int)$document[$posting_column];
+        if (!in_array($current_goods, [$goods_draft, $goods_done], true) || !in_array($current_posting, [$unposted, $posted], true)) {
+            throw new RuntimeException('Текущие статусы накладной не соответствуют заявке или проведённой ревизии.');
+        }
+        $already_final = $current_goods === $goods_done && $current_posting === $posted;
+
+        $lines_sql = 'SELECT *, ROUND(CAST(field_332 AS DECIMAL(30,8))*CAST(field_333 AS DECIMAL(30,8)),8) AS felice_amount ' .
+            'FROM app_entity_32 WHERE parent_item_id=' . $item_id . ' ORDER BY id FOR UPDATE';
+        $lines = $all($lines_sql);
+        $movements = [];
+        $line_index = [];
+        foreach ($lines as $row) {
+            $line_id = (int)$row['id'];
+            $prefix = 'Позиция №' . $line_id;
+            $qty = $decimal($row['field_332'], $prefix . ', количество');
+            $line_index[$line_id] = $row;
+            if ($qty === '0') { continue; }
+            $whole = strstr($qty . '.', '.', true);
+            if (strlen($whole) > 9 || ($whole === '999999999' && $qty !== $whole)) { throw new RuntimeException($prefix . ': количество превышает 999 999 999.'); }
+            $type = trim((string)$row['field_338']);
+            if ($type !== '4' && $type !== '5') { throw new RuntimeException($prefix . ': выберите поступление или списание в поле 338.'); }
+            $incoming = $type === '4';
+            $warehouse = (int)$document[$incoming ? 'field_306' : 'field_305'];
+            if ($warehouse <= 0) { throw new RuntimeException($prefix . ': не указан склад движения.'); }
+            $product_id = (int)$row['field_331'];
+            $product = db_fetch_array(db_query('SELECT id,field_234 FROM app_entity_27 WHERE id=' . $product_id . ' LIMIT 1'));
+            if ($product_id <= 0 || !$product) { throw new RuntimeException($prefix . ': товар не найден.'); }
+            $price = $decimal($row['field_333'], $prefix . ', учётная цена');
+            $sale = trim((string)($row['field_337'] ?? ''));
+            $movements[] = [
+                'field_277' => (int)$document['date_added'], 'field_276' => (int)$document['field_311'],
+                'field_264' => $product_id, 'field_267' => (int)$type,
+                'field_270' => $incoming ? 0 : $warehouse, 'field_271' => $incoming ? $warehouse : 0,
+                'field_265' => $qty, 'field_266' => $price,
+                'field_284' => $decimal($sale === '' ? '0' : $sale, $prefix . ', цена продажи'),
+                'field_268' => $decimal($row['felice_amount'], $prefix . ', сумма'),
+                'field_285' => (int)$product['field_234'], 'field_282' => $row['field_335'],
+                'field_283' => $row['field_336'], 'field_711' => $row['field_879'], 'field_906' => 7,
+            ];
+        }
+        if (!$movements) { throw new RuntimeException('В накладной нет позиций с ненулевым количеством.'); }
+
+        $inventory = db_fetch_array(db_query('SELECT * FROM ' . felice_catalog::INV_DOC . ' WHERE revision_id=' . $item_id . ' FOR UPDATE'));
+        $inventory_rows = [];
+        $inventory_expected_products = [];
+        if ($inventory) {
+            if (!felice_catalog::inv_can('inventory_approve')) { throw new RuntimeException('Нет права подтверждать инвентаризацию.'); }
+            felice_catalog::inv_detail((int)$inventory['id']);
+            if (!in_array($inventory['status'], ['prepared', 'completed'], true)) { throw new RuntimeException('Ведомость не подтверждена или отменена.'); }
+            if ($inventory['status'] === 'completed' && !$already_final) { throw new RuntimeException('Завершённая ведомость имеет изменённые статусы накладной. Требуется проверка администратора.'); }
+            $warehouse = (int)$inventory['warehouse_id'];
+            if ((int)$document['field_305'] !== $warehouse || (int)$document['field_306'] !== $warehouse) { throw new RuntimeException('Склады накладной изменились относительно ведомости.'); }
+            $inventory_rows = $all('SELECT *, (fact_qty-book_qty) AS delta FROM ' . felice_catalog::INV_ROW .
+                ' WHERE inventory_id=' . (int)$inventory['id'] . ' ORDER BY position FOR UPDATE');
+            $expected_line_ids = [];
+            foreach ($inventory_rows as $row) {
+                $product_id = (int)$row['product_id'];
+                $decimal($row['book_qty'], 'Учётное количество ведомости', true);
+                // An uncounted row has no correction line or valuation. Keep it in
+                // inventory_rows so the ledger verifier still protects its stock.
+                if ($row['fact_qty'] === null) {
+                    if ($row['delta'] !== null || $row['revision_line_id'] !== null || $row['unit_cost'] !== null) {
+                        throw new RuntimeException('Строка «Не посчитано» товара №' . $product_id . ' содержит корректировку или оценку. Проведение остановлено.');
+                    }
+                    continue;
+                }
+                $decimal($row['fact_qty'], 'Фактическое количество ведомости');
+                $delta = $decimal($row['delta'], 'Расхождение ведомости', true);
+                if ($delta === '0') { continue; }
+                $line_id = (int)$row['revision_line_id'];
+                $line = $line_index[$line_id] ?? null;
+                $type = strpos($delta, '-') === 0 ? 5 : 4;
+                if (!$line || isset($expected_line_ids[$line_id]) || isset($inventory_expected_products[$product_id]) ||
+                    (int)$line['field_331'] !== $product_id || (int)$line['field_338'] !== $type ||
+                    $decimal($line['field_332'], 'Количество позиции') !== ltrim($delta, '-') ||
+                    $decimal($line['field_333'], 'Цена позиции') !== $decimal($row['unit_cost'], 'Сохранённая цена ведомости')) {
+                    throw new RuntimeException('Позиция ревизии не совпадает с подтверждённой ведомостью для товара №' . $product_id . '.');
+                }
+                $expected_line_ids[$line_id] = true;
+                $inventory_expected_products[$product_id] = $product_id;
+            }
+            if (count($expected_line_ids) !== count($line_index)) { throw new RuntimeException('В ревизии есть лишние или отсутствующие позиции относительно ведомости.'); }
+        }
+
+        $verify_inventory_ledger = function ($own_ids) use ($inventory, $inventory_rows, $inventory_expected_products, $all, $ledger, $decimal) {
+            if (!$inventory) { return; }
+            $used = $all('SELECT product_id FROM ' . felice_catalog::INV_USED . ' WHERE inventory_id=' . (int)$inventory['id'] . ' FOR UPDATE');
+            $used_ids = array_map('intval', array_column($used, 'product_id'));
+            $expected_ids = array_values($inventory_expected_products);
+            sort($used_ids, SORT_NUMERIC); sort($expected_ids, SORT_NUMERIC);
+            if ($used_ids !== $expected_ids) { throw new RuntimeException('Служебные отметки движений не совпадают с ведомостью. Автоматическое завершение запрещено.'); }
+            if ($inventory['status'] === 'completed') { return; }
+            $products = array_map('intval', array_column($inventory_rows, 'product_id'));
+            $baseline = $ledger($products, (int)$inventory['warehouse_id'], $own_ids);
+            $current = $ledger($products, (int)$inventory['warehouse_id']);
+            foreach ($inventory_rows as $row) {
+                $id = (int)$row['product_id'];
+                if ($baseline[$id]['qty'] !== $decimal($row['book_qty'], 'Учётный остаток', true) ||
+                    $baseline[$id]['sig'] !== (string)$row['ledger_sig']) {
+                    throw new RuntimeException('Журнал товара №' . $id . ' изменён помимо этой ревизии. Статусы не изменены.');
+                }
+                if ($row['fact_qty'] === null) {
+                    // Skipped products must retain both their original quantity and
+                    // their ledger fingerprint; NULL must never be coerced to zero.
+                    if ($current[$id]['qty'] !== $decimal($row['book_qty'], 'Учётный остаток', true) ||
+                        $current[$id]['sig'] !== (string)$row['ledger_sig']) {
+                        throw new RuntimeException('Остаток или движения непосчитанного товара №' . $id . ' изменились. Статусы не изменены.');
+                    }
+                } elseif ($current[$id]['qty'] !== $decimal($row['fact_qty'], 'Фактический остаток')) {
+                    throw new RuntimeException('Остаток товара №' . $id . ' не совпадает с пересчётом. Статусы не изменены.');
+                }
+            }
+        };
+
+        $existing = $read_movements();
+        $recovery = count($existing) > 0;
+        if ($recovery) {
+            // Здесь нет разрешения на вставку движений и нет повторного begin().
+            $own_ids = $verify_movements($movements, $existing);
+            $verify_inventory_ledger($own_ids);
+        } else {
+            if ($current_posting !== $unposted || $current_goods !== $goods_draft || ($inventory && $inventory['status'] !== 'prepared')) {
+                throw new RuntimeException('У накладной уже есть итоговый статус, но движения отсутствуют. Повторное создание запрещено.');
+            }
+            $guard_started = true;
+            felice_catalog::inv_guard_revision_begin($item_id);
+            foreach ($movements as $data) {
+                $movement_id = (int)items::insert(30, $data);
+                if ($movement_id <= 0) { throw new RuntimeException('CRM не вернула номер созданного движения.'); }
+                db_query('INSERT INTO app_related_items_30_31 (entity_31_items_id,entity_30_items_id) VALUES (' . $item_id . ',' . $movement_id . ')');
+            }
+            $own_ids = $verify_movements($movements, $read_movements());
+            $verify_inventory_ledger($own_ids);
+        }
+
+        // Исключение из блокировки больше не нужно во время смены статусов.
+        if ($guard_started) { felice_catalog::inv_guard_revision_end(); $guard_started = false; }
+        if (!$already_final) {
+            $updated = items::update_by_id(31, $item_id,
+                [$goods_column => $goods_done, $posting_column => $posted],
+                ['run_email_rules' => false, 'run_process' => false]);
+            if (!$updated) { throw new RuntimeException('CRM не сохранила итоговые статусы ревизии.'); }
+        }
+        $saved = db_fetch_array(db_query('SELECT * FROM app_entity_31 WHERE id=' . $item_id . ' FOR UPDATE'));
+        if (!$saved || (int)$saved[$goods_column] !== $goods_done || (int)$saved[$posting_column] !== $posted ||
+            (int)$saved[$type_column] !== $revision_type || (int)$saved['field_305'] !== (int)$document['field_305'] ||
+            (int)$saved['field_306'] !== (int)$document['field_306']) {
+            throw new RuntimeException('Контроль сохранения статусов и реквизитов ревизии не пройден.');
+        }
+        // Вычисляемые поля CRM не должны менять движения при смене статусов.
+        if (array_map($line_key, $lines) !== array_map($line_key, $all($lines_sql))) {
+            throw new RuntimeException('Позиции накладной изменились во время смены статусов. Проведение остановлено.');
+        }
+        $verify_movements($movements, $read_movements());
+        $verify_inventory_ledger($own_ids);
+        $state = db_fetch_array(db_query('SELECT @@in_transaction AS active'));
+        if (!$state || (int)$state['active'] !== 1) { throw new RuntimeException('Сторонний обработчик CRM завершил транзакцию. Проверьте документ перед дальнейшими действиями.'); }
+        db_query('COMMIT');
+        $transaction = false;
+        $message = $already_final ? 'Ревизия уже проведена. Повторных движений не создано.' :
+            ($recovery ? 'Существующие движения проверены. Оба статуса ревизии обновлены; повторных движений не создано.' :
+            'Ревизия проведена. Движения созданы, оба статуса обновлены.');
+        if ($inventory && $inventory['status'] === 'prepared') { $message .= ' Вернитесь в ведомость и нажмите «Проверить проведение».'; }
+    } catch (Throwable $e) {
+        $failure = $e;
+        if ($transaction) { db_query('ROLLBACK'); $transaction = false; }
+    } finally {
+        if ($guard_context) { felice_catalog::inv_guard_revision_end(); }
+        if ($locked) { db_query('SELECT RELEASE_LOCK(' . $quote($lock_name) . ')'); }
+    }
+
+    if ($failure !== null) {
+        $text = htmlspecialchars('Проведение остановлено: ' . $failure->getMessage(), ENT_QUOTES, 'UTF-8');
+        if (is_object($alerts) && is_callable([$alerts, 'add'])) {
+            $alerts->add($text, 'error');
+            redirect_to('items/info', 'path=31-' . $item_id);
+        }
+        echo '<div class="alert alert-danger">' . $text . '</div>';
+        exit;
+    }
+    if (is_object($alerts) && is_callable([$alerts, 'add'])) {
+        $alerts->add(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), 'success');
+    }
+})((int)[id]);
+

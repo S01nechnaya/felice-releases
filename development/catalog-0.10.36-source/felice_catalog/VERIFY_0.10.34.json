@@ -1,0 +1,826 @@
+{
+  "version": "0.10.34",
+  "base_version": "0.10.33",
+  "base_archive": "FELICE_CATALOG_v0_10_33_CELL_RELOCATION.zip",
+  "base_archive_sha256": "c66962709254ecedb45173a88d135f4569c43ac13a134dd0e1cc7a6bcf9b08fa",
+  "feature": "Inventory of one or multiple explicitly selected products, preserving latest cell relocation",
+  "database_schema_changed": false,
+  "checks_passed": 161,
+  "checks_failed": 0,
+  "php_files_linted": 22,
+  "javascript_syntax": "passed",
+  "runtime": {
+    "php": "8.4.27",
+    "mariadb": "11.8.9-MariaDB-0+deb13u1 from Debian"
+  },
+  "scope": {
+    "backend": "Real MariaDB with unchanged production inventory, ledger guard and native address traits; CRM permissions/rendering/invoice service adapters. Native posting simulated with exact linked movements, external V5 not executed.",
+    "api": "Unmodified production api.php request dispatch against real MariaDB production traits; CRM service adapters, CLI HTTP status capture.",
+    "cell_relocation": "Focused integration of production selected-inventory and native-cell relocation traits on real MariaDB; CRM service adapters.",
+    "ui": "Real PHP-rendered production template with jQuery/JSDOM; no browser visual render.",
+    "catalogue_navigation": "production catalogue navigation function in a Node VM; no browser rendering"
+  },
+  "preserved_latest_files": [
+    "includes/inventory_locations.php",
+    "modules/catalog/actions/index.php",
+    "README_INVENTORY_0.10.33.txt"
+  ],
+  "checks": {
+    "backend": {
+      "passed": 84,
+      "tests": [
+        {
+          "name": "Three production ledger guards installed",
+          "passed": true
+        },
+        {
+          "name": "Name search across catalog",
+          "passed": true
+        },
+        {
+          "name": "Article search",
+          "passed": true
+        },
+        {
+          "name": "Exact product ID search",
+          "passed": true
+        },
+        {
+          "name": "Zero-stock product appears in search",
+          "passed": true
+        },
+        {
+          "name": "Picker never exposes stock or accounting price",
+          "passed": true
+        },
+        {
+          "name": "Literal SQL wildcard cannot broaden search",
+          "passed": true
+        },
+        {
+          "name": "Picker respects product and folder visibility",
+          "passed": true
+        },
+        {
+          "name": "Reject invalid or unavailable selection 0",
+          "passed": true,
+          "details": "Выберите от 1 до 5000 товаров."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 1",
+          "passed": true,
+          "details": "Товар повторяется в списке."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 2",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 3",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 4",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 5",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 6",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 7",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 8",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Reject invalid or unavailable selection 9",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Reject object instead of ID array",
+          "passed": true,
+          "details": "Выберите от 1 до 5000 товаров."
+        },
+        {
+          "name": "Reject invalid JSON",
+          "passed": true,
+          "details": "Выберите от 1 до 5000 товаров."
+        },
+        {
+          "name": "Reject over 5000 products",
+          "passed": true,
+          "details": "Выберите от 1 до 5000 товаров."
+        },
+        {
+          "name": "Reject unknown creation mode",
+          "passed": true,
+          "details": "Выберите инвентаризацию группы или отдельных товаров."
+        },
+        {
+          "name": "Reject mixed visible/invisible exact lookup",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Reject selected hidden folder",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Reject selected hidden product atomically",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Rejected selection leaves no document or rows",
+          "passed": true
+        },
+        {
+          "name": "Reject inaccessible warehouse creation",
+          "passed": true,
+          "details": "Склад недоступен."
+        },
+        {
+          "name": "Reject inaccessible warehouse picker",
+          "passed": true,
+          "details": "Склад недоступен."
+        },
+        {
+          "name": "Creation requires count permission",
+          "passed": true,
+          "details": "Нет доступа к инвентаризации или к выбранному действию."
+        },
+        {
+          "name": "Picker requires count permission",
+          "passed": true,
+          "details": "Нет доступа к инвентаризации или к выбранному действию."
+        },
+        {
+          "name": "Mandatory field visibility enforced",
+          "passed": true,
+          "details": "Нет доступа к обязательным полям номенклатуры."
+        },
+        {
+          "name": "Mixed-group and ungrouped selection persists exact products",
+          "passed": true
+        },
+        {
+          "name": "Selection marker uses existing columns",
+          "passed": true
+        },
+        {
+          "name": "Ledger snapshot includes zero stock",
+          "passed": true
+        },
+        {
+          "name": "New rows start uncounted",
+          "passed": true
+        },
+        {
+          "name": "Native warehouse address snapshot preserved",
+          "passed": true
+        },
+        {
+          "name": "Duplicate inventory same product and warehouse blocked",
+          "passed": true,
+          "details": "Часть товаров уже включена в незавершённую инвентаризацию этого склада."
+        },
+        {
+          "name": "Group inventory overlaps selected-product inventory",
+          "passed": true,
+          "details": "Часть товаров уже включена в незавершённую инвентаризацию этого склада."
+        },
+        {
+          "name": "Same product other warehouse allowed",
+          "passed": true
+        },
+        {
+          "name": "Ledger insert of selected product blocked",
+          "passed": true,
+          "details": "FC_INV_LOCK: Инвентаризация №1. Движение товара запрещено."
+        },
+        {
+          "name": "Ledger update selected stock blocked",
+          "passed": true,
+          "details": "FC_INV_LOCK: Инвентаризация №1. Движение товара запрещено."
+        },
+        {
+          "name": "Ledger delete selected stock blocked",
+          "passed": true,
+          "details": "FC_INV_LOCK: Инвентаризация №1. Движение товара запрещено."
+        },
+        {
+          "name": "Unselected product in same group remains movable",
+          "passed": true
+        },
+        {
+          "name": "Selected product other warehouse stays movable",
+          "passed": true
+        },
+        {
+          "name": "Exact mixed document is inaccessible after ACL loss",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Journal omits entire inaccessible mixed document",
+          "passed": true
+        },
+        {
+          "name": "Group ACL loss blocks selection document",
+          "passed": true,
+          "details": "Часть выбранных товаров или их групп недоступна либо удалена. Обновите выбор."
+        },
+        {
+          "name": "Literal zero counted; empty quantity remains uncounted",
+          "passed": true
+        },
+        {
+          "name": "Approval rejects any uncounted selection row",
+          "passed": true,
+          "details": "Заполните фактическое количество всех товаров, включая нули."
+        },
+        {
+          "name": "Version conflict rejects stale edit",
+          "passed": true,
+          "details": "Документ изменён другим сотрудником. Обновите страницу."
+        },
+        {
+          "name": "Cannot save a product outside selected set",
+          "passed": true,
+          "details": "Товар отсутствует в документе."
+        },
+        {
+          "name": "Cancellation releases selected locks",
+          "passed": true
+        },
+        {
+          "name": "Legacy group mode still captures complete group",
+          "passed": true
+        },
+        {
+          "name": "Selected inventory overlaps existing group inventory",
+          "passed": true,
+          "details": "Часть товаров уже включена в незавершённую инвентаризацию этого склада."
+        },
+        {
+          "name": "Unconfirmed document deletion works",
+          "passed": true
+        },
+        {
+          "name": "No-discrepancy selection completes after accessible group move",
+          "passed": true
+        },
+        {
+          "name": "Selected count contributes only one item to group coverage",
+          "passed": true
+        },
+        {
+          "name": "Confirmed document cannot be deleted",
+          "passed": true,
+          "details": "Удалять можно только неподтверждённые ведомости."
+        },
+        {
+          "name": "Discrepancy requires native revision",
+          "passed": true,
+          "details": "Есть расхождения. Укажите номер отдельной пустой штатной ревизии."
+        },
+        {
+          "name": "Surplus/shortage selection prepares native revision",
+          "passed": true
+        },
+        {
+          "name": "Native lines carry exact shortage and surplus",
+          "passed": true
+        },
+        {
+          "name": "Native field247 keeps other warehouse segment",
+          "passed": true
+        },
+        {
+          "name": "Preflight accepts correct selected native revision",
+          "passed": true
+        },
+        {
+          "name": "Prepared document cannot be edited",
+          "passed": true,
+          "details": "Документ закрыт для редактирования."
+        },
+        {
+          "name": "Finish refuses unposted native revision",
+          "passed": true,
+          "details": "Ревизия ещё не проведена."
+        },
+        {
+          "name": "Finish confirms exact posted movements",
+          "passed": true
+        },
+        {
+          "name": "Repeat finish blocked",
+          "passed": true,
+          "details": "Документ не ожидает проведения."
+        },
+        {
+          "name": "Repeat guarded posting blocked",
+          "passed": true,
+          "details": "FC_INV_LOCK: Эта ревизия инвентаризации уже обработана. Повторное проведение запрещено."
+        },
+        {
+          "name": "Completed selection included in financial totals",
+          "passed": true,
+          "details": {
+            "shortage": 30,
+            "surplus": 20,
+            "net": -10,
+            "missing": 0,
+            "differences": 2
+          }
+        },
+        {
+          "name": "Separate item counts produce full group coverage only when all counted",
+          "passed": true
+        },
+        {
+          "name": "Ungrouped product selectable with no visible groups",
+          "passed": true
+        },
+        {
+          "name": "Ungrouped document visible with empty group tree",
+          "passed": true
+        },
+        {
+          "name": "Reports with no groups still count accessible selected documents",
+          "passed": true,
+          "details": {
+            "coverage": {
+              "1": []
+            },
+            "overdue": [],
+            "threshold": 1790726400,
+            "finance": {
+              "shortage": 0,
+              "surplus": 0,
+              "net": 0,
+              "missing": 0,
+              "differences": 0
+            },
+            "completed_documents": 1,
+            "valued_documents": 1,
+            "incomplete_documents": 0
+          }
+        },
+        {
+          "name": "Creation rolls back on later SQL error",
+          "passed": true,
+          "details": "QA audit failure"
+        },
+        {
+          "name": "Rollback leaves no orphan header or rows",
+          "passed": true
+        },
+        {
+          "name": "Picker uses 50-row pages with exact more flag",
+          "passed": true
+        },
+        {
+          "name": "Picker pages do not duplicate products",
+          "passed": true
+        },
+        {
+          "name": "Literal search handles %",
+          "passed": true
+        },
+        {
+          "name": "Literal search handles _",
+          "passed": true
+        },
+        {
+          "name": "Literal search handles !",
+          "passed": true
+        },
+        {
+          "name": "Literal search handles O'Reilly",
+          "passed": true
+        },
+        {
+          "name": "Malformed page rejected",
+          "passed": true,
+          "details": "Некорректный идентификатор."
+        },
+        {
+          "name": "Fractional actual quantity preserves eight decimal places",
+          "passed": true
+        },
+        {
+          "name": "New mode does not change database schema",
+          "passed": true
+        }
+      ]
+    },
+    "api": {
+      "passed": 20,
+      "tests": [
+        {
+          "name": "GET selected-product search",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "GET exact selection lookup",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "POST exact selection requires CSRF",
+          "passed": true,
+          "status": 403
+        },
+        {
+          "name": "POST wrong CSRF is rejected",
+          "passed": true,
+          "status": 403
+        },
+        {
+          "name": "POST exact selection with CSRF",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "POST lookup applies complete-set ACL",
+          "passed": true,
+          "status": 409
+        },
+        {
+          "name": "Picker unsupported HTTP method is rejected",
+          "passed": true,
+          "status": 405
+        },
+        {
+          "name": "Picker requires authenticated user",
+          "passed": true,
+          "status": 403
+        },
+        {
+          "name": "Create GET is rejected",
+          "passed": true,
+          "status": 405
+        },
+        {
+          "name": "Create POST requires CSRF",
+          "passed": true,
+          "status": 403
+        },
+        {
+          "name": "Create invalid list is 400",
+          "passed": true,
+          "status": 400
+        },
+        {
+          "name": "Create selected set via actual API",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "Detail shows exact selected rows",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "Create conflicting selected set is 409",
+          "passed": true,
+          "status": 409
+        },
+        {
+          "name": "Legacy group creation default remains available",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "Relocation editor route survives merge",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "Relocation route retains CSRF gate",
+          "passed": true,
+          "status": 403
+        },
+        {
+          "name": "Selected inventory blocks relocation via API",
+          "passed": true,
+          "status": 409
+        },
+        {
+          "name": "Other product relocation route survives merge",
+          "passed": true,
+          "status": 200
+        },
+        {
+          "name": "Relocation stale value conflict survives merge",
+          "passed": true,
+          "status": 409
+        }
+      ]
+    },
+    "cell_relocation": {
+      "passed": 26,
+      "tests": [
+        {
+          "name": "Separator normalization retained from cell-relocation release",
+          "passed": true
+        },
+        {
+          "name": "Case, zero padding and duplicate normalization retained",
+          "passed": true
+        },
+        {
+          "name": "Repeated cells count toward unique-cell limit only",
+          "passed": true
+        },
+        {
+          "name": "More than ten unique cells rejected",
+          "passed": true,
+          "details": "Не более 10 разных ячеек на товар."
+        },
+        {
+          "name": "Unsupported Unicode letter cannot become another rack",
+          "passed": true,
+          "details": "Ячейка: буква и номер, например Б3. Несколько ячеек — через запятую."
+        },
+        {
+          "name": "Location editing capability remains enabled",
+          "passed": true
+        },
+        {
+          "name": "Location editor reads native current value",
+          "passed": true
+        },
+        {
+          "name": "Selected draft blocks same-product same-warehouse relocation",
+          "passed": true,
+          "details": "Смена ячеек запрещена: товар находится на инвентаризации №1. Измените ячейку в ведомости пересчёта или завершите инвентаризацию."
+        },
+        {
+          "name": "Rejected draft relocation leaves native value intact",
+          "passed": true
+        },
+        {
+          "name": "Unselected product in same group can relocate",
+          "passed": true
+        },
+        {
+          "name": "Selected product can relocate in another warehouse",
+          "passed": true
+        },
+        {
+          "name": "Cancelling selected inventory releases relocation lock",
+          "passed": true
+        },
+        {
+          "name": "Relocation replaces all cells for one warehouse",
+          "passed": true
+        },
+        {
+          "name": "Stale native value prevents overwrite",
+          "passed": true,
+          "details": "Ячейки товара уже изменены другим сотрудником. Закройте окно, проверьте текущие адреса и повторите смену."
+        },
+        {
+          "name": "Stale move preserves current cells",
+          "passed": true
+        },
+        {
+          "name": "Same normalized destination is a no-op",
+          "passed": true
+        },
+        {
+          "name": "Empty relocation address rejected",
+          "passed": true,
+          "details": "Укажите хотя бы одну новую ячейку, например Б30."
+        },
+        {
+          "name": "Relocation keeps product-edit permission check",
+          "passed": true,
+          "details": "Нет права редактировать карточку товара."
+        },
+        {
+          "name": "Relocation keeps product-record ACL",
+          "passed": true,
+          "details": "Товар недоступен."
+        },
+        {
+          "name": "Selected inventory approval accepts punctuation cell input",
+          "passed": true
+        },
+        {
+          "name": "Completed selected inventory releases relocation",
+          "passed": true
+        },
+        {
+          "name": "Selected shortage still enters prepared state after merge",
+          "passed": true
+        },
+        {
+          "name": "Selected prepared inventory blocks relocation",
+          "passed": true,
+          "details": "Смена ячеек запрещена: товар находится на инвентаризации №3. Измените ячейку в ведомости пересчёта или завершите инвентаризацию."
+        },
+        {
+          "name": "Cell relocation operations do not change stock ledger",
+          "passed": true
+        },
+        {
+          "name": "Only inventory discrepancy creates native invoice line",
+          "passed": true
+        },
+        {
+          "name": "Merged features require no schema change",
+          "passed": true
+        }
+      ]
+    },
+    "ui": {
+      "passed": 18,
+      "tests": [
+        {
+          "label": "Group mode remains available and requires group plus warehouse",
+          "passed": true
+        },
+        {
+          "label": "Product mode requires selected items and warehouse; permits zero-stock products",
+          "passed": true
+        },
+        {
+          "label": "Search, product pages, warehouse and mode switches preserve arbitrary selection and note",
+          "passed": true
+        },
+        {
+          "label": "Removing and clearing products synchronizes picker checkboxes",
+          "passed": true
+        },
+        {
+          "label": "Untrusted product strings render as text with no element injection",
+          "passed": true
+        },
+        {
+          "label": "Exact products payload, preserved note and duplicate-submit guard while loading document",
+          "passed": true
+        },
+        {
+          "label": "Create failure keeps selected items and note for correction or retry",
+          "passed": true
+        },
+        {
+          "label": "Created document remains recoverable if following detail request fails",
+          "passed": true
+        },
+        {
+          "label": "Direct initial preselection uses readonly POST and accepts only complete resolution",
+          "passed": true
+        },
+        {
+          "label": "Denied preselection remains blocked until retry succeeds or user explicitly resets",
+          "passed": true
+        },
+        {
+          "label": "Session transfer validates all ids, uses POST and persists until creation succeeds",
+          "passed": true
+        },
+        {
+          "label": "Expired or malformed transfer is shown explicitly and never creates partial selection",
+          "passed": true
+        },
+        {
+          "label": "Malformed direct selection displays server message and can be reset without permission prompt",
+          "passed": true
+        },
+        {
+          "label": "Debounced search ignores late results from an aborted older request",
+          "passed": true
+        },
+        {
+          "label": "Search failure preserves selection and offers a retry",
+          "passed": true
+        },
+        {
+          "label": "Report shortcut explicitly switches back to group mode",
+          "passed": true
+        },
+        {
+          "label": "Merged address normalization converts punctuation, preserves caret and submits normalized cells",
+          "passed": true
+        },
+        {
+          "label": "Merged normalization is restricted to address fields and permits clearing an address",
+          "passed": true
+        }
+      ]
+    },
+    "catalogue_navigation": {
+      "passed": 13,
+      "tests": [
+        {
+          "name": "Single row opens a product selection without creating a document",
+          "passed": true
+        },
+        {
+          "name": "Exactly fifty selected IDs survive the direct link",
+          "passed": true
+        },
+        {
+          "name": "Larger selection is transferred entirely without an oversized URL",
+          "passed": true
+        },
+        {
+          "name": "Blocked browser storage keeps the user on the catalogue without a partial selection",
+          "passed": true
+        },
+        {
+          "name": "Excess selection is rejected without navigation or writes",
+          "passed": true
+        },
+        {
+          "name": "Duplicate, invalid and non-integer IDs cannot silently change the set",
+          "passed": true
+        },
+        {
+          "name": "No selection keeps the established group entry",
+          "passed": true
+        },
+        {
+          "name": "A view-only user opens the journal and does not transfer a create selection",
+          "passed": true
+        },
+        {
+          "name": "Fallback token is accepted by the transfer reader contract",
+          "passed": true
+        },
+        {
+          "name": "Repeated large transfers use distinct keys",
+          "passed": true
+        },
+        {
+          "name": "Merged single-product menu exposes both actions under their own permissions",
+          "passed": true
+        },
+        {
+          "name": "Multiple products keep selected inventory while cell relocation remains a single-product action",
+          "passed": true
+        },
+        {
+          "name": "Merged context dispatch routes inventory and cell relocation independently",
+          "passed": true
+        }
+      ]
+    }
+  },
+  "source_sha256": {
+    "README_INVENTORY_0.10.27.txt": "89c7f091044bb9bf49b5b3306146cd5c88bc7b49fb271419a4ddf647ed17feaa",
+    "README_INVENTORY_0.10.28.txt": "033402120fc88bad6bcbbef91c8529de9a802b2bf9e86cd66ac99f22dcf23cbe",
+    "README_INVENTORY_0.10.29.txt": "2eebedefa637212e82aaba365bcfd88b57a698e5eef20dc2d6e277640bf15002",
+    "README_INVENTORY_0.10.30.txt": "51d8ba8e183b0e9bddd65ced4d2d045d285bd45c458e5067d658604872f5688a",
+    "README_INVENTORY_0.10.31.txt": "043a05b8b6504ba143714bccb34aaf1fdd35ca305cce22648bcc6cdc34dd0650",
+    "README_INVENTORY_0.10.32.txt": "b0521b56518352a7479f7716de241b3e66ff163e92e8e8adf34cc114a2b98c5e",
+    "README_INVENTORY_0.10.33.txt": "539c13343ccd6e11e716a4e922e9081d43ef903cea54335a5cc4306604eb3729",
+    "README_INVENTORY_0.10.34.txt": "d4988a1b42a5ae7bde2ccc8b939c92e6cf3c5b5d82ad0a330c3dede1b3d5c433",
+    "assets/pricelist.css": "25ccccec26f599fe3397234aeaec9e69d9b626ffb8c793c6e0ecf9e2268bceca",
+    "assets/pricelist.js": "23556b410ae7de533899eb339798c2d92303682744ac09de7b3fc96199012145",
+    "endpoint/felice_catalog_sync.php": "36ef529731813517a0f3035e68fb0c6d122df0c3df8007f68e03d8f19e09398f",
+    "includes/catalog.php": "3401202109a468d81d92fac2d377a8cf889834ba9037bdfc1c8aa940dda71e55",
+    "includes/integration.php": "62c049d8b0064244fd51c6fdf8d52aa26bb67818cfe878ec3f67e8156348378b",
+    "includes/inventory.php": "72085e941cd80d095b90248e1ea116d2fa01fe39047e34e077a7beb11683d8ba",
+    "includes/inventory_guard.php": "da706dbb58f75e1a45e60110c6950aeda771831094e40556e9f9ae2f75db8505",
+    "includes/inventory_locations.php": "61bd310a58a29ebabdec1ddd52774970b2df66b139d316f4c9464ae957e3d803",
+    "includes/layout_bottom.php": "8f5c50db95bedad7b6a7fdeb7f068595293e80019ad7a64904ce597ddac23d72",
+    "includes/pdf_runtime.php": "09afa06408546dfa86e4ad35b18a7d2a13b545c8b04d4a4759832c7c738d90e5",
+    "includes/pricelist.php": "e3b1268dd82d19c6ae2fbc0d07b4acce9d2652ea9744e1b9687ccc3c058d3185",
+    "includes/product_locations.php": "2c381b68c39085dfdc0610c05064279e9056e0f694b001740c4778f365ea6afe",
+    "layout_bottom.php": "6581deef3d441de9037dcc999e7d0ec3ee1306465c9dbb13545889df0055e904",
+    "menu.php": "ad0c35921e4652fcea7e7fda3ef61b891cbec77b9fd506aaf563ea405b68418a",
+    "modules/catalog/actions/api.php": "0074deff950fc6d1b389bb36fa6ab9cfa09bff40793fa8249c624327593c0e05",
+    "modules/catalog/actions/index.php": "9aeda78b9369b70d6fa0800d8b5beeccf3bbb5955449ffc87272183545fdf6ef",
+    "modules/catalog/actions/inventory.php": "91f642dece1f300bf30c3f09c604dc5c29ccfe0755c83749068d3344d32ab907",
+    "modules/catalog/actions/inventory_print.php": "d0c2a86360deed479d3131593bdc7f0d70509d5c0c94a25382c60c6a257f42be",
+    "modules/catalog/actions/pricelist.php": "263ab856bd1023e2b9b2f4a5704e3140c80a90544527e90d44ed187c2f4e8fd2",
+    "modules/catalog/actions/setup.php": "73d142c66162aa0027d670b9fc5f786261f562f8922a0e2192cbabb0ab6bcfd7",
+    "modules/catalog/views/index.php": "cb82db54a3bb10c0c53adfebee27b3b589f9b18dba60d18c373d61133516314b",
+    "modules/catalog/views/inventory.php": "a359a7c3b11357c4ee8c929991e466f30763c999258776047f1de3ebf4ac9c85",
+    "modules/catalog/views/setup.php": "187e82a15fe53820bcef25f3ced25c06d175e7507e327445cc1d41f98ff508bd",
+    "public_sync.php": "641c8c2604e05ac6dd5573154c7360ed4d3f0790197aee189e457031736518a3"
+  }
+}

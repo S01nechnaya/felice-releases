@@ -1,0 +1,107 @@
+{
+  "release": "0.10.35",
+  "native_process": "FELICE_REVISION_COMPLETE_V6",
+  "based_on": "FELICE_CATALOG_v0_10_34_SELECTED_INVENTORY.zip",
+  "verified_at_utc": "2026-12-01T07:48:25.062464+00:00",
+  "passed": 326,
+  "failed": 0,
+  "suites": [
+    {
+      "name": "partial_backend_results",
+      "passed": 75,
+      "failed": 0,
+      "scope": "Actual inventory, guard, native-address traits against isolated real MariaDB. CRM ACL/field-rendering/invoice adapters. Native revision posting modeled here; actual V6 tested separately. Concurrent follow-up race uses two independent PHP processes and DB connections."
+    },
+    {
+      "name": "v6_results",
+      "passed": 21,
+      "failed": 0,
+      "scope": "Actual unmodified V6 body executed in isolated PHP processes against real MariaDB plus CRM item/field/alert adapters. Only final [id] placeholder substituted; catalog require resolves to shim because actual production traits are preloaded. Static PHP money formatting modeled as recognized ruble suffix."
+    },
+    {
+      "name": "inventory_backend_results",
+      "passed": 84,
+      "failed": 0,
+      "scope": "Real MariaDB with unchanged production inventory, ledger guard and native address traits; CRM permissions/rendering/invoice service adapters. Native posting simulated with exact linked movements, external V5 not executed."
+    },
+    {
+      "name": "inventory_api_results",
+      "passed": 34,
+      "failed": 0,
+      "scope": "Unmodified production api.php request dispatch against real MariaDB production traits; CRM service adapters, CLI HTTP status capture."
+    },
+    {
+      "name": "cell_relocation_results",
+      "passed": 93,
+      "failed": 0,
+      "scope": "Real PHP executes module traits with deterministic mocked CRM/SQL; no live CRM or multi-session database integration."
+    },
+    {
+      "name": "inventory_ui",
+      "passed": 17,
+      "failed": 0,
+      "scope": "Actual inventory controller evaluated in Node VM with modeled DOM/jQuery/HTTP. No production browser or live CRM."
+    },
+    {
+      "name": "inventory_print",
+      "passed": 2,
+      "failed": 0,
+      "scope": "Actual PHP print template with fixture CRM adapter; parsed HTML, no browser or printer visual render."
+    }
+  ],
+  "syntax": {
+    "php_files": 22,
+    "js_scripts": 9,
+    "js_sources": [
+      "layout_bottom.php:0",
+      "layout_bottom.php:1",
+      "layout_bottom.php:2",
+      "layout_bottom.php:3",
+      "includes/product_locations.php:0",
+      "modules/catalog/views/inventory.php:0",
+      "modules/catalog/views/setup.php:0",
+      "modules/catalog/views/index.php:0",
+      "modules/catalog/views/index.php:1"
+    ],
+    "class_loaded": "0.10.35",
+    "php_runtime": "8.4.28",
+    "ui_current_source_sha256": "50b2d42f15ae5272da53996fdd4019779e3a206a1fee61ce3422a6ea41bef0cd"
+  },
+  "runtime": {
+    "integration_php": "8.4.27",
+    "mariadb": "11.8.9",
+    "additional_php": "8.4.28"
+  },
+  "limits": [
+    "Private fixture database only; no user CRM access or production data changed.",
+    "Real MariaDB11.8.9 and PHP8.4.27 for integration/API/native-action scenarios; existing cell relocation regression uses mocked CRM DB with PHP8.4.28.",
+    "Actual V6 body executed after substituting the terminal [id] placeholder; CRM item/field/alerts adapters simulate surrounding CRM. Third-party CRM hooks are not executed.",
+    "Follow-up concurrency tested with two real independent PHP processes and MariaDB connections.",
+    "Actual PHP print template with fixture CRM adapter; parsed HTML, no browser or printer visual render."
+  ],
+  "final_file_sha256": {
+    "FELICE_REVISION_COMPLETE_V6.txt": "d3b5883a9449fccc5a40b4b5a138a30bfdbfafeed77d15509fe557e7fdd1fa4b",
+    "endpoint/felice_catalog_sync.php": "36ef529731813517a0f3035e68fb0c6d122df0c3df8007f68e03d8f19e09398f",
+    "includes/catalog.php": "91e2398019a835e831e9eeab87628cf1e64b4fc642f60e276c59b150b3679107",
+    "includes/integration.php": "62c049d8b0064244fd51c6fdf8d52aa26bb67818cfe878ec3f67e8156348378b",
+    "includes/inventory.php": "aba719aa26a16c5d0f1a9d65def0c116372d0d2197d60670087c67ccf03cf423",
+    "includes/inventory_guard.php": "da706dbb58f75e1a45e60110c6950aeda771831094e40556e9f9ae2f75db8505",
+    "includes/inventory_locations.php": "61bd310a58a29ebabdec1ddd52774970b2df66b139d316f4c9464ae957e3d803",
+    "includes/layout_bottom.php": "8f5c50db95bedad7b6a7fdeb7f068595293e80019ad7a64904ce597ddac23d72",
+    "includes/pdf_runtime.php": "09afa06408546dfa86e4ad35b18a7d2a13b545c8b04d4a4759832c7c738d90e5",
+    "includes/pricelist.php": "e3b1268dd82d19c6ae2fbc0d07b4acce9d2652ea9744e1b9687ccc3c058d3185",
+    "includes/product_locations.php": "2c381b68c39085dfdc0610c05064279e9056e0f694b001740c4778f365ea6afe",
+    "layout_bottom.php": "6581deef3d441de9037dcc999e7d0ec3ee1306465c9dbb13545889df0055e904",
+    "menu.php": "ad0c35921e4652fcea7e7fda3ef61b891cbec77b9fd506aaf563ea405b68418a",
+    "modules/catalog/actions/api.php": "ab494311839166e9d465e426cf9cb565ba0bd212b13a09ddbe794830f732c4d6",
+    "modules/catalog/actions/index.php": "9aeda78b9369b70d6fa0800d8b5beeccf3bbb5955449ffc87272183545fdf6ef",
+    "modules/catalog/actions/inventory.php": "91f642dece1f300bf30c3f09c604dc5c29ccfe0755c83749068d3344d32ab907",
+    "modules/catalog/actions/inventory_print.php": "8f992bade9affd8d7ee6557be8de4ba7729c0892901132c8c267e2e0081f7dcf",
+    "modules/catalog/actions/pricelist.php": "263ab856bd1023e2b9b2f4a5704e3140c80a90544527e90d44ed187c2f4e8fd2",
+    "modules/catalog/actions/setup.php": "5466d5d76ac2760a1e1d796b8c0b0de6d5a2f86b2ba56655c69185d275299182",
+    "modules/catalog/views/index.php": "cb82db54a3bb10c0c53adfebee27b3b589f9b18dba60d18c373d61133516314b",
+    "modules/catalog/views/inventory.php": "50b2d42f15ae5272da53996fdd4019779e3a206a1fee61ce3422a6ea41bef0cd",
+    "modules/catalog/views/setup.php": "6f4aa8069a708cc95bf4b3ecc36dc928c76bf753897af25740cdf32e14f59d1d",
+    "public_sync.php": "641c8c2604e05ac6dd5573154c7360ed4d3f0790197aee189e457031736518a3"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "release": "0.10.36",
+  "based_on": "FELICE_CATALOG_v0_10_35_PARTIAL_INVENTORY.zip",
+  "base_archive_sha256": "045bedf722b39f71f1845c4c5002f8616b197458418f67b78b27cc3200e8c5da",
+  "native_process": "FELICE_REVISION_COMPLETE_V7",
+  "native_process_unchanged_sha256": "33d04bc4fc3b3e5f878d1f4ac95241773da4cc750901aef05ee9aa68815df563",
+  "verified_at_utc": "2026-12-03T18:15:39.494668+00:00",
+  "passed": 111,
+  "failed": 0,
+  "suites": [
+    {
+      "name": "overwrite_results",
+      "passed": 67,
+      "failed": 0,
+      "scope": "Real isolated MariaDB with unchanged production inventory, ledger guards and native address traits; CRM service adapters. Full V7 CRM posting is not executed by this suite."
+    },
+    {
+      "name": "inventory_cell_merge_results",
+      "passed": 26,
+      "failed": 0,
+      "scope": "Focused integration of production selected-inventory and native-cell relocation traits on real MariaDB; CRM service adapters."
+    },
+    {
+      "name": "revision_money_results",
+      "passed": 18,
+      "failed": 0,
+      "scope": "Decimal, money and full movement-verification closures extracted verbatim from V7; external relation query adapter returns no competing relation. Does not claim live CRM process execution."
+    }
+  ],
+  "syntax": {
+    "php_files": 22,
+    "native_action_files": 1,
+    "php_runtime": "8.4.28",
+    "javascript_blocks": 2,
+    "javascript_scope": "Changed inventory and setup inline scripts; PHP substitutions replaced with null for syntax checking.",
+    "class_loaded": "0.10.36"
+  },
+  "runtime": {
+    "integration_php": "8.4.27",
+    "mariadb": "11.8.9",
+    "lint_php": "8.4.28"
+  },
+  "limits": [
+    "Isolated fixture MariaDB and actual production traits with CRM ACL, item and field service adapters; no live user CRM access or production writes.",
+    "V7 money and movement-verification closures extracted verbatim; not a full live CRM process run. V7 bytes match the latest supplied file.",
+    "No production browser or physical printer was used. This change modifies help and confirmation copy only in the inventory UI.",
+    "Control bootstrap and final TAR.GZ install/rollback are verified separately; see GitHub release verification report."
+  ],
+  "final_file_sha256": {
+    "FELICE_REVISION_COMPLETE_V7.txt": "33d04bc4fc3b3e5f878d1f4ac95241773da4cc750901aef05ee9aa68815df563",
+    "README_INVENTORY_0.10.36.txt": "8830d6335109ff3ab87027aab291bb33fab350950b101ca91d6211ea35af7b1e",
+    "assets/pricelist.css": "25ccccec26f599fe3397234aeaec9e69d9b626ffb8c793c6e0ecf9e2268bceca",
+    "assets/pricelist.js": "23556b410ae7de533899eb339798c2d92303682744ac09de7b3fc96199012145",
+    "endpoint/felice_catalog_sync.php": "36ef529731813517a0f3035e68fb0c6d122df0c3df8007f68e03d8f19e09398f",
+    "includes/catalog.php": "be1de8a8921b6bc91c7d5ab50d175c16665f11ab75066e3daaad1ee714057e6e",
+    "includes/integration.php": "62c049d8b0064244fd51c6fdf8d52aa26bb67818cfe878ec3f67e8156348378b",
+    "includes/inventory.php": "e3da2f7c68cc335da1adc92c682a0fd06544c5e18fe45faf12b0c8bfbc1b2828",
+    "includes/inventory_guard.php": "da706dbb58f75e1a45e60110c6950aeda771831094e40556e9f9ae2f75db8505",
+    "includes/inventory_locations.php": "290938ddcae681cb0f919928d4c8998a5b50bfb0505e0be28643be24b097b3ae",
+    "includes/layout_bottom.php": "8f5c50db95bedad7b6a7fdeb7f068595293e80019ad7a64904ce597ddac23d72",
+    "includes/pdf_runtime.php": "09afa06408546dfa86e4ad35b18a7d2a13b545c8b04d4a4759832c7c738d90e5",
+    "includes/pricelist.php": "e3b1268dd82d19c6ae2fbc0d07b4acce9d2652ea9744e1b9687ccc3c058d3185",
+    "includes/product_locations.php": "2c381b68c39085dfdc0610c05064279e9056e0f694b001740c4778f365ea6afe",
+    "layout_bottom.php": "6581deef3d441de9037dcc999e7d0ec3ee1306465c9dbb13545889df0055e904",
+    "menu.php": "ad0c35921e4652fcea7e7fda3ef61b891cbec77b9fd506aaf563ea405b68418a",
+    "modules/catalog/actions/api.php": "ab494311839166e9d465e426cf9cb565ba0bd212b13a09ddbe794830f732c4d6",
+    "modules/catalog/actions/index.php": "9aeda78b9369b70d6fa0800d8b5beeccf3bbb5955449ffc87272183545fdf6ef",
+    "modules/catalog/actions/inventory.php": "91f642dece1f300bf30c3f09c604dc5c29ccfe0755c83749068d3344d32ab907",
+    "modules/catalog/actions/inventory_print.php": "8f992bade9affd8d7ee6557be8de4ba7729c0892901132c8c267e2e0081f7dcf",
+    "modules/catalog/actions/pricelist.php": "263ab856bd1023e2b9b2f4a5704e3140c80a90544527e90d44ed187c2f4e8fd2",
+    "modules/catalog/actions/setup.php": "5199413cef9fdb7491a764b1f9a48864650ff5c8d45ab6543e5370168fafc510",
+    "modules/catalog/views/index.php": "cb82db54a3bb10c0c53adfebee27b3b589f9b18dba60d18c373d61133516314b",
+    "modules/catalog/views/inventory.php": "054fc20029d338e13beed0b660a79f03eb6920b4c60c032e0046c83d7d2e5e61",
+    "modules/catalog/views/setup.php": "32cb3d4fcff7c1b01bb785b4211dacd157dd569d9d92d41f8d48470c08827781",
+    "public_sync.php": "641c8c2604e05ac6dd5573154c7360ed4d3f0790197aee189e457031736518a3"
+  }
+}
