@@ -1,0 +1,19 @@
+name: Catalog inventory 0.10.37 snapshot regression
+on:
+  push:
+    branches: [catalog-inventory-snapshot-01037]
+    paths:
+      - .github/workflows/catalog-verify-01037.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax all Catalog files
+        run: |
+          find development/catalog-0.10.36-source/felice_catalog -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l tests/catalog_inventory_snapshot_01037.php
+      - name: Snapshot membership & defer tests
+        run: php tests/catalog_inventory_snapshot_01037.php
