@@ -1,0 +1,31 @@
+{
+  "version": "0.10.37",
+  "base_release": "0.10.36",
+  "feature": "Snapshot original membership; append late subgroup additions as uncounted upon approval",
+  "schema_change": false,
+  "new_tables": false,
+  "movement_on_unchecked_products": false,
+  "revision_action_change": false,
+  "php_lint": "passed (CI)",
+  "snapshot_regression": "passed (CI, no live CRM)",
+  "production_tested": false,
+  "files": [
+    "includes/catalog.php",
+    "includes/inventory.php",
+    "modules/catalog/actions/setup.php",
+    "modules/catalog/views/inventory.php",
+    "modules/catalog/views/setup.php",
+    "README_INVENTORY_0.10.37.txt",
+    "VERIFY_0.10.37.json"
+  ],
+  "artifacts": {
+    "FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT.tar.gz": {
+      "sha256": "307d6589d231c036b1026cc707cd2046b8be6ff8c3ce3face25a57b6eeee2678",
+      "size": 111969
+    },
+    "FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT_FULL.zip": {
+      "sha256": "5b9e75a627b7419885736809c168ba0467eb386c975f5b7b72886bad2a7a9a17",
+      "size": 305554
+    }
+  }
+}
