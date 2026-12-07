@@ -106,6 +106,18 @@ def main(repo,candidate):
       "                 'Прогноз закупок требует истории движений по конкретным товарам и складам с сентября 2026 года.')",
     }
     for old,new in changes.items():s=replace_once(s,old,new)
+    # A Direct management reader also queries its linked Metrica counter.
+    # Pin Metrica before ANY child reader runs even when the user writes only
+    # "Директ": the guard must never accept an unpinned implicit source.
+    s=replace_once(s,
+        "if 'direct' in domains and re.search(r'\\bметрик\\w*\\b', agent_contracts.positive_request(text)):",
+        "if 'direct' in domains:")
+    p.write_text(s,encoding='utf-8')
+
+    p=app/'agent_cross_guard.py';s=p.read_text(encoding='utf-8')
+    s=replace_once(s,
+        "if 'direct' in domains and re.search(r'\\bметрик\\w*\\b',agent_contracts.positive_request(original)):",
+        "if 'direct' in domains:")
     p.write_text(s,encoding='utf-8')
 
     p=app/'unified_agent.py';s=p.read_text(encoding='utf-8')
