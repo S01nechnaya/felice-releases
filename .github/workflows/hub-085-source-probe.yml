@@ -1,0 +1,28 @@
+name: HUB 0.9.85 safe source metadata probe tests
+on:
+  push:
+    branches:
+      - feature/hub-0.9.85-source-foundations
+    paths:
+      - development/hub-085/**
+      - .github/workflows/hub-085-source-probe.yml
+  pull_request:
+    paths:
+      - development/hub-085/**
+      - .github/workflows/hub-085-source-probe.yml
+permissions:
+  contents: read
+jobs:
+  source-probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check standalone read-only script
+        working-directory: development/hub-085
+        run: |
+          python3 -m compileall -q .
+          python3 -m unittest -v test_source_probe.py
