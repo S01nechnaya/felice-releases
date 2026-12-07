@@ -13,7 +13,7 @@ try {
         $action = isset($_POST['setup_action']) ? (string)$_POST['setup_action'] : '';
         if ($action === 'install') {
             $felice_catalog_migration_stats=felice_catalog::install();
-            $felice_catalog_setup_success='Felice Catalog 0.10.36: структура проверена. Ячейки пересчитанных товаров заменяются значениями из ведомости. Адреса остальных складов сохраняются.';
+            $felice_catalog_setup_success='Felice Catalog 0.10.37: структура проверена. Новые товары подгруппы автоматически переходят в «Не посчитано» при подтверждении; исходные результаты не изменяются.';
         } elseif ($action === 'save') {
             felice_catalog::save_config(isset($_POST['cfg'])?$_POST['cfg']:array());
             $felice_catalog_setup_success='Настройки полей, названий колонок и меню сохранены.';
