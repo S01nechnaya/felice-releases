@@ -1,0 +1,129 @@
+name: HUB 0.9.82.1 independent Direct and Sales routing CI
+on:
+  push:
+    branches:
+      - hotfix/hub-0.9.82.1-independent-routing
+    paths:
+      - development/unified-agent-0.9.82/independent_task_routing_0821.patch
+      - development/unified-agent-0.9.82/test_independent_domain_routing_0821.py
+      - development/unified-agent-0.9.82/prepare_hotfix_0821.py
+      - .github/workflows/hub-0821-routing-ci.yml
+
+permissions:
+  contents: read
+
+jobs:
+  routing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-management-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build from exact PUBLIC 0.9.82 and apply account-routing patch
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git show origin/main:releases/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz > "$RUNNER_TEMP/published082.tar.gz"
+          python3 -m zipfile -e development/hub-management-0.9.81-source.zip candidate
+          python3 development/unified-agent-0.9.82/integrate_readonly_strategy.py candidate
+          python3 development/unified-agent-0.9.82/prepare_hotfix_0821.py candidate "$RUNNER_TEMP/published082.tar.gz"
+          python3 -m pip install PyMySQL==1.1.1
+      - name: Full Python syntax, original management tests and SIX routing regressions
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 -m compileall -q felice_private/hub/app
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s felice_private/hub/app -p '*_test.py' -v
+      - name: Complete training test gate
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TRAINING_MODE: "1"
+        run: |
+          python3 felice_private/hub/app/trainer_foundation.py --execute all > trainer-hotfix.json
+          python3 -c "import json; r=json.load(open('trainer-hotfix.json')); print(r['counts'],r['release_gate']); assert r['counts'].get('failed',0)==0 and r['release_gate']['fixture_release_allowed']"
+      - name: Native MariaDB case lifecycle, management, collector and saved diagnostics
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+          FELICE_TEST_MARIADB: "1"
+          FELICE_TEST_MARIADB_HOST: 127.0.0.1
+          FELICE_TEST_MARIADB_PORT: "3306"
+          FELICE_TEST_MARIADB_USER: root
+          FELICE_TEST_MARIADB_PASSWORD: isolated-management-ci
+        run: |
+          python3 -m unittest discover -s tests -p test_management_cases.py -v
+          python3 -m unittest discover -s tests -p test_management_execution.py -v
+          python3 -m unittest discover -s tests -p test_avito_collection_history.py -v
+          python3 -m unittest discover -s tests -p test_avito_saved_diagnostics_mariadb.py -v
+      - name: PHP syntax and behavior
+        if: always()
+        working-directory: candidate
+        run: |
+          find felice_hub tests -name '*.php' -print0 | xargs -0 -n1 php -n -l
+          php -n tests/test_management_php.php
+      - name: Native PHP and MariaDB decisions
+        if: always()
+        working-directory: candidate
+        env:
+          FELICE_TEST_MYSQL: "1"
+          FELICE_TEST_MYSQL_HOST: 127.0.0.1
+          FELICE_TEST_MYSQL_PORT: "3306"
+          FELICE_TEST_MYSQL_USER: root
+          FELICE_TEST_MYSQL_PASSWORD: isolated-management-ci
+        run: php tests/test_management_php_mariadb.php
+      - name: Browser behavior under actual CRM JavaScript
+        if: always()
+        working-directory: candidate
+        run: |
+          npm install --prefix ../ui-runtime --no-package-lock --ignore-scripts playwright@1.62.1
+          ../ui-runtime/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          NODE_PATH="$GITHUB_WORKSPACE/ui-runtime/node_modules" node tests/test_management_ui.cjs
+      - name: Build reproducible guarded 0.9.82.1 package and verify hashes
+        if: always()
+        working-directory: candidate
+        env:
+          PYTHONPATH: felice_private/hub/app
+        run: |
+          python3 tools/build_management_release.py --output "$RUNNER_TEMP/hotfix_release"
+          python3 -c "import release_acceptance; r,m,f=release_acceptance.check_integrity('.'); print(r); assert r['status']=='PASSED'; checks=release_acceptance.check_python_and_version('.',m,f); print(checks); assert all(c['status']=='PASSED' for c in checks)"
+          python3 - <<'PY'
+          import json,os,pathlib
+          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'hotfix_release'
+          p=dest/'FELICE_HUB_v0_9_82_1_PACKAGE_CHECK.json'
+          data=json.loads(p.read_text())
+          assert data['base_release']=='0.9.82'
+          assert data['release']=='0.9.82.1'
+          assert data['worker_sha256']=='94d8c42aec0826f75c09ff0da7200711d1d4f12bb1e4f84b051ed931a2febcf0'
+          assert set(data['changed_files']) == {
+             'felice_private/hub/app/unified_agent.py',
+             'felice_private/hub/app/agent_release_manifest.json',
+             'felice_private/module_manifest.json'
+          }, data['changed_files']
+          assert all(x['before_sha256'] for x in data['changed_files'].values())
+          print('VERIFIED HOTFIX', data['sha256'], data['size'],data['worker_sha256'])
+          PY
+      - name: Retain verified hotfix for independent publication
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FELICE_HUB_0_9_82_1_ROUTING_VERIFIED
+          path: ${{ runner.temp }}/hotfix_release/
+          retention-days: 7
