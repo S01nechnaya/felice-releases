@@ -33,6 +33,16 @@ jobs:
       - name: Reassemble exactly official 0.9.83 and build 0.9.83.1
         run: |
           python3 -m pip install PyMySQL==1.1.1
+          # 0.9.83's archive is pinned by the published feed to an immutable
+          # commit, not necessarily duplicated in the current main tree.
+          # Fetch ONLY the exact published digest/commit, never a floating URL.
+          mkdir -p releases
+          for name in FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz FELICE_HUB_v0_9_83_PACKAGE_CHECK.json; do
+            curl --fail --location --silent --show-error --retry 3 \
+              "https://raw.githubusercontent.com/S01nechnaya/felice-releases/4b0a9e7085bb21e9e25d164e06ea6c17bb951865/releases/$name" \
+              --output "releases/$name"
+          done
+          echo "548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd  releases/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz" | sha256sum --check --
           python3 development/hub-0831/build_hotfix.py \
             --repo . --work candidate_0831 --out release_candidate_0831
           cp development/hub-0831/test_job166_route.py candidate_0831/tests/test_job166_route.py
