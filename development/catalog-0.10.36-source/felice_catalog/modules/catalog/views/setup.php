@@ -29,10 +29,10 @@ $selectField=static function($name,$value,$fields,$allowZero=true)use($h){
 
 <section>
 <h3>1. Единый источник данных CRM</h3>
-<p>Состояние структуры Felice Catalog 0.10.36: <b><?php echo $felice_catalog_setup_installed?'готов':'требуется обновление';?></b>.</p>
+<p>Состояние структуры Felice Catalog 0.10.37: <b><?php echo $felice_catalog_setup_installed?'готов':'требуется обновление';?></b>.</p>
 <div class="note"><b>Felice Catalog 0.10.0 не хранит ни собственные категории, ни собственные значения характеристик.</b><br>Категории = штатные сущности 25/26 и поля 27/233, 27/237.<br>Характеристики = обычные штатные поля сущности 27. Значения записываются непосредственно в <code>field_ID</code> товара непосредственно в штатную колонку <code>field_ID</code> сущности 27 с проверкой прав Felice Catalog и штатных прав поля. Поэтому эти же значения видны в карточке CRM, XML-экспорте, API и могут использоваться синхронизацией сайта.</div>
 <p class="info">При обновлении с 0.1–0.4 модуль сначала переносит старые папки в штатные категории, затем преобразует старые характеристики Felice в штатные поля 27, переносит значения товаров и только после успешного переноса удаляет шесть старых зеркальных таблиц Felice. Таблицы собственных прав и аудита остаются: они не дублируют бизнес-данные CRM.</p>
-<form method="post" onsubmit="return confirm('Перед проверкой структуры сделана резервная копия БД? Продолжить?');"><input type="hidden" name="token" value="<?php echo $h($_SESSION['felice_catalog_setup_token']);?>"><input type="hidden" name="setup_action" value="install"><button class="btn btn-felice" type="submit"><i class="fa fa-database"></i> Обновить / проверить структуру 0.10.36</button></form>
+<form method="post" onsubmit="return confirm('Перед проверкой структуры сделана резервная копия БД? Продолжить?');"><input type="hidden" name="token" value="<?php echo $h($_SESSION['felice_catalog_setup_token']);?>"><input type="hidden" name="setup_action" value="install"><button class="btn btn-felice" type="submit"><i class="fa fa-database"></i> Обновить / проверить структуру 0.10.37</button></form>
 </section>
 
 <section>
@@ -194,7 +194,7 @@ $selectField=static function($name,$value,$fields,$allowZero=true)use($h){
 <h3>4. Права Felice Catalog</h3>
 <p class="info">Администратор CRM (группа 0) всегда имеет все права. Права Felice Catalog дополняют штатные права сущности 27 и не расширяют скрытые поля. Например, «Редактирование карточек» всё равно требует штатного права Update на номенклатуру.</p>
 <?php if(!felice_catalog::table_exists(felice_catalog::TABLE_ACCESS)):?>
-<div class="alert alert-warning">Таблица прав ещё не создана. Нажмите «Обновить / проверить структуру 0.10.36» в разделе 1.</div>
+<div class="alert alert-warning">Таблица прав ещё не создана. Нажмите «Обновить / проверить структуру 0.10.37» в разделе 1.</div>
 <?php elseif(!$felice_catalog_setup_groups):?>
 <div class="alert alert-info">Группы пользователей в app_access_groups не найдены. Администратор продолжит иметь полный доступ.</div>
 <?php else:?>
