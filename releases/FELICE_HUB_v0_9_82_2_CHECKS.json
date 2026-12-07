@@ -1,0 +1,12 @@
+{
+  "schema": "felice.management.release-checks.v1",
+  "release": "0.9.82.2",
+  "base_release": "0.9.82.1",
+  "scope": "sales source-contract hotfix only",
+  "archive_sha256": "983432d329a23c3aed411896f1faec01a25835cf6a1a60ba24051dbf85b872a8",
+  "worker_sha256": "ab34ff6600cd9460ca2f05a2cbd49768b63a3f4ccbd484ac38ac0479f16629df",
+  "live_server_installed": false,
+  "new_external_writes": false,
+  "actual_sales_dataset": "crm_hardware_materials; kitchens not confirmed",
+  "case164_regression": "tested sales-only source scope"
+}
