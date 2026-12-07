@@ -443,14 +443,60 @@ trait felice_catalog_inventory
         if(!self::inv_counted_rows($rows))throw new RuntimeException('Нет пересчитанных товаров. Введите факт хотя бы для одной позиции; 0 означает, что товар пересчитан и отсутствует.');
         foreach($rows as $r){if($r['fact_qty']===null){if($r['delta']!==null||$r['revision_line_id']!==null||$r['unit_cost']!==null)throw new RuntimeException('У непосчитанного товара #'.$r['product_id'].' обнаружена коррекция. Требуется проверка администратора.');continue;}if((float)$r['fact_qty']>0&&$r['address']==='')throw new RuntimeException('Укажите ячейку для товара #'.$r['product_id'].'.');}
         $b=array_map('intval',array_column($rows,'product_id'));sort($b);
+        $newProducts=[];
         if((int)$d['group_id']===0){
             // The explicit list is fixed at creation; moving a selected product between
             // accessible folders neither adds its neighbours nor invalidates this count.
             self::inv_selected_product_rows($b);
         }else{
-            $products=self::inv_product_rows((int)$d['group_id']);$a=array_map('intval',array_column($products,'id'));sort($a);if($a!==$b)throw new RuntimeException('Состав группы изменился. Отмените документ и создайте новую ведомость.');
+            // The original rows are the historical inventory snapshot. A newly added
+            // group member is NOT automatically counted as zero and must not prevent
+            // approval of the products that were present when the document was created.
+            $products=self::inv_product_rows((int)$d['group_id']);
+            $original=array_fill_keys($b,true);
+            $visibleNow=[];
+            foreach($products as $p){
+                $pid=(int)$p['id'];$visibleNow[$pid]=true;
+                if(!isset($original[$pid]))$newProducts[]=$p;
+            }
+            foreach($b as $pid)if(!isset($visibleNow[$pid]))
+                throw new RuntimeException('Товар #'.$pid.' из исходной ведомости больше не относится к выбранной группе или недоступен. Проверьте его карточку; автоматическое исключение пересчитанного товара запрещено.');
         }
+        // Check the old rows against their ORIGINAL stock signatures before appending
+        // new uncounted rows. A real movement on a counted product must still block.
         $ledger=self::inv_ledger($b,(int)$d['warehouse_id']);foreach($rows as $r){$l=$ledger[(int)$r['product_id']];if($l['qty']!==self::inv_decimal($r['book_qty'])||$l['sig']!==$r['ledger_sig'])throw new RuntimeException('После создания ведомости изменились складские движения товара #'.$r['product_id'].'. Коррекция заблокирована. Отмените документ и повторите пересчёт после остановки движений.');}
+        return $newProducts;
+    }
+    // Called in the SAME transaction and warehouse/movement lock as approval.
+    // These are group members not present in the document's original product IDs.
+    // Only the existing inventory rows table is extended; no product stock changes.
+    private static function inv_defer_new_group_products($d,$rows,$products) {
+        if(!$products)return 0;
+        if(count($rows)+count($products)>self::INV_LIMIT)
+            throw new RuntimeException('После создания ведомости в группу добавлено слишком много товаров: общий состав превышает лимит '.self::INV_LIMIT.'. Требуется разделить пересчёт; существующие результаты сохранены.');
+        $ids=array_map('intval',array_column($products,'id'));
+        $warehouse=(int)$d['warehouse_id'];
+        $ledger=self::inv_ledger($ids,$warehouse);
+        $addresses=self::inv_native_address_for_warehouse($ids,$warehouse);
+        $cfg=self::config();$position=0;
+        foreach($rows as $r)$position=max($position,(int)$r['position']);
+        foreach($products as $p){
+            $pid=(int)$p['id'];$addr=$addresses[$pid]??'';
+            db_perform(self::INV_ROW,[
+                'inventory_id'=>(int)$d['id'],'product_id'=>$pid,'position'=>++$position,
+                'article'=>self::render_field($cfg['article_field'],$p),
+                'name'=>self::render_field($cfg['name_field'],$p),
+                'unit'=>self::render_field($cfg['unit_field'],$p),
+                'book_qty'=>$ledger[$pid]['qty'],'ledger_sig'=>$ledger[$pid]['sig'],
+                'old_address'=>$addr,'address'=>$addr,'fact_qty'=>null,
+                'note'=>'Добавлен в группу после создания ведомости. Не посчитано.',
+                'counted_by'=>0,'counted_at'=>0
+            ]);
+        }
+        self::audit('inventory_defer_new_products',0,0,[
+            'inventory_id'=>(int)$d['id'],'warehouse_id'=>$warehouse,'positions'=>count($products)
+        ]);
+        return count($products);
     }
     private static function inv_apply_addresses($d,$rows) {
         self::inv_native_apply_addresses($d,self::inv_counted_rows($rows));
@@ -496,7 +542,11 @@ trait felice_catalog_inventory
     }
     public static function inv_approve($id,$version,$revision=0) {
         self::inv_assert('inventory_approve');self::inv_guard_assert();$revision=self::id($revision,true);$id=self::id($id);[$initial,]=self::inv_load($id);$warehouse=(int)$initial['warehouse_id'];
-        $run=function()use($id,$version,$revision){return self::inv_transaction(function()use($id,$version,$revision){self::inv_guard_mutex();[$d,$rows]=self::inv_load($id,true);self::inv_version($d,$version);if($d['status']!=='draft')throw new RuntimeException('Документ уже обработан.');self::inv_check_ready($d,$rows);
+        $run=function()use($id,$version,$revision){return self::inv_transaction(function()use($id,$version,$revision){self::inv_guard_mutex();[$d,$rows]=self::inv_load($id,true);self::inv_version($d,$version);if($d['status']!=='draft')throw new RuntimeException('Документ уже обработан.');
+            $added=self::inv_check_ready($d,$rows);
+            // Defer late group members atomically. They become fact_qty=NULL and
+            // can be picked up by the already existing "create uncounted" flow.
+            if($added){self::inv_defer_new_group_products($d,$rows,$added);[$d,$rows]=self::inv_load($id,true);}
             $counted=self::inv_counted_rows($rows);$diff=array_values(array_filter($counted,function($r){return $r['delta']!==null&&self::inv_decimal($r['delta'])!=='0';}));
             if($diff&&!$revision)throw new RuntimeException('Есть расхождения. Укажите номер отдельной пустой штатной ревизии.');if(!$diff&&$revision)throw new RuntimeException('Расхождений нет, накладная не требуется.');
             if($diff)self::inv_assert_partial_revision_process($rows);
@@ -505,7 +555,7 @@ trait felice_catalog_inventory
                 $dataRows=[];foreach($diff as $r){$pid=(int)$r['product_id'];$p=db_fetch_array(db_query('SELECT e.* FROM app_entity_27 e WHERE e.id='.$pid.self::access_sql()));if(!$p)throw new RuntimeException('Товар недоступен.');$price=self::invoice_product_accounting_price($p,(int)$m['price_field']);if($price===null||$price<0||!is_finite($price))throw new RuntimeException('Нет корректной учётной цены товара #'.$pid.'.');$delta=self::inv_decimal($r['delta']);$qty=ltrim($delta,'-');if((float)$qty>999999999)throw new RuntimeException('Слишком большое расхождение товара #'.$pid.'.');$data=['parent_item_id'=>$revision,'date_added'=>time(),'date_updated'=>0,'created_by'=>self::inv_user(),'field_331'=>(string)$pid,'field_332'=>$qty,'field_333'=>number_format($price,8,'.',''),'field_338'=>$delta[0]==='-'?5:4];if(self::field_exists(32,339))$data['field_339']=number_format((float)$qty*$price,8,'.','');foreach([335=>233,336=>237,879=>236] as $to=>$from)if(self::field_exists(32,$to)&&self::field_exists(27,$from))$data['field_'.$to]=(string)($p['field_'.$from]??'');$dataRows[]=$data;}
                 foreach($dataRows as $data){$lid=self::invoice_insert_line($data);$saved=db_fetch_array(db_query('SELECT * FROM app_entity_32 WHERE id='.$lid.' LIMIT 1'));if(!$saved||(int)$saved['parent_item_id']!==$revision||(int)$saved['field_331']!==(int)$data['field_331']||self::inv_decimal($saved['field_332'])!==self::inv_decimal($data['field_332'])||(int)$saved['field_338']!==(int)$data['field_338']||abs((float)$saved['field_333']-(float)$data['field_333'])>0.0000001)throw new RuntimeException('Не подтверждена запись строки ревизии.');db_perform(self::INV_ROW,['revision_line_id'=>$lid,'unit_cost'=>$data['field_333']],'update','inventory_id='.(int)$d['id'].' AND product_id='.(int)$data['field_331']);}
             }
-            self::inv_apply_weights($d,$counted);self::inv_apply_addresses($d,$counted);$extra=['status'=>$diff?'prepared':'completed','approved_by'=>self::inv_user(),'approved_at'=>time()];if($diff)$extra['revision_id']=$revision;self::inv_touch($d,$extra);self::audit('inventory_approve',0,0,['inventory_id'=>(int)$d['id'],'revision_id'=>$revision,'differences'=>count($diff),'counted'=>count($counted),'not_counted'=>count($rows)-count($counted)]);
+            self::inv_apply_weights($d,$counted);self::inv_apply_addresses($d,$counted);$extra=['status'=>$diff?'prepared':'completed','approved_by'=>self::inv_user(),'approved_at'=>time()];if($diff)$extra['revision_id']=$revision;self::inv_touch($d,$extra);self::audit('inventory_approve',0,0,['inventory_id'=>(int)$d['id'],'revision_id'=>$revision,'differences'=>count($diff),'counted'=>count($counted),'not_counted'=>count($rows)-count($counted),'new_group_products'=>count($added)]);
         });};
         self::inv_lock('inventory_wh_'.$warehouse,function()use($run,$revision){if($revision)return self::inv_lock('invoice_'.$revision,$run);return $run();});return self::inv_detail($id);
     }
