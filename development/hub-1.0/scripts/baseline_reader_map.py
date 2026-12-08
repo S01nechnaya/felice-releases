@@ -45,7 +45,10 @@ def examine() -> None:
                     fragment = lines[node.lineno-1:min(node.end_lineno, node.lineno+maxlines-1)]
                     print('\n'.join(f'{node.lineno + k}: {line}' for k, line in enumerate(fragment)))
                     if node.end_lineno-node.lineno+1 > maxlines:
-                        print(f'... truncated {node.end_lineno - node.lineno + 1 - maxlines} lines')
+                        print(f'... truncated {node.end_lineno - node.lineno + 1 - maxlines} middle lines')
+                        print('--- tail ---')
+                        for k in range(max(node.end_lineno-25, node.lineno+maxlines),node.end_lineno+1):
+                            print(f'{k}: {lines[k-1]}')
             if 'agent_management.py' in path:
                 print('--- dispatch references ---')
                 for i, line in enumerate(lines, start=1):
