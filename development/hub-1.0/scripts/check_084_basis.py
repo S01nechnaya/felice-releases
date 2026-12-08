@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 import tarfile
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "releases" / "FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz"
 CHECKS = ROOT / "releases" / "FELICE_HUB_v0_9_84_PACKAGE_CHECK.json"
 FEED = ROOT / "latest-hub.json"
