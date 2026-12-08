@@ -51,6 +51,7 @@ def _load_base(target: Path) -> int:
                 continue
             relative = Path(*parts[start:])
             if not (relative.as_posix().startswith('felice_private/hub/') or
+                    relative.as_posix() == 'felice_private/module_manifest.json' or
                     relative.as_posix().startswith('felice_hub/')):
                 continue
             contents=archive.read(entry)
