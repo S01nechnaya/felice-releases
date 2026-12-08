@@ -1,9 +1,9 @@
 {
   "release": "0.6.6.0",
   "base_release": "0.6.5.6.7",
-  "github_asset": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_PREVIEW.tar.gz",
-  "sha256": "f6e3a45fbabab489ba754cf0b44233cdb8ef0092b5c89073652a10ac2d58ca26",
-  "bytes": 26784,
+  "github_asset": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz",
+  "sha256": "d0aad9b8b1d356d2de831ae5917872f98fad970d7a783febba87e7a6f1258bba",
+  "bytes": 26789,
   "payload_files": {
     "felice_finance/application_top.php": {
       "sha256": "b1a74afa625d09a0e984bab7207fc28c34d86cda13cc527aa5210ae58640773c",
@@ -27,29 +27,52 @@
     },
     "felice_finance/classes/sales_payroll.php": {
       "sha256": "6929aca79bf7e617a92a2db90d2163212054c84ba88e695589d16f3cbce0cafb",
-      "size": 21513
+      "size": 21513,
+      "before_sha256": null
     },
     "felice_finance/modules/sales_payroll/actions/index.php": {
       "sha256": "9331a2d46d03a461fe2cfd41c3a5bb329e2eecfaae01fe2f96cab90e126a57e0",
-      "size": 2571
+      "size": 2571,
+      "before_sha256": null
     },
     "felice_finance/modules/sales_payroll/module_top.php": {
       "sha256": "9a0c2d7026445e1a9b4817a7127c94faa4c773bc92a5447338662b7ff7248c27",
-      "size": 193
+      "size": 193,
+      "before_sha256": null
     },
     "felice_finance/modules/sales_payroll/views/index.php": {
       "sha256": "1a72ba54c91f48eb6b49fbe79ec5150356860e74a62a0f5bbf8693cd4a5b1bc1",
-      "size": 20202
+      "size": 20202,
+      "before_sha256": null
     }
   },
   "validation": {
     "php_files_linted": 7,
-    "control_manifest": "pass",
+    "control_manifest": "pass (actual PHP PharData manifest validation)",
     "tar_integrity": "pass",
     "base7_application_sha": "b57b4dd64585069aa5f671612b033c429e8b1b22115927eeeeb12c62ac41d46d",
     "base7_manifest_sha": "af3fde1b0a0f98bbacb653d29f313fe1edf1dc4a3408b17817f1792c8a99a741",
     "live_crm_tested": false,
     "installer_roundtrip_tested": false,
-    "real_employee_payments_created": false
+    "real_employee_payments_created": false,
+    "original_manifest_validation": "failed: missing before_sha256 on 4 new files",
+    "corrected_manifest_validation": "passed",
+    "tar_entries": 9,
+    "all_payload_sha256_verified": true,
+    "php_syntax_php_8_4_24": "7/7 passed",
+    "live_server_installation_verified": false
+  },
+  "correction": {
+    "reason": "Four new files lacked mandatory before_sha256 manifest member",
+    "fixed_new_file_before_sha256": null,
+    "files_affected": [
+      "felice_finance/classes/sales_payroll.php",
+      "felice_finance/modules/sales_payroll/actions/index.php",
+      "felice_finance/modules/sales_payroll/module_top.php",
+      "felice_finance/modules/sales_payroll/views/index.php"
+    ],
+    "old_archive_sha256": "f6e3a45fbabab489ba754cf0b44233cdb8ef0092b5c89073652a10ac2d58ca26",
+    "control_package_path": "releases/FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz",
+    "code_changes_in_payload": 0
   }
 }
