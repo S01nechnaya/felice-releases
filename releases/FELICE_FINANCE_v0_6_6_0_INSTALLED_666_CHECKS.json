@@ -1,0 +1,33 @@
+{
+  "release": "0.6.6.0",
+  "base_release": "0.6.5.6.6",
+  "variant": "installed-through-control-lf-app",
+  "asset": "releases/FELICE_FINANCE_v0_6_6_0_INSTALLED_0_6_5_6_6_LF_APP.tar.gz",
+  "sha256": "a02bf3aa8a765d07113ca4c2d90b17e34c55bea53772b3f54bebca6b7528ab82",
+  "size_bytes": 178209,
+  "source": "FELICE_FINANCE_v0_6_6_0_DIRECT_FROM_0_6_5_6_6_CRLF.tar.gz",
+  "source_sha256": "1a3624dd78213ce247f35cb61cdaab85eed9b54f7a1f5eab1dd3c691b5c1ef2e",
+  "changes": {
+    "path": "felice-control.json",
+    "entry": "files.felice_finance/application_top.php.before_sha256",
+    "old": "33281f91d95b5c8aab7779110241a0b809048076a13d5c50f5512cf9ed5f450c",
+    "new": "1320af7d8f6866199b1c0fc8582195075eeb3c5919e8d36bb77d35318353045b",
+    "verified_against": "releases/FELICE_FINANCE_v0_6_5_6_6_CHECKS.json",
+    "payload_files_changed": 0
+  },
+  "manifest": {
+    "schema": "felice.control.v1",
+    "entries": 11,
+    "payload_files": 10,
+    "strict_before_sha256": true
+  },
+  "validation": {
+    "all_payload_bytes_preserved": true,
+    "base6_official_app_hash_verified": true,
+    "tar_gzip_rebuilt_and_read_back": true,
+    "protected_non_app_base_hashes_unmodified": true,
+    "live_server_hash_confirmed": false,
+    "actual_control_install_tested": false,
+    "live_database_tested": false
+  }
+}
