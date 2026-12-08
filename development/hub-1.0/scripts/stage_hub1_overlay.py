@@ -1,73 +1,131 @@
 #!/usr/bin/env python3
-"""Prepare a candidate source tree from exact 0.9.84 hashes for CI integration.
+"""Rebuild an isolated code-only 0.9.84 candidate from published GitHub artifacts.
 
-Does not publish any updates or touch server. This is NOT a deployable package.
+Uses the full 0.9.81 source ZIP and exact 0.9.82 ... 0.9.84 patch chain.
+Rejects broken SHA256/before-SHA256 dependency. No production server/API/DB.
+This produces an internal CI source tree, NEVER an installable release.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import tarfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
-BASE = ROOT / 'releases' / 'FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz'
-CHECKS = ROOT / 'releases' / 'FELICE_HUB_v0_9_84_PACKAGE_CHECK.json'
+RELEASES = ROOT / 'releases'
 DEV = ROOT / 'development' / 'hub-1.0'
+SOURCE_ZIP = ROOT / 'development' / 'hub-management-0.9.81-source.zip'
+CHAIN = ('0_9_82', '0_9_82_1', '0_9_82_2', '0_9_83', '0_9_83_1', '0_9_84')
 HOOK = 'import agent_management_readers as readers\n'
 INJECTION = ('import agent_management_readers as readers\n'
              'import hub1_direct_reader as _hub1_direct_reader\n'
              '_hub1_direct_reader.attach(readers)\n')
 
 
+def _hash(contents: bytes) -> str:
+    return hashlib.sha256(contents).hexdigest()
+
+
+def _safe_name(name: str) -> PurePosixPath:
+    p = PurePosixPath(name)
+    if p.is_absolute() or '..' in p.parts or '\\' in name:
+        raise RuntimeError('Unsafe archive member')
+    return p
+
+
+def _load_base(target: Path) -> int:
+    copied=0
+    with zipfile.ZipFile(SOURCE_ZIP) as archive:
+        for entry in archive.infolist():
+            parts = _safe_name(entry.filename).parts
+            if entry.is_dir():
+                continue
+            if ((entry.external_attr >> 16) & 0o170000) == 0o120000:
+                raise RuntimeError('Symlink forbidden in public source ZIP')
+            start=next((i for i,p in enumerate(parts) if p in ('felice_hub','felice_private')),None)
+            if start is None:
+                continue
+            relative = Path(*parts[start:])
+            if not (relative.as_posix().startswith('felice_private/hub/') or
+                    relative.as_posix().startswith('felice_hub/')):
+                continue
+            contents=archive.read(entry)
+            if len(contents)>8_000_000:
+                raise RuntimeError('Oversized code archive member')
+            out=target/relative
+            out.parent.mkdir(parents=True,exist_ok=True)
+            out.write_bytes(contents)
+            copied+=1
+    if copied<20 or not (target/'felice_private/hub/app/hub72_insights.py').is_file():
+        raise RuntimeError('The 0.9.81 source ZIP lacks required HUB files')
+    return copied
+
+
+def _apply_release(target: Path, version: str, expected_base: str) -> int:
+    report=json.loads((RELEASES/f'FELICE_HUB_v{version}_PACKAGE_CHECK.json').read_text(encoding='utf-8'))
+    if report['release'].replace('.','_')!=version or report['base_release']!=expected_base:
+        raise RuntimeError('Published update chain discontinuity')
+    pkg=RELEASES/report['archive']
+    if _hash(pkg.read_bytes())!=report['sha256']:
+        raise RuntimeError('Archive differs from published check: '+version)
+    with tarfile.open(pkg,'r:gz') as archive:
+        ms=archive.getmembers()
+        for item in ms:
+            if item.issym() or item.islnk() or item.name.startswith('/') or '..' in _safe_name(item.name).parts:
+                raise RuntimeError('Unsafe published archive')
+        for path,metadata in report['changed_files'].items():
+            _safe_name(path)
+            found=[m for m in ms if m.isfile() and (m.name.lstrip('./')==path or m.name.endswith('/'+path))]
+            if len(found)!=1:
+                raise RuntimeError('Expected exactly one code path in '+version+': '+path)
+            file=archive.extractfile(found[0]);assert file is not None
+            contents=file.read()
+            if len(contents)!=metadata['size'] or _hash(contents)!=metadata['sha256']:
+                raise RuntimeError('Published source content differs: '+path)
+            out=target/path
+            before=metadata.get('before_sha256')
+            if before is not None:
+                if not out.is_file() or _hash(out.read_bytes())!=before:
+                    raise RuntimeError(f'Update base collision at {version}: {path}')
+            elif out.exists():
+                raise RuntimeError(f'Update creates an existing file at {version}: {path}')
+            out.parent.mkdir(parents=True,exist_ok=True)
+            out.write_bytes(contents)
+    return len(report['changed_files'])
+
+
 def stage(target: Path) -> dict:
-    report = json.loads(CHECKS.read_text(encoding='utf-8'))
-    expected = report['changed_files']
-    if report.get('release') != '0.9.84':
-        raise RuntimeError('Only 0.9.84 integration is allowed')
-    if hashlib.sha256(BASE.read_bytes()).hexdigest() != report['sha256']:
-        raise RuntimeError('Published archive mismatch')
-    target = target.resolve()
-    if target == ROOT or target == DEV or DEV in target.parents or target == Path('/'):
-        raise RuntimeError('Refusing to overwrite source or repository')
-    target.mkdir(parents=True, exist_ok=True)
-    results = {}
-    with tarfile.open(BASE, 'r:gz') as archive:
-        ms = archive.getmembers()
-        for member in ms:
-            if member.issym() or member.islnk() or member.name.startswith('/') or '..' in Path(member.name).parts:
-                raise RuntimeError('Unsafe archive member')
-        for path, data in expected.items():
-            selected = [m for m in ms if m.isfile() and (m.name.lstrip('./') == path or m.name.endswith('/' + path))]
-            if len(selected) != 1:
-                raise RuntimeError('Baseline source path not unique: ' + path)
-            file = archive.extractfile(selected[0]); assert file is not None
-            contents = file.read()
-            if len(contents) != data['size'] or hashlib.sha256(contents).hexdigest() != data['sha256']:
-                raise RuntimeError('Published source differs: ' + path)
-            dest = target / path
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(contents)
-            results[path] = 'verified_0.9.84'
-    app = target / 'felice_private' / 'hub' / 'app'
-    shutil.copyfile(DEV / 'core' / 'agent_evidence.py', app / 'agent_evidence.py')
-    shutil.copyfile(DEV / 'overlay/felice_private/hub/app/hub1_direct_reader.py', app / 'hub1_direct_reader.py')
-    management = app / 'agent_management.py'
-    text = management.read_text(encoding='utf-8')
-    if text.count(HOOK) != 1:
-        raise RuntimeError('Cannot safely locate published reader import')
-    if 'hub1_direct_reader' in text:
-        raise RuntimeError('Unexpected integration already in published source')
-    management.write_text(text.replace(HOOK, INJECTION, 1), encoding='utf-8')
-    strategy = app / 'agent_hub1_strategy.py'
-    old_strategy = strategy.read_text(encoding='utf-8')
-    if '\ndef build(' not in old_strategy or 'hub1_strategy_enhance' in old_strategy:
-        raise RuntimeError('Published strategy function cannot be patched safely')
-    shutil.copyfile(DEV / 'overlay/felice_private/hub/app/hub1_strategy_enhance.py',
-                    app / 'hub1_strategy_enhance.py')
-    strategy.write_text(old_strategy + '''
+    target=target.resolve()
+    if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
+        raise RuntimeError('Destination must be outside the repository')
+    if target.exists() and any(target.iterdir()):
+        raise RuntimeError('Source destination must be empty; never overwrite existing candidate')
+    target.mkdir(parents=True,exist_ok=True)
+    base_files=_load_base(target)
+    previous='0.9.81'
+    verified=[]
+    for key in CHAIN:
+        applied=_apply_release(target,key,previous)
+        verified.append({'release':key.replace('_','.'),'files':applied})
+        previous=key.replace('_','.')
+    app=target/'felice_private/hub/app'
+    shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
+    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_direct_reader.py',app/'hub1_direct_reader.py')
+    management=app/'agent_management.py'
+    text=management.read_text(encoding='utf-8')
+    if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
+        raise RuntimeError('Published management reader import changed')
+    management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
+    strategy=app/'agent_hub1_strategy.py'
+    code=strategy.read_text(encoding='utf-8')
+    if '\ndef build(' not in code or 'hub1_strategy_enhance' in code:
+        raise RuntimeError('Published strategy function changed')
+    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_strategy_enhance.py',app/'hub1_strategy_enhance.py')
+    strategy.write_text(code+'''
 
 # 1.0 development overlay: read-only enrichment of proven Direct contact events.
 from hub1_strategy_enhance import enhance as _hub1_enhance
@@ -76,24 +134,20 @@ _hub1_legacy_build = build
 def build(result, pair, steps, refs, draft):
     baseline = _hub1_legacy_build(result, pair, steps, refs, draft)
     return _hub1_enhance(baseline, result)
-''', encoding='utf-8')
-    res = {
-        'schema': 'felice.hub.1.0.staged.v1', 'status': 'code_only_not_deployable',
-        'baseline': '0.9.84', 'baseline_sha256': report['sha256'],
-        'verified_baseline_files': len(results), 'patched_modules':
-        ['felice_private/hub/app/agent_management.py',
-         'felice_private/hub/app/agent_evidence.py',
-         'felice_private/hub/app/hub1_direct_reader.py',
-         'felice_private/hub/app/agent_hub1_strategy.py',
-         'felice_private/hub/app/hub1_strategy_enhance.py'],
-        'warning': 'Unverified external source tables are not created; no installation package or manifest',
-    }
-    (target / 'HUB1_STAGING_REPORT.json').write_text(json.dumps(res, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
-    return res
+''',encoding='utf-8')
+    report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
+            'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
+            'verified_release_chain':verified,
+            'patched_modules':['agent_management.py','agent_hub1_strategy.py',
+                               'agent_evidence.py','hub1_direct_reader.py',
+                               'hub1_strategy_enhance.py'],
+            'warning':'No verified external forms/calls source or installation package has been built'}
+    (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    return report
 
 
-if __name__ == '__main__':
+if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--destination',default='/tmp/felice_hub_1_candidate')
     args=parser.parse_args()
-    print(json.dumps(stage(Path(args.destination)), ensure_ascii=False))
+    print(json.dumps(stage(Path(args.destination)),ensure_ascii=False))
