@@ -1,0 +1,39 @@
+{
+  "release": "0.6.6.0",
+  "base_release": "0.6.5.6.6",
+  "baseline": "user-provided felice_finance(1).zip: CRLF PHP files",
+  "asset": "releases/FELICE_FINANCE_v0_6_6_0_DIRECT_FROM_0_6_5_6_6_CRLF.tar.gz",
+  "archive_sha256": "1a3624dd78213ce247f35cb61cdaab85eed9b54f7a1f5eab1dd3c691b5c1ef2e",
+  "archive_bytes": 178209,
+  "package_format": "felice.control.v1",
+  "entries": 11,
+  "files": 10,
+  "existing_before_checks": 6,
+  "new_files": 4,
+  "inherited_sources": {
+    "counterparty_changes": "FELICE_FINANCE_v0_6_5_6_7_ORDER_CHECK_DETAILS.tar.gz",
+    "payroll_changes": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz"
+  },
+  "target_features": [
+    "counterparty_failed_order_diagnostics",
+    "sales_payroll_preview"
+  ],
+  "before_sha256": {
+    "felice_finance/application_top.php": "33281f91d95b5c8aab7779110241a0b809048076a13d5c50f5512cf9ed5f450c",
+    "felice_finance/classes/schema.php": "b980463a832c49bfc6b63de1c4c53bac096a7142ea8d4853b520f9c46105e23e",
+    "felice_finance/menu.php": "0bea63f889fa5a3c518511ee0eebc27216e37730c099dcb362e0e69130bb6b7b",
+    "felice_finance/module_manifest.json": "e8987b663a9eaeea5804b48d6f6e2bcee0dede553d33ae331d9ad6889626b82d",
+    "felice_finance/classes/counterparties.php": "dede434ebb60c71f9e9e8c49564ee9c643dca0d8ffe10ae651fc8844f575ed78",
+    "felice_finance/modules/counterparty/views/index.php": "fa942ae9b6d6f23c54ca2e4377da90559bea75f88dd19ee895585522672ef82a"
+  },
+  "validation": {
+    "original_zip_baseline_sha256_verified": true,
+    "consolidated_target_file_sha256_verified": true,
+    "tar_re_read_passed": true,
+    "manifest_file_count_passed": true,
+    "all_missing_file_before_sha256_null": true,
+    "live_server_file_hash_confirmed": false,
+    "actual_control_install_roundtrip_tested": false,
+    "live_crm_tested": false
+  }
+}

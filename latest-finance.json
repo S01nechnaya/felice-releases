@@ -2,6 +2,6 @@
   "schema": "felice.control.feed.v1",
   "module": "finance",
   "release": "0.6.6.0",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz",
-  "sha256": "d0aad9b8b1d356d2de831ae5917872f98fad970d7a783febba87e7a6f1258bba"
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_0_DIRECT_FROM_0_6_5_6_6_CRLF.tar.gz",
+  "sha256": "1a3624dd78213ce247f35cb61cdaab85eed9b54f7a1f5eab1dd3c691b5c1ef2e"
 }
