@@ -55,9 +55,10 @@ def _identifier(value):
 
 def public_source_table(table):
     """Avoid FINANCE or unrelated CRM tables entirely."""
-    return _identifier(table) and (table.startswith('hub_') or table in PROBE_TABLES or
+    return (_identifier(table) and not re.search(r'(finance|payroll|salary|cashflow|dds)', table, re.I)
+            and (table.startswith('hub_') or table in PROBE_TABLES or
         any(table.endswith('__' + t) for t in
-            ('entity30_sales', 'entity27_catalog_cache', 'entity32_purchase_lines_cache')))
+            ('entity30_sales', 'entity27_catalog_cache', 'entity32_purchase_lines_cache'))))
 
 
 def anonymize(value, secret):
@@ -81,8 +82,10 @@ def classify_sources(tables, stats):
     other_rows = sum(int(r.get('rows') or 0) for r in day if
         r.get('source_code') == 'yandex_direct' and r.get('scope_type') != 'account')
     query_rows = sum(int(r.get('rows') or 0) for r in stats.get('direct_queries', []))
+    # Generic Avito lead cards are NOT evidence of Direct/site events.
     event_tables = [name for name, info in tables.items() if name.startswith('hub_') and
-        any(k in name.lower() for k in ('lead', 'form', 'quiz', 'call', 'request', 'conversion'))
+        not name.startswith('hub_avito_') and name != 'hub_customer_lead_cards' and
+        any(k in name.lower() for k in ('lead', 'form', 'quiz', 'call', 'request', 'conversion', 'event'))
         and info.get('fields', {}).get('date')]
     if 'hub_metrics_daily' not in known:
         metrics_status, metrics_reason = 'missing', 'hub_metrics_daily_missing'
@@ -213,7 +216,7 @@ def query_stats(conn, tables, start=EARLIEST, secret=None):
     stats, flags = {}, {}
     if 'hub_metrics_daily' in tables:
         q = '''SELECT source_code, scope_type, account_external_id, scope_external_id,
-                     COUNT(*) AS rows, COUNT(DISTINCT metric_date) AS days,
+                     COUNT(*) AS `rows`, COUNT(DISTINCT metric_date) AS days,
                      MIN(metric_date) AS first_day, MAX(metric_date) AS last_day
                FROM hub_metrics_daily WHERE source_code IN ('avito','yandex_direct')
                  AND metric_date >= %s
@@ -236,7 +239,7 @@ def query_stats(conn, tables, start=EARLIEST, secret=None):
         if table not in tables or any(c not in {x['name'] for x in tables[table]['columns']} for c in (datecol,*ids)):
             continue
         cols = ','.join(ids)
-        q = (f'SELECT {cols+"," if cols else ""} COUNT(*) AS rows, '
+        q = (f'SELECT {cols+"," if cols else ""} COUNT(*) AS `rows`, '
              f'MIN({datecol}) AS first_day,MAX({datecol}) AS last_day FROM {table} '
              f'WHERE {datecol}>=%s ' + (f'GROUP BY {cols} ' if cols else '') + 'LIMIT 101')
         rows, trunc = aggregate(conn, table, q, (start,))
@@ -256,6 +259,13 @@ def build_report(conn):
         stats, flags = {}, {'data_aggregates_error': 'metadata_or_aggregate_query_failed'}
         error_codes.append('bounded_aggregate_read_unavailable')
     scopes = classify_sources(tables, stats)
+    if error_codes:
+        scopes['direct_daily'] = {'status': 'ambiguous', 'reason_code': 'aggregate_read_unavailable'}
+    if truncated:
+        for key in ('direct_confirmed_contacts', 'sales_stock_movements'):
+            if scopes[key]['status'] == 'missing':
+                scopes[key]['status'] = 'ambiguous'
+                scopes[key]['reason_code'] = 'schema_metadata_truncated'
     return {
         'schema': SCHEMA, 'tool_version': VERSION,
         'created_at_utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
