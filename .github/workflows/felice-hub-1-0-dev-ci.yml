@@ -30,6 +30,8 @@ jobs:
         run: python3 -m unittest discover -s development/hub-1.0/tests -p 'test_*.py' -v
       - name: Verify published 0.9.84 source and manifest
         run: python3 development/hub-1.0/scripts/check_084_basis.py
+      - name: Inspect exact Avito and Direct reader contracts
+        run: python3 development/hub-1.0/scripts/baseline_reader_map.py
       - name: Stage 0.9.84 source with 1.0 read-only integration
         run: python3 development/hub-1.0/scripts/stage_hub1_overlay.py --destination "$RUNNER_TEMP/hub1_candidate"
       - name: Syntax check staged integration
