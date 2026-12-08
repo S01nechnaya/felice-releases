@@ -53,8 +53,12 @@ def enhance(built: dict, result: dict) -> dict:
 # An object-specific proposal is independent of whether the Direct contact
 # source has full coverage. Its status remains draft/not executable.
 from hub1_proposals import enhance_proposals as _enhance_object_proposals
+from hub1_interim_goals import append_interim_goals as _append_interim_goals
+from hub1_inventory_enhance import enhance_inventory as _enhance_inventory
 _hub1_verified_contacts_enhance = enhance
 
 def enhance(built: dict, result: dict, draft=None) -> dict:
     summary = _hub1_verified_contacts_enhance(built, result)
+    summary = _append_interim_goals(summary, result)
+    summary = _enhance_inventory(summary, result)
     return _enhance_object_proposals(summary, result, draft=draft)

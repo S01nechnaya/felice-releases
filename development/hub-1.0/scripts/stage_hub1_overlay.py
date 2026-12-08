@@ -23,7 +23,9 @@ CHAIN = ('0_9_82', '0_9_82_1', '0_9_82_2', '0_9_83', '0_9_83_1', '0_9_84')
 HOOK = 'import agent_management_readers as readers\n'
 INJECTION = ('import agent_management_readers as readers\n'
              'import hub1_direct_reader as _hub1_direct_reader\n'
-             '_hub1_direct_reader.attach(readers)\n')
+             '_hub1_direct_reader.attach(readers)\n'
+             'import hub1_inventory_reader as _hub1_inventory_reader\n'
+             '_hub1_inventory_reader.attach(readers)\n')
 
 
 def _hash(contents: bytes) -> str:
@@ -115,7 +117,10 @@ def stage(target: Path) -> dict:
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
     shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
-    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_direct_reader.py',app/'hub1_direct_reader.py')
+    for name in ('hub1_direct_reader.py','hub1_inventory_reader.py',
+                 'hub1_strategy_enhance.py','hub1_interim_goals.py',
+                 'hub1_inventory_enhance.py','hub1_proposals.py'):
+        shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     management=app/'agent_management.py'
     text=management.read_text(encoding='utf-8')
     if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
@@ -125,8 +130,6 @@ def stage(target: Path) -> dict:
     code=strategy.read_text(encoding='utf-8')
     if '\ndef build(' not in code or 'hub1_strategy_enhance' in code:
         raise RuntimeError('Published strategy function changed')
-    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_strategy_enhance.py',app/'hub1_strategy_enhance.py')
-    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_proposals.py',app/'hub1_proposals.py')
     strategy.write_text(code+'''
 
 # 1.0 development overlay: read-only enrichment of proven Direct contact events.
@@ -142,8 +145,9 @@ def build(result, pair, steps, refs, draft):
             'verified_release_chain':verified,
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
                                'agent_evidence.py','hub1_direct_reader.py',
-                               'hub1_strategy_enhance.py', 'hub1_proposals.py'],
-            'warning':'No verified external forms/calls source or installation package has been built'}
+                               'hub1_strategy_enhance.py', 'hub1_proposals.py',
+                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py'],
+            'warning':'Trusted external CRM events and full real warehouse movement feed remain deferred; no installation package built'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
 

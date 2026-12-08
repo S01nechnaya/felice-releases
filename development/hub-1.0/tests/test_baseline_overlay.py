@@ -10,6 +10,7 @@ if CANDIDATE:
     sys.path.insert(0, str(app))
 
 from test_direct_reader import Session, scope
+from test_inventory_reader import Session as WarehouseSession, scope as warehouse_scope
 
 
 @unittest.skipUnless(CANDIDATE, 'Exact 0.9.84 integration is run in GitHub Actions only')
@@ -35,6 +36,7 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(old.READERS['direct.metrics_saved'])
         self.assertIn('direct.queries_saved',old.READERS)
         self.assertIn('inventory.movements_saved',old.READERS)
+        self.assertTrue(old.READERS['inventory.movements_saved']._hub1_inventory_attached)
 
     def test_baseline_strategy_enriched_only_by_verified_metric(self):
         import agent_hub1_strategy as original
@@ -78,9 +80,49 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(p['approval_status'],'not_requested')
         self.assertFalse(p['can_execute'])
 
+
+    def test_existing_readsession_with_verified_warehouse_history(self):
+        import agent_management_readers as old
+        import hub1_inventory_reader as added
+        s=WarehouseSession();s.fill_coverage()
+        for i in range(42):
+            from datetime import date,timedelta
+            s.movement(day=(date(2026,11,9)+timedelta(days=i)).isoformat(),source_id='m'+str(i),qty='2')
+        session=old.ReadSession(s.con, budget={'max_rows':2000,'max_queries':20,'per_query_rows':1200})
+        outcome=added.read_verified_inventory(session,warehouse_scope())
+        self.assertEqual(outcome[0]['status'],'verified')
+        self.assertEqual(outcome[0]['signals'][0]['issue_quantity'],'84')
+        self.assertEqual(outcome[0]['signals'][0]['forecast']['expected_14d'],'28.00')
+        self.assertFalse(session.truncated)
+
+    def test_baseline_strategy_uses_only_verified_inventory_signal(self):
+        import agent_hub1_strategy as original
+        from test_inventory_enhance import context
+        x=context()
+        x['execution'].update(scope_hash='inventory-baseline',steps=[])
+        x['evidence']['metrics']=[]
+        draft=lambda *args: {'code':args[0],'status':'draft'}
+        result=original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        self.assertIn('Ориентировочная потребность',result['headline'])
+        self.assertEqual(result['hub1_inventory_signals'][0]['forecast_30d'],'30.00')
+        self.assertFalse(result['priorities'][0]['hub1_proposal']['can_execute'])
+
+    def test_baseline_direct_metrica_goal_signal_remains_non_lead(self):
+        import agent_hub1_strategy as original
+        from test_interim_goals import scope,signal
+        x=scope();x['execution'].update(scope_hash='interim-goals',steps=[])
+        x['evidence'].update(metrics=[signal('direct',16),signal('metrica',77)], records=[])
+        draft=lambda *args: {'code':args[0],'status':'draft'}
+        result=original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        self.assertIn('Достижения целей Метрики: 77',result['headline'])
+        self.assertIn('Конверсии Директа: 16',result['headline'])
+        self.assertNotIn('verified_direct_contacts',result)
+        self.assertTrue(all(not v['is_confirmed_contacts'] for v in result['interim_marketing_signals']))
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)
         self.assertEqual(text.count('_hub1_direct_reader.attach(readers)'),1)
+        self.assertEqual(text.count('_hub1_inventory_reader.attach(readers)'),1)
 
 if __name__=='__main__':unittest.main()
