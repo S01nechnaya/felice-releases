@@ -15,11 +15,12 @@ TARGETS = {
     'felice_private/hub/app/agent_management_readers.py': {
         'ReadSession', 'result', '_daily_metrics', 'direct_metrics', 'direct_queries',
         'metrica_metrics', 'inventory_stock', 'inventory_movements',
-        'account_identity', 'sales_lines',
+        'account_identity', 'sales_lines', 'avito_items', 'avito_item_metrics',
+        '_scope_record', 'metrica_binding', 'direct_campaigns', 'direct_settings',
     },
     'felice_private/hub/app/agent_management.py': {
         'run', 'handle', 'read', 'execute', 'propose', 'build', 'management_execute',
-        'READER', 'READERS', 'READ_STEPS', 'SOURCES'
+        'READER', 'READERS', 'READ_STEPS', 'SOURCES', '_draft', '_proposal', '_priorities'
     },
     'felice_private/hub/app/agent_hub1_strategy.py': {'build', '_records'},
 }
