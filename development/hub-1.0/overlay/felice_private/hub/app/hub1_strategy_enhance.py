@@ -48,3 +48,13 @@ def enhance(built: dict, result: dict) -> dict:
     changed['read_only'] = True
     changed['external_writes_performed'] = False
     return changed
+
+
+# An object-specific proposal is independent of whether the Direct contact
+# source has full coverage. Its status remains draft/not executable.
+from hub1_proposals import enhance_proposals as _enhance_object_proposals
+_hub1_verified_contacts_enhance = enhance
+
+def enhance(built: dict, result: dict, draft=None) -> dict:
+    summary = _hub1_verified_contacts_enhance(built, result)
+    return _enhance_object_proposals(summary, result, draft=draft)

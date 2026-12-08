@@ -126,6 +126,7 @@ def stage(target: Path) -> dict:
     if '\ndef build(' not in code or 'hub1_strategy_enhance' in code:
         raise RuntimeError('Published strategy function changed')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_strategy_enhance.py',app/'hub1_strategy_enhance.py')
+    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_proposals.py',app/'hub1_proposals.py')
     strategy.write_text(code+'''
 
 # 1.0 development overlay: read-only enrichment of proven Direct contact events.
@@ -134,14 +135,14 @@ _hub1_legacy_build = build
 
 def build(result, pair, steps, refs, draft):
     baseline = _hub1_legacy_build(result, pair, steps, refs, draft)
-    return _hub1_enhance(baseline, result)
+    return _hub1_enhance(baseline, result, draft=draft)
 ''',encoding='utf-8')
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
                                'agent_evidence.py','hub1_direct_reader.py',
-                               'hub1_strategy_enhance.py'],
+                               'hub1_strategy_enhance.py', 'hub1_proposals.py'],
             'warning':'No verified external forms/calls source or installation package has been built'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report

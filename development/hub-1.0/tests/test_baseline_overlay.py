@@ -50,6 +50,34 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(result['verified_direct_contacts'][0]['count'],7)
         self.assertFalse(result['external_writes_performed'])
 
+    def test_baseline_strategy_generates_real_avito_object_diff(self):
+        import agent_hub1_strategy as original
+        from test_hub1_proposals import result, avito
+        context=result(records=[avito()])
+        context['execution'].update(scope_hash='reproducible',steps=[])
+        context['evidence']['metrics']=[]
+        d=lambda *args: {'code':args[0],'label':args[1],'status':'draft'}
+        built=original.build(context, lambda *args:None, lambda *args:[],lambda *args:[],d)
+        p=built['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['object_id'],'123')
+        self.assertEqual(p['after'],{'title':'Кухни на заказ в Уфе'})
+        self.assertFalse(p['can_execute'])
+        self.assertFalse(built['external_writes_performed'])
+
+    def test_baseline_strategy_generates_direct_config_diff(self):
+        import agent_hub1_strategy as original
+        from test_hub1_proposals import result, direct, settings, binding
+        context=result('direct',[direct(),settings(),binding()])
+        context['execution'].update(scope_hash='reproducible',steps=[])
+        context['evidence']['metrics']=[]
+        d=lambda *args: {'code':args[0],'label':args[1],'status':'draft'}
+        built=original.build(context, lambda *args:None, lambda *args:[],lambda *args:[],d)
+        p=built['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['object_id'],'c-3')
+        self.assertEqual(p['after']['negative_keywords'][-1],'петли для мебели купить')
+        self.assertEqual(p['approval_status'],'not_requested')
+        self.assertFalse(p['can_execute'])
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

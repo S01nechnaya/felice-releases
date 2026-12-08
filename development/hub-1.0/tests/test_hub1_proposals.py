@@ -1,0 +1,146 @@
+"""Concrete drafts from already-authorized 0.9.84 evidence; NO external writes."""
+from __future__ import annotations
+import sys
+from pathlib import Path
+import unittest
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'overlay/felice_private/hub/app'))
+import hub1_proposals as h
+
+
+def scope(domain='avito', account=11, ext='factory', objects=None):
+    return {'domain':domain,'source':'avito' if domain=='avito' else 'yandex_direct',
+            'account_id':account,'account_external_id':ext, 'objects':objects or [],
+            'periods':[{'from':'2026-11-09','to':'2026-11-22'}]}
+
+
+def record(kind,src,table,aid=11,ext='factory',id='e1',oid='123',**data):
+    return {'kind':kind,'source':src,'account_id':aid,'account_external_id':ext,
+            'evidence_id':id,'object_id':oid,'provenance':{'kind':'saved_table','table':table},'data':data}
+
+
+def avito(title='Кухня на заказ в Уфе', status='active', id='e1', oid='123'):
+    return record('listing','avito','hub_avito_items',id=id,oid=oid,item_id=oid,title=title,
+                  status=status,segment='kitchen')
+
+
+def direct(query='петли для мебели купить', cid='c-3', id='e-req', spend='500'):
+    return record('search_query','yandex_direct','hub_yandex_search_query_daily',id=id,oid=cid,ext='direct-1',
+                  campaign_external_id=cid,campaign_name='Кухни на заказ — поиск',
+                  query_text=query,matched_keyword='кухни на заказ',metric_date='2026-11-12',
+                  spend=spend,clicks=2,conversions=0)
+
+
+def binding(domain='kitchen.felice.ru', id='e-site'):
+    return record('site_binding','yandex_metrica','hub_yandex_metrica_counters',id=id,ext='direct-1',
+                  counter_id=999,site=domain,selected=1)
+
+
+def settings(cid='c-3', raw='["шкафы бесплатно"]', id='e-settings'):
+    return record('campaign_settings_snapshot','yandex_direct','hub_yandex_campaign_settings',id=id,oid=cid,ext='direct-1',
+                  campaign_external_id=cid,campaign_name='Кухни на заказ — поиск',negative_keywords_json=raw)
+
+
+def result(domain='avito', records=None, **kw):
+    return {'execution':{'request_scope':scope(domain,ext='factory' if domain=='avito' else 'direct-1',**kw)},
+            'evidence':{'records':records or []}}
+
+
+class ProposalsTests(unittest.TestCase):
+    def test_avito_exact_snapshot_produces_concrete_before_after(self):
+        r=result(records=[avito()])
+        got=h.enhance_proposals({'headline':'База','priorities':[]},r)
+        p=got['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['before'],{'title':'Кухня на заказ в Уфе'})
+        self.assertEqual(p['after'],{'title':'Кухни на заказ в Уфе'})
+        self.assertEqual(p['object_id'],'123')
+        self.assertEqual(p['evidence_refs'],['e1'])
+        self.assertFalse(p['can_execute'])
+        self.assertEqual(p['approval_status'],'not_requested')
+    def test_synthetic_cross_account_listing_forbidden(self):
+        r=result(records=[avito()])
+        r['execution']['request_scope']['account_external_id']='felicepro'
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+    def test_missing_reference_forbidden(self):
+        r=result(records=[avito(id='')])
+        self.assertNotIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},r))
+    def test_truncated_or_stale_status_not_claimed_as_status_change(self):
+        r=result(records=[avito(status='closed')])
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+    def test_vacancy_and_unknown_product_not_rewritten(self):
+        r=result(records=[avito(title='Кромщик на мебельную фабрику')])
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+    def test_already_clear_title_no_inert_proposal(self):
+        r=result(records=[avito(title='Кухни на заказ в Уфе')])
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+    def test_selected_id_restricts_listing(self):
+        r=result(records=[avito(oid='123')],objects=['456'])
+        self.assertNotIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},r))
+    def test_priority_one_and_legacy_priorities_limited(self):
+        old={'priorities':[{'code':'old-a','priority':1},{'code':'old-b'},{'code':'old-c'}]}
+        got=h.enhance_proposals(old,result(records=[avito()]))
+        self.assertEqual([x['priority'] for x in got['priorities']],[1,2,3])
+        self.assertEqual([x['code'] for x in got['priorities'][1:]],['old-a','old-b'])
+    def test_project_id_stable_but_diff_changes_identity(self):
+        x=result(records=[avito()]);y=result(records=[avito(title='Кухня на заказ в Уфе за 14 дней')])
+        p=lambda r:h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']['proposal_id']
+        self.assertEqual(p(x),p(x));self.assertNotEqual(p(x),p(y))
+    def test_legacy_draft_builder_is_used(self):
+        seen=[]
+        def draft(*args):
+            seen.append(args);return {'code':args[0],'label':args[1]}
+        result1=h.enhance_proposals({'priorities':[]},result(records=[avito()]),draft)
+        self.assertEqual(len(seen),1)
+        self.assertEqual(seen[0][0],'hub1_avito_title_variant')
+        self.assertIn('label',result1['priorities'][0])
+    def test_direct_is_exact_campaign_with_config_diff(self):
+        r=result('direct',[direct(),binding(),settings()])
+        got=h.enhance_proposals({'headline':'База','priorities':[]},r)
+        p=got['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['before'],{'negative_keywords':['шкафы бесплатно']})
+        self.assertEqual(p['after'],{'negative_keywords':['шкафы бесплатно','петли для мебели купить']})
+        self.assertEqual(p['object_id'],'c-3')
+        self.assertEqual(p['source'],'yandex_direct')
+        self.assertFalse(p['can_execute'])
+        self.assertEqual(p['evidence_refs'],['e-req','e-settings','e-site'])
+    def test_direct_query_without_proven_config_not_actionable(self):
+        self.assertNotIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},result('direct',[direct(),binding()])))
+    def test_direct_query_without_binding_not_actionable(self):
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings()])),{'priorities':[]})
+    def test_direct_wrong_site_domain_exact_host_required(self):
+        for site in ('kitchen.felice.ru.malware.invalid','felice.ru','other.example',''):
+            self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(),binding(site)])),{'priorities':[]})
+    def test_direct_other_account_query_and_settings_rejected(self):
+        bad=direct();bad['account_external_id']='other'
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[bad,settings(),binding()])),{'priorities':[]})
+        bad=settings();bad['account_external_id']='other'
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),bad,binding()])),{'priorities':[]})
+    def test_direct_duplicated_config_not_deterministic(self):
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(),settings(id='alt'),binding()])),{'priorities':[]})
+    def test_direct_duplicated_site_binding_not_deterministic(self):
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(),binding(),binding(id='alt')])),{'priorities':[]})
+    def test_direct_already_excluded_skipped(self):
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(raw='["петли для мебели купить"]'),binding()])),{'priorities':[]})
+    def test_direct_no_exclusion_because_zero_conversions_only(self):
+        q=direct(query='кухни на заказ'); self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[q,settings(),binding()])),{'priorities':[]})
+    def test_direct_selected_campaign_restriction(self):
+        self.assertNotIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(),binding()],objects=['c-other'])))
+    def test_direct_campaign_name_must_indicate_kitchen(self):
+        q=direct();q['data']['campaign_name']='Фурнитура оптом'
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[q,settings(),binding()])),{'priorities':[]})
+    def test_direct_malformed_configuration_fails_closed(self):
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(raw='broken-json'),binding()])),{'priorities':[]})
+    def test_direct_scope_window_limits_query(self):
+        q=direct();q['data']['metric_date']='2026-01-02'
+        self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[q,settings(),binding()])),{'priorities':[]})
+    def test_direct_uses_higher_observed_spend_without_claiming_waste(self):
+        low=direct(query='петли для мебели',id='e1',spend='30'); high=direct(query='доводчики для мебели купить',id='e2',spend='250')
+        p=h.enhance_proposals({'priorities':[]},result('direct',[low,high,settings(),binding()]))['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['after']['negative_keywords'][-1],'доводчики для мебели купить')
+        self.assertEqual(p['outcome_prediction'],'hypothesis_to_measure_not_guaranteed')
+    def test_metrica_and_conversion_totals_do_not_create_project(self):
+        r=result('direct',[binding(),settings()]);r['evidence']['metrics']=[{'name':'conversions','value':99}]
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
+
+if __name__ == '__main__':unittest.main()
