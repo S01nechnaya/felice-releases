@@ -28,7 +28,7 @@ TARGETS = {
 def examine() -> None:
     with tarfile.open(PACKAGE, 'r:gz') as archive:
         for path, targets in TARGETS.items():
-            candidates = [m for m in archive.getmembers() if m.isfile() and m.name.lstrip('./') == path]
+            candidates = [m for m in archive.getmembers() if m.isfile() and (m.name.lstrip('./') == path or m.name.endswith('/' + path))]
             if len(candidates) != 1:
                 raise RuntimeError(f'Unsafe/missing published source {path}')
             f = archive.extractfile(candidates[0])
