@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.0 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.1 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.38 for 0.10.37 |
 
@@ -29,7 +29,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** The active feed supplies the **0.6.5.6.6 → 0.6.6.0** consolidated payroll and counterparty-diagnostics release with all six base-file hashes reconciled to LF. Following the user's screenshot of a `classes/schema.php` hash mismatch, `schema.php` and `menu.php` hashes were derived by CRLF→LF normalization of the supplied original archive; three other LF hashes are confirmed by the official .6/.7 release checks. **Exact-hash guards remain enabled**; if a custom server file still differs, gather all six server-side hashes in one read-only scan instead of modifying guards. Payload is unchanged. See [notes](releases/FELICE_FINANCE_v0_6_6_0_BASE6_LF_RECONCILED_NOTES.md) and [checks](releases/FELICE_FINANCE_v0_6_6_0_BASE6_LF_RECONCILED_CHECKS.json). 0.6.5.6.7 and original-CRLF alternatives remain available as separate feeds.
+**FINANCE:** 0.6.6.1 adds an annual **12-month sales, DDS payments and profit table with a server-rendered SVG chart**, per-manager admin filtering, and administrator-controlled, opt-in **own-data-only** employee reporting. Employees never receive other managers' figures, settings, pay plans or company totals. Visibility is tiered (turnover / profit / personal payroll), off by default, with server-side identity validation and deny-by-default POST. Uses existing payroll schema 23, no new DDS writes and no payroll payout. Targets the exactly installed **0.6.6.0** base with per-file pre-install SHA-256 checks. See [notes](releases/FELICE_FINANCE_v0_6_6_1_NOTES.md) and [checks](releases/FELICE_FINANCE_v0_6_6_1_CHECKS.json); live CRM verification still required.
 
 **Catalog:** 0.10.38 restores lost native revision invoice lines from a prepared inventory without recounting items or touching native storage locations (27/247), weights (27/717) or stock. The new **«Вернуть в начало»** action accepts the original fully emptied, unposted revision or another empty, unposted revision. It uses saved deltas and unit costs, blocks already posted or partly linked documents, and updates revision-line references in one transaction. Targets exact Catalog 0.10.37 with before-file SHA-256 checks; existing revision PHP action V7 remains unchanged. See [release notes](releases/FELICE_CATALOG_v0_10_38_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_38_CHECKS.json).
 

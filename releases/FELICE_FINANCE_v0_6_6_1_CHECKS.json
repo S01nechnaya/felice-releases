@@ -1,0 +1,95 @@
+{
+  "release": "0.6.6.1",
+  "base_release": "0.6.6.0",
+  "schema_version": 23,
+  "payload_files": {
+    "felice_finance/application_top.php": {
+      "sha256": "bc880ce2a33b11ecebf7e54dd12e15ef1a31ddde86479f565bc843dc9d1cb4de",
+      "size": 3684,
+      "before_sha256": "b1a74afa625d09a0e984bab7207fc28c34d86cda13cc527aa5210ae58640773c"
+    },
+    "felice_finance/classes/sales_payroll.php": {
+      "sha256": "b6b666cdd610c8744439fd50dfa1ea922917d0cad481acbe9f4ce34517c5d4a3",
+      "size": 21913,
+      "before_sha256": "6929aca79bf7e617a92a2db90d2163212054c84ba88e695589d16f3cbce0cafb"
+    },
+    "felice_finance/classes/sales_payroll_monthly.php": {
+      "sha256": "ca5d564870979f710eabd91246d21d7dc01973fb42cd2c723da587277e496479",
+      "size": 21214,
+      "before_sha256": null
+    },
+    "felice_finance/menu.php": {
+      "sha256": "3ec92458cd522adc919014c43cf81288aafc4f61f613e3d8548cb68a5f164676",
+      "size": 4401,
+      "before_sha256": "e459c97354b762f0f88ff61d65a047d32601e67cdcd95debd84d5c5aab8b9b32"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "39bd1fb97e87446d6819fd0dcb9af3aa5ae5e38aceef0a0e5112576ad9dcc8f0",
+      "size": 10195,
+      "before_sha256": "0c1fa38c125faeb8ab6e650470d1cb93f8893fbe1ed3e5925c9d8ad2229cbd52"
+    },
+    "felice_finance/modules/sales_payroll/actions/index.php": {
+      "sha256": "9b84eb81a71d7a1f62f1e46761a10f990de232a5f9f81276a8eb27ddd1d0da6c",
+      "size": 4148,
+      "before_sha256": "9331a2d46d03a461fe2cfd41c3a5bb329e2eecfaae01fe2f96cab90e126a57e0"
+    },
+    "felice_finance/modules/sales_payroll/module_top.php": {
+      "sha256": "91f5adeaed5f0eb4f839604f52ed121cca104ce2472f72766f0168071c9d0f13",
+      "size": 193,
+      "before_sha256": "9a0c2d7026445e1a9b4817a7127c94faa4c773bc92a5447338662b7ff7248c27"
+    },
+    "felice_finance/modules/sales_payroll/views/index.php": {
+      "sha256": "ab9c377a03e788325b0f08ccc7509583d4220f86bf8c3b14b6de64c1d715651e",
+      "size": 23626,
+      "before_sha256": "1a72ba54c91f48eb6b49fbe79ec5150356860e74a62a0f5bbf8693cd4a5b1bc1"
+    },
+    "felice_finance/modules/sales_payroll/views/monthly.php": {
+      "sha256": "cf142fbe6324d3e81794abf2cd452312030d872c9fe2a9c40e85b5dfba69b7d4",
+      "size": 5470,
+      "before_sha256": null
+    },
+    "felice_finance/modules/sales_payroll/views/staff.php": {
+      "sha256": "7cc5f6f88786a8eef95f4a6fb1a3ca0377c11349329593947bb6c968363fcf44",
+      "size": 4201,
+      "before_sha256": null
+    }
+  },
+  "archive": "FELICE_FINANCE_v0_6_6_1_MONTHLY_SALES_MANAGER_ACL.tar.gz",
+  "archive_sha256": "f3c14cc88114debaa76d92a28b68d611d1009735843b94a6ec259c15466e8bad",
+  "archive_size": 26379,
+  "manifest": "felice.control.v1",
+  "validation": {
+    "php_files_linted": 9,
+    "php_syntax": "pass",
+    "test_units": "pass",
+    "test_year_integration": "pass",
+    "test_staff_ui_3_levels": "pass",
+    "test_admin_ui": "pass",
+    "no_database_migration": true,
+    "new_files": 3,
+    "changed_files": 7,
+    "strict_before_hashes": true,
+    "tarfile_readback": "pass",
+    "archive_safe_paths": true,
+    "live_crm_tested": false,
+    "installer_live_roundtrip_tested": false,
+    "real_employee_rights_tested": false
+  },
+  "behavior": {
+    "admin_yearly_table": "12 months, selected calendar year",
+    "admin_filter": "all managers or selected user",
+    "employee_roles": [
+      "off",
+      "turnover",
+      "profit",
+      "salary"
+    ],
+    "default_staff_role": "off",
+    "employee_manager_id": "exact authenticated user ID; direct URL tampering forbidden",
+    "employee_post": "forbidden",
+    "employee_company_lists": "not returned",
+    "yearly_payment_scan": "one grouped DDS scan with prior allocation history per candidate order",
+    "dds_month_boundary": "06:00 local server time",
+    "payouts_enabled": false
+  }
+}
