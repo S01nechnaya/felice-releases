@@ -30,6 +30,8 @@ class BaselineIntegrationTests(unittest.TestCase):
         import hub1_direct_reader as added
         original=old.READERS['direct.metrics_saved']
         added.attach(old)
+        import hub1_inventory_reader as stock_added
+        stock_added.attach(old)
         self.assertTrue(old.READERS['direct.metrics_saved']._hub1_direct_attached)
         self.assertIsNot(old.READERS['direct.metrics_saved'],original)
         added.attach(old)
@@ -114,7 +116,7 @@ class BaselineIntegrationTests(unittest.TestCase):
         x['evidence'].update(metrics=[signal('direct',16),signal('metrica',77)], records=[])
         draft=lambda *args: {'code':args[0],'status':'draft'}
         result=original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
-        self.assertIn('Достижения целей Метрики: 77',result['headline'])
+        self.assertIn('Метрики (счётчик counter-2): 77',result['headline'])
         self.assertIn('Конверсии Директа: 16',result['headline'])
         self.assertNotIn('verified_direct_contacts',result)
         self.assertTrue(all(not v['is_confirmed_contacts'] for v in result['interim_marketing_signals']))
