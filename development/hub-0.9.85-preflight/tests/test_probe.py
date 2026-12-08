@@ -71,6 +71,14 @@ class SourceDiagnosticsTests(unittest.TestCase):
         self.assertFalse(m.public_source_table('app_entity_30'))
         self.assertTrue(m.public_source_table('hub_sales_lines'))
 
+    def test_avito_lead_cards_not_direct_evidence(self):
+        result=m.classify_sources({'hub_customer_lead_cards':tb('date','attribution')}, {})
+        self.assertEqual('missing',result['direct_confirmed_contacts']['status'])
+
+    def test_unrelated_finance_tables_not_discovered(self):
+        self.assertFalse(m.public_source_table('hub_finance_payments'))
+        self.assertFalse(m.public_source_table('hub_payroll'))
+
     def test_account_ids_anonymized_stably_per_run(self):
         secret=b'unit-test-only-secret'
         a=m.anonymize('1234',secret);b=m.anonymize('1234',secret)
