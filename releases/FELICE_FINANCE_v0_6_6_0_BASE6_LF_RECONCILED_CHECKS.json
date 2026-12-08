@@ -1,0 +1,50 @@
+{
+  "release": "0.6.6.0",
+  "base_release": "0.6.5.6.6",
+  "variant": "installed-FINANCE-0.6.5.6.6-LF-baseline-all-six",
+  "asset": "releases/FELICE_FINANCE_v0_6_6_0_BASE6_LF_RECONCILED_ALL.tar.gz",
+  "archive_sha256": "2b66ff0f77efe8bf8cc3a5100a54fdf58d6cb66f0449423b4c3dd36fac2c6336",
+  "archive_bytes": 178209,
+  "package_format": "felice.control.v1",
+  "archive_entries": 11,
+  "payload_files": 10,
+  "preflight_hypothesis": {
+    "files_with_known_official_LF_hashes": [
+      "application_top.php",
+      "classes/counterparties.php",
+      "modules/counterparty/views/index.php"
+    ],
+    "files_with_sha_from_CRLF_to_LF_normalization": [
+      "classes/schema.php",
+      "menu.php"
+    ],
+    "unchanged_json_manifest": [
+      "module_manifest.json"
+    ]
+  },
+  "expected_before_sha256": {
+    "felice_finance/application_top.php": "1320af7d8f6866199b1c0fc8582195075eeb3c5919e8d36bb77d35318353045b",
+    "felice_finance/classes/schema.php": "a839ad12bd29c6b41b32ae497f8e986b6321bccf3fc2bc9555fa26fddcc42345",
+    "felice_finance/menu.php": "2429c1cb80a9e66e4870bd0d970e6bd48fbb8133d0bfb975d5c1d14c374e6b80",
+    "felice_finance/module_manifest.json": "e8987b663a9eaeea5804b48d6f6e2bcee0dede553d33ae331d9ad6889626b82d",
+    "felice_finance/classes/counterparties.php": "f922aa417db1ddff681c5b166d3ed43d10b7c9d90fa8e2fe8ccede783a368bdd",
+    "felice_finance/modules/counterparty/views/index.php": "46cefdc868cf5b4f0c7a67df1aba3c82a349be2ff23dc1e13851a1e5eddb538d"
+  },
+  "changes": {
+    "manifest_only": true,
+    "previous_asset": "FELICE_FINANCE_v0_6_6_0_INSTALLED_0_6_5_6_6_LF_APP.tar.gz",
+    "previous_archive_sha256": "a02bf3aa8a765d07113ca4c2d90b17e34c55bea53772b3f54bebca6b7528ab82",
+    "payload_bytes_changed": 0,
+    "previous_control_error": "File differs: felice_finance/classes/schema.php"
+  },
+  "validation": {
+    "archive_gzip_stored_roundtrip": true,
+    "tar_entries_verified": 11,
+    "all_payload_bytes_preserved": true,
+    "all_before_hashes_strict": true,
+    "original_php_syntax_check_from_previous_release": true,
+    "real_server_hashes_read": false,
+    "control_install_roundtrip_real_server": false,
+    "live_database_tested": false
+  }
+}
