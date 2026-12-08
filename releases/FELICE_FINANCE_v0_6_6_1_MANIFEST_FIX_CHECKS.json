@@ -1,0 +1,34 @@
+{
+  "release": "0.6.6.1",
+  "base_release": "0.6.6.0",
+  "kind": "FELICE_CONTROL_manifest_hash_compatibility_fix",
+  "archive": "FELICE_FINANCE_v0_6_6_1_MONTHLY_MANAGER_MANIFEST_FIX.tar.gz",
+  "sha256": "f3d6118016aa73e33846246582745ef8a5f3d1bc242557d573f95b49281a5ba5",
+  "size_bytes": 26378,
+  "original_archive": "FELICE_FINANCE_v0_6_6_1_MONTHLY_SALES_MANAGER_ACL.tar.gz",
+  "original_sha256": "f3c14cc88114debaa76d92a28b68d611d1009735843b94a6ec259c15466e8bad",
+  "correction": {
+    "path": "felice-control.json",
+    "field": "files.felice_finance/module_manifest.json.before_sha256",
+    "before": "0c1fa38c125faeb8ab6e650470d1cb93f8893fbe1ed3e5925c9d8ad2229cbd52",
+    "after": "005de06d7f8cdaeb5e61379ac7e2abbdf2f9997bb4a9b4acef0655833a3e63a4",
+    "source_of_corrected_hash": "actual published FINANCE 0.6.6.0 package file SHA-256",
+    "payload_changed_files": 0
+  },
+  "compatibility": {
+    "all_7_modified_files_match_previous_release": true,
+    "new_files_require_absence": 3,
+    "previous_version_required": "0.6.6.0"
+  },
+  "validation": {
+    "tar_gz_readback": "passed",
+    "archive_entries": 11,
+    "manifest_payload_entries": 10,
+    "payload_sha256": "10/10 passed",
+    "php_lint": "9/9 passed",
+    "strict_before_hashes": true,
+    "real_CRM_installation_tested": false,
+    "live_database_tested": false,
+    "installer_live_roundtrip_tested": false
+  }
+}

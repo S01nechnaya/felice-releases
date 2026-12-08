@@ -2,6 +2,6 @@
   "schema": "felice.control.feed.v1",
   "module": "finance",
   "release": "0.6.6.1",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_1_MONTHLY_SALES_MANAGER_ACL.tar.gz",
-  "sha256": "f3c14cc88114debaa76d92a28b68d611d1009735843b94a6ec259c15466e8bad"
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_1_MONTHLY_MANAGER_MANIFEST_FIX.tar.gz",
+  "sha256": "f3d6118016aa73e33846246582745ef8a5f3d1bc242557d573f95b49281a5ba5"
 }
