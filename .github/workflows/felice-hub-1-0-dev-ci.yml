@@ -1,0 +1,41 @@
+name: FELICE HUB 1.0 - development evidence gate
+
+on:
+  pull_request:
+    paths:
+      - 'development/hub-1.0/**'
+      - 'docs/FELICE_HUB_1_0_WORK_CHARTER.md'
+      - '.github/workflows/felice-hub-1-0-dev-ci.yml'
+  push:
+    branches:
+      - 'feature/felice-hub-1.0'
+    paths:
+      - 'development/hub-1.0/**'
+      - 'docs/FELICE_HUB_1_0_WORK_CHARTER.md'
+      - '.github/workflows/felice-hub-1-0-dev-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: python3 -m py_compile development/hub-1.0/core/agent_evidence.py development/hub-1.0/tests/test_agent_evidence.py
+      - name: Behavioral regression (no external services)
+        run: python3 -m unittest discover -s development/hub-1.0/tests -p 'test_*.py' -v
+      - name: Verify published 0.9.84 source and manifest
+        run: python3 development/hub-1.0/scripts/check_084_basis.py
+      - name: Guard update channel during development
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          feed = json.loads(Path('latest-hub.json').read_text(encoding='utf-8'))
+          assert feed['release'] == '0.9.84', 'Development must not publish the 1.0 release channel early'
+          print('Publishing gate held; installed feed remains 0.9.84')
+          PY
