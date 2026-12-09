@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.1-pilot",
-    "sha256": "f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64",
-    "notes": "Технический релиз для проверки полного цикла: обнаружение через GitHub, подпись Ed25519, SHA-256, установка, /healthz и откат на 0.7.0-pilot. Без изменений сайтов и серверных служб."
+    "version": "0.7.3-pilot",
+    "sha256": "dfced791621dfe6f5e0000570ce5a4327397c29cbde78bee72758fdd1117ecf7",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.3-pilot-linux-amd64",
+    "notes": "Исправлен разрыв страницы при установке и откате из 0.7.3+: экран ожидания, однократная отправка с CSRF в urlencoded, проверка /healthz и вход WAMM. Без изменений сайтов и служб."
   },
-  "signature": "YB4pIILcrr7Xv2+22bL4G0AL8DjUPS3zmPJDfi4gxDv23T5Z+qhJBlPNGZiKFI16hiIE/L+NpSt9l62ixRhiDQ=="
+  "signature": "MB2PjVJf5BchLSc6vKpL0qzP/IVmW+CLj0XTps8DMpr3ULNhoDO2ltiZi1FFk23laM8Ek/5+ibbFRkMunVDBCg=="
 }
