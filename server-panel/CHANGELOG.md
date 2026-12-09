@@ -1,6 +1,14 @@
 # FELICE Server Panel — release history
 
-## 0.7.2-pilot · 09.12.2026
+## 0.7.3-pilot · 09.12.2026
+- Replaces withdrawn 0.7.2 with a CSRF-compatible, URL-encoded authenticated update action.
+- Preserves update page during service restart, monitors /healthz and provides WAMM login.
+- One POST per action and no automatic resend after disconnect. CSP is tightly scoped.
+- Go tests, browser install and rollback simulations (including request transport verification) passed.
+- GitHub Actions reconstructed and SHA-256 verified the binary; Ed25519-signed Test manifest was published. VM testing remains separate.
+
+## 0.7.2-pilot · 09.12.2026 · WITHDRAWN BEFORE VM ACCEPTANCE
+- Initial release had a multipart FormData / CSRF incompatibility, discovered in follow-up tests. It was never the accepted production feed. Superseded by 0.7.3.
 - Added restart-safe progress UI for authenticated install and rollback in the Test channel.
 - Browser keeps existing update page rendered while systemd restarts, submits one CSRF-protected same-origin request and polls `/healthz` for the expected version.
 - Handles lost HTTP response without re-sending the operation, displays connection state and version, and offers WAMM re-login.
