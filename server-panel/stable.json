@@ -1,0 +1,11 @@
+{
+  "schema": "felice-panel-release/v1",
+  "payload": {
+    "channel": "stable",
+    "version": "0.7.0-pilot",
+    "sha256": "b0f94d04418f5ed0804bbb469f2678c2580ea1b6ca2a2618cf1ba1cd01a240df",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64",
+    "notes": "Первый релиз FELICE Server Panel с современным интерфейсом и подписанными GitHub-обновлениями"
+  },
+  "signature": "kACmMerTtvTdAcWtHXxtRivZSMuZFDmT9JK8CuqFNjSTqMRpbRK32BwuZZHFW2JM6kKh7Hei5Auv96FOwIaiAw=="
+}
