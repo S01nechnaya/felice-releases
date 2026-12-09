@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.0-pilot",
-    "sha256": "b0f94d04418f5ed0804bbb469f2678c2580ea1b6ca2a2618cf1ba1cd01a240df",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64",
-    "notes": "Первый релиз FELICE Server Panel с современным интерфейсом и подписанными GitHub-обновлениями"
+    "version": "0.7.1-pilot",
+    "sha256": "f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64",
+    "notes": "Технический релиз для проверки полного цикла: обнаружение через GitHub, подпись Ed25519, SHA-256, установка, /healthz и откат на 0.7.0-pilot. Без изменений сайтов и серверных служб."
   },
-  "signature": "wxFErLq9gX/tqc+ZmqzZjPnrZf93AtkVUgt5dT00s50cU/h7Eh4z+hdGu5ylVLHg0S2sHRFFsPbnvxzd+Y4XAg=="
+  "signature": "YB4pIILcrr7Xv2+22bL4G0AL8DjUPS3zmPJDfi4gxDv23T5Z+qhJBlPNGZiKFI16hiIE/L+NpSt9l62ixRhiDQ=="
 }
