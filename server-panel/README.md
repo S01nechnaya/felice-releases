@@ -3,12 +3,13 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.7.4-pilot, read-only site/service inventory and existing signed update flow.
+- [Test channel](test.json) — 0.7.5-pilot, read-only preview of an uploaded legacy-server inventory.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
 - [Binary 0.7.3-pilot](bin/felice-panel-0.7.3-pilot-linux-amd64) — installed and verified on the pilot VM by the owner; rollback target for 0.7.4.
-- [Binary 0.7.4-pilot](bin/felice-panel-0.7.4-pilot-linux-amd64) — signed Test release; SHA-256 `ecaf54b0f28d9c5c8b4694ccacc6bedac4727d055d84000ab5b821a53355ab45`.
+- [Binary 0.7.4-pilot](bin/felice-panel-0.7.4-pilot-linux-amd64) — server panel / service inventory verified by the owner on the pilot VM.
+- [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — signed Test release; SHA-256 `4c0c2367b2a3e4daea846e520fc42e670961ec1602dfce1a43b21794faeeddfa`.
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 
@@ -46,4 +47,13 @@ The initial 0.7.0-pilot was installed manually, so its recovery archive remains 
 - New typed root-agent calls `site_inspect` and `service_inspect`; the existing restart allowlist and CSRF/WAMM protections are unchanged.
 - Go tests, Go vet, Python signing/updater tests and byte-for-byte reconstruction from the verified 0.7.3 binary passed locally. Ed25519 signature was verified offline with the pinned public key.
 - [Successful GitHub publish workflow](https://github.com/S01nechnaya/felice-releases/actions/runs/48365676184).
-- **Pilot VM installation and site/service page acceptance are not yet verified.** No site migrations, new hosting roles or mail hosting activation are included.
+- The owner subsequently confirmed pilot VM installation and showed both service and site inventory pages. No site migrations, new hosting roles or mail hosting activation are included.
+
+## Test release 0.7.5-pilot (10.12.2026)
+
+- **Test feed** now advertises 0.7.5-pilot. **Stable remains at 0.7.0-pilot.**
+- New **Migration** tab (/manage?tab=migration) accepts a privately held felice-legacy-inventory/v1 JSON file from the administrator's browser over existing local HTTPS, with WAMM session and CSRF validation. Input size is capped at 64 KB.
+- Preview groups www aliases with base domains, counts Apache/Nginx configurations, lists database **names without assigning ownership**, and flags DNS and mail dependencies as requiring separate planning.
+- The file is parsed in memory for the request, never saved to the VM or public repository, and never forwarded to the root agent. **It does not migrate websites, databases, SMTP/IMAP, certificates, DNS, settings, credentials or cron.**
+- Go tests/vet, private fixture checks, signed manifest verification and reproducible 0.7.4 base hash passed locally. No production secrets or inventory report are stored in GitHub.
+- [Verified GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48391206062). 0.7.5 VM installation and browser acceptance remain separate checks.
