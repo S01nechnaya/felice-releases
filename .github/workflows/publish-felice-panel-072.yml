@@ -47,8 +47,8 @@ jobs:
           patch_file.write_bytes(delta)
           subprocess.run(["zstd", "-d", "--patch-from="+str(base), str(patch_file), "-o", str(target)], check=True)
           assert digest(target.read_bytes()) == manifest["target_sha256"]
-          assert subprocess.check_output([str(target), "version"], text=True).strip() == manifest["to_version"]
           target.chmod(0o755)
+          assert subprocess.check_output([str(target), "version"], text=True).strip() == manifest["to_version"]
           Path("server-panel/bin/felice-panel-0.7.2-pilot.sha256").write_text(manifest["target_sha256"] + "  " + str(target) + "\n")
           PY
           sha256sum --check server-panel/bin/felice-panel-0.7.2-pilot.sha256
