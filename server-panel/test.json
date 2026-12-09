@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.4-pilot",
-    "sha256": "ecaf54b0f28d9c5c8b4694ccacc6bedac4727d055d84000ab5b821a53355ab45",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.4-pilot-linux-amd64",
-    "notes": "Новый раздел «Службы»: состояния systemd и автозапуск. На вкладке «Сайты» — обнаруженные домены из конфигураций Nginx (только чтение, без импорта и изменения). Установка через GitHub с сохранением отката. Без изменений сайтов, почты и конфигурации служб."
+    "version": "0.7.5-pilot",
+    "sha256": "4c0c2367b2a3e4daea846e520fc42e670961ec1602dfce1a43b21794faeeddfa",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.5-pilot-linux-amd64",
+    "notes": "Перенос сайтов: безопасный просмотр JSON-инвентаризации со старого сервера через веб-интерфейс. Группировка доменов и www, проверка сервиса, баз данных и рисков. Без изменения сайтов, DNS, почты и служб."
   },
-  "signature": "4nmdgSFm+k1Uru3uSEFO+Wo8zijYwV91K/k3EZLStdiv5Q6I/vZLCVFR6XIKJdbW3ljh/R6vHQrUhTQK1vwmCQ=="
+  "signature": "bDbXuCOrGU98S9G02Yqbuu7lclmHAe3pa1qL2PGINJBg4WHK+5mhmgA/i03BvxNwoRYCda1sWg2EJAKAfIMZCA=="
 }
