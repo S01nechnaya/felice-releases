@@ -1,5 +1,12 @@
 # FELICE Server Panel — release history
 
+## 0.7.1-pilot · 09.12.2026
+- Test-channel technical release to validate signed detection, installation, `/healthz` and manual rollback on a clean pilot VM.
+- Rebuilt from the separately stored 0.7.0 source with only the executable version constant changed to `0.7.1-pilot`.
+- Offline tests passed: Go tests, Python Ed25519 tests, staged installation, manual rollback, and automatic rollback after simulated health-check failure.
+- GitHub Actions published and SHA-256 verified the binary. Signed `test.json` points to 0.7.1-pilot; signed `stable.json` stays on 0.7.0-pilot.
+- On-VM installation and service health verification still require administrator action; this is not yet a production-accepted release.
+
 ## 0.7.0-pilot · 09.12.2026
 - Redesigned dark administration interface.
 - Separate Stable / Test signed release channels.
