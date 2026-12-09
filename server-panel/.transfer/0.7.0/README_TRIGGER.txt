@@ -1,0 +1,1 @@
+Bootstrap staging for FELICE Server Panel 0.7.0. GitHub Actions must assemble *.part into the signed SHA-256 verified executable. Do not edit the binary digest or publish channel manifests until the assembled file is verified.
