@@ -1,0 +1,58 @@
+name: Publish FELICE Panel 0.7.2 pilot (verified binary delta)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server-panel/.transfer/0.7.2/manifest.json'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Reconstruct and verify signed-release candidate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, json, os, subprocess
+          from pathlib import Path
+          parts_dir = Path("server-panel/.transfer/0.7.2")
+          manifest = json.loads((parts_dir/"manifest.json").read_text(encoding="utf-8"))
+          assert manifest["schema"] == "felice-panel-zstd-delta/v1"
+          assert manifest["from_version"] == "0.7.1-pilot"
+          assert manifest["to_version"] == "0.7.2-pilot"
+          assert manifest["base_sha256"] == "f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc"
+          assert manifest["target_sha256"] == "8afe889ec78f5b7097b00eff7cfb863c7ddef18c19738eec4a3d4a5f5a1ec03e"
+          assert manifest["delta_sha256"] == "e0f2385c7f8df67784e5c830c25f02dddabaa2bb9343a394c3c56ef97d9b0eb3"
+          parts = sorted(parts_dir.glob("chunk_*.b64.txt"))
+          assert len(parts) == manifest["parts"] == 13
+          raw = "".join("".join(p.read_text(encoding="ascii").split()) for p in parts)
+          delta = base64.b64decode(raw, validate=True)
+          digest = lambda b: hashlib.sha256(b).hexdigest()
+          assert len(delta) == 420105
+          assert digest(delta) == manifest["delta_sha256"]
+          base = Path("server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64")
+          target = Path("server-panel/bin/felice-panel-0.7.2-pilot-linux-amd64")
+          assert digest(base.read_bytes()) == manifest["base_sha256"]
+          patch_file = Path("/tmp/felice-panel-0.7.2.zst")
+          patch_file.write_bytes(delta)
+          subprocess.run(["zstd", "-d", "--patch-from="+str(base), str(patch_file), "-o", str(target)], check=True)
+          assert digest(target.read_bytes()) == manifest["target_sha256"]
+          assert subprocess.check_output([str(target), "version"], text=True).strip() == manifest["to_version"]
+          target.chmod(0o755)
+          Path("server-panel/bin/felice-panel-0.7.2-pilot.sha256").write_text(manifest["target_sha256"] + "  " + str(target) + "\n")
+          PY
+          sha256sum --check server-panel/bin/felice-panel-0.7.2-pilot.sha256
+          git rm -rf -- server-panel/.transfer/0.7.2/
+          git add -- server-panel/bin/felice-panel-0.7.2-pilot-linux-amd64 server-panel/bin/felice-panel-0.7.2-pilot.sha256
+          git -c user.name='felice-release-bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'server-panel: publish verified 0.7.2-pilot binary [skip ci]'
+          git push origin HEAD:main
