@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.7.5-pilot · 10.12.2026
+- Adds administrator-only, read-only migration inventory preview via browser-uploaded JSON (max 64KB).
+- Validates input schema and content, groups main domains and www aliases and shows nginx/Apache counts, DB-name list and mail/DNS dependencies without presuming DB ownership.
+- In-memory processing only; no file persistence, SSH connection, agent-side import or configuration/ DNS/DB/SMTP changes. Existing 2FA, CSRF, CSP and service restart guards preserved.
+- Go tests/vet, real private inventory fixture, anti-XSS, CSRF and signed package tests passed locally.
+- GitHub CI published SHA-256-verified binary; Test catalog signed with Ed25519; Stable catalog unchanged.
+- Pilot VM installation and browser preview acceptance remain pending.
+
 ## 0.7.4-pilot · 09.12.2026
 - Adds Services tab (read-only systemd active/enabled/substate) with a fixed, safe allowlist.
 - Adds Nginx /etc/nginx/conf.d/*.conf server_name discovery on Sites tab, treating external configurations as read-only.
