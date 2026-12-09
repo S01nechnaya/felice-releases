@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.7.4-pilot · 09.12.2026
+- Adds Services tab (read-only systemd active/enabled/substate) with a fixed, safe allowlist.
+- Adds Nginx /etc/nginx/conf.d/*.conf server_name discovery on Sites tab, treating external configurations as read-only.
+- Excludes symlinks, non-CONF paths and oversize inputs. No actual site health, DNS or TLS claims.
+- Distinct root-agent opcodes site_inspect and service_inspect. Existing restart and WAMM/CSRF controls retained.
+- Go tests and vet, Python signed updater tests, deterministic binary reconstruction, Ed25519 verification and GitHub publishing CI passed.
+- Deployed VM acceptance of 0.7.4 remains pending; Stable feed unchanged.
+
 ## 0.7.3-pilot · 09.12.2026
 - Replaces withdrawn 0.7.2 with a CSRF-compatible, URL-encoded authenticated update action.
 - Preserves update page during service restart, monitors /healthz and provides WAMM login.
