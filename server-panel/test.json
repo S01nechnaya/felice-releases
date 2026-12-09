@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.2-pilot",
-    "sha256": "8afe889ec78f5b7097b00eff7cfb863c7ddef18c19738eec4a3d4a5f5a1ec03e",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.2-pilot-linux-amd64",
-    "notes": "Установка и откат с экраном состояния без перехода страницы: перезапуск службы, проверка /healthz и безопасный вход WAMM. Исправлен ERR_CONNECTION_CLOSED в обновлениях 0.7.2 и новее."
+    "version": "0.7.1-pilot",
+    "sha256": "f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64",
+    "notes": "Технический релиз для проверки полного цикла: обнаружение через GitHub, подпись Ed25519, SHA-256, установка, /healthz и откат на 0.7.0-pilot. Без изменений сайтов и серверных служб."
   },
-  "signature": "H5jCuK0pYCNVSvYW3VL2dupIf+ftQFAo6FLzvKRf/7knvjlyk0p0Wly1WismEkXEvhsdo+e1kqss/YlOSmljDw=="
+  "signature": "YB4pIILcrr7Xv2+22bL4G0AL8DjUPS3zmPJDfi4gxDv23T5Z+qhJBlPNGZiKFI16hiIE/L+NpSt9l62ixRhiDQ=="
 }
