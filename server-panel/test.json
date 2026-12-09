@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.3-pilot",
-    "sha256": "dfced791621dfe6f5e0000570ce5a4327397c29cbde78bee72758fdd1117ecf7",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.3-pilot-linux-amd64",
-    "notes": "Исправлен разрыв страницы при установке и откате из 0.7.3+: экран ожидания, однократная отправка с CSRF в urlencoded, проверка /healthz и вход WAMM. Без изменений сайтов и служб."
+    "version": "0.7.4-pilot",
+    "sha256": "ecaf54b0f28d9c5c8b4694ccacc6bedac4727d055d84000ab5b821a53355ab45",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.4-pilot-linux-amd64",
+    "notes": "Новый раздел «Службы»: состояния systemd и автозапуск. На вкладке «Сайты» — обнаруженные домены из конфигураций Nginx (только чтение, без импорта и изменения). Установка через GitHub с сохранением отката. Без изменений сайтов, почты и конфигурации служб."
   },
-  "signature": "MB2PjVJf5BchLSc6vKpL0qzP/IVmW+CLj0XTps8DMpr3ULNhoDO2ltiZi1FFk23laM8Ek/5+ibbFRkMunVDBCg=="
+  "signature": "4nmdgSFm+k1Uru3uSEFO+Wo8zijYwV91K/k3EZLStdiv5Q6I/vZLCVFR6XIKJdbW3ljh/R6vHQrUhTQK1vwmCQ=="
 }
