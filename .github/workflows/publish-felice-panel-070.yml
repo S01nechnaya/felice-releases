@@ -1,0 +1,29 @@
+name: Publish FELICE Panel 0.7.0 binary
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server-panel/.transfer/0.7.0/**'
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Assemble verified binary and remove staging parts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p server-panel/bin
+          cat server-panel/.transfer/0.7.0/*.part > server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64
+          echo "b0f94d04418f5ed0804bbb469f2678c2580ea1b6ca2a2618cf1ba1cd01a240df  server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64" | sha256sum --check
+          chmod 755 server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64
+          git rm -rf -- server-panel/.transfer/0.7.0/
+          git add -- server-panel/bin/felice-panel-0.7.0-pilot-linux-amd64
+          git -c user.name='felice-release-bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'server-panel: publish verified 0.7.0 binary [skip ci]'
+          git push origin HEAD:main
