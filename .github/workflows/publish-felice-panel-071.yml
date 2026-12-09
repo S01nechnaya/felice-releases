@@ -1,0 +1,67 @@
+name: Publish FELICE Panel 0.7.1 pilot (verified delta)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server-panel/.transfer/0.7.1/patch.json'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Reconstruct and verify the source-built 0.7.1-pilot binary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          patch_file = Path("server-panel/.transfer/0.7.1/patch.json")
+          patch = json.loads(patch_file.read_text(encoding="utf-8"))
+          assert patch["schema"] == "felice-panel-binary-delta/v1"
+          assert patch["base"] == "felice-panel-0.7.0-pilot-linux-amd64"
+          assert patch["target"] == "felice-panel-0.7.1-pilot-linux-amd64"
+          assert patch["base_sha256"] == "b0f94d04418f5ed0804bbb469f2678c2580ea1b6ca2a2618cf1ba1cd01a240df"
+          assert patch["target_sha256"] == "f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc"
+          base = Path("server-panel/bin") / patch["base"]
+          target = Path("server-panel/bin") / patch["target"]
+          old = base.read_bytes()
+          digest = lambda b: hashlib.sha256(b).hexdigest()
+          assert len(old) == patch["size"] == 8126616
+          assert digest(old) == patch["base_sha256"]
+          data = bytearray(old)
+          last_end = 0
+          for segment in patch["segments"]:
+              offset = segment["offset"]
+              before = base64.b64decode(segment["before"], validate=True)
+              after = base64.b64decode(segment["after"], validate=True)
+              assert len(before) == len(after) and 0 <= last_end <= offset
+              assert 0 < len(before) and offset + len(before) <= len(data)
+              assert bytes(data[offset:offset+len(before)]) == before
+              data[offset:offset+len(after)] = after
+              last_end = offset + len(after)
+          assert digest(data) == patch["target_sha256"]
+          target.write_bytes(data)
+          target.chmod(0o755)
+          print("Verified 0.7.1 binary:", digest(data))
+          PY
+          test "$(server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64 version)" = '0.7.1-pilot'
+          printf '%s  %s\n' 'f68c63183d4f129c3d80665072d9deec26d66c7f5833b1ec111333a3b6b94bcc' 'server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64' > server-panel/bin/felice-panel-0.7.1-pilot.sha256
+          sha256sum --check server-panel/bin/felice-panel-0.7.1-pilot.sha256
+          git rm -rf -- server-panel/.transfer/0.7.1/
+          git add -- server-panel/bin/felice-panel-0.7.1-pilot-linux-amd64 server-panel/bin/felice-panel-0.7.1-pilot.sha256
+          git -c user.name='felice-release-bot' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'server-panel: publish verified 0.7.1-pilot binary [skip ci]'
+          git push origin HEAD:main
