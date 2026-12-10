@@ -174,6 +174,30 @@ def build(result, pair, steps, refs, draft):
     view.write_text(html,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views/hub1_stock_history.php',
                     view.parent/'hub1_stock_history.php')
+    # Authenticated stock-page POST is an independent read-only module action.
+    actions=target/'felice_hub/modules/agent/actions/index.php'
+    action_code=actions.read_text(encoding='utf-8')
+    anchor="require_once dirname(__DIR__,3).'/classes/hub_v0979/management.php';"
+    if action_code.count(anchor)!=1 or 'hub1_history_page' in action_code:
+        raise RuntimeError('Published action controller entry changed; no blind patch')
+    action_code=action_code.replace(anchor,anchor+'''
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_history_page'){
+    require __DIR__.'/hub1_stock_page.php';
+    exit;
+}
+''',1)
+    actions.write_text(action_code,encoding='utf-8')
+    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php'):
+        shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/actions'/name,actions.parent/name)
+    ui=target/'felice_hub/modules/agent/views/index.php'
+    ui_code=ui.read_text(encoding='utf-8')
+    footer_anchor="<?php require_once dirname(__DIR__,3).'/classes/hub_v0944/ui_position.php'; felice_hub_render_ui_position_keeper_v0944(); ?>"
+    if ui_code.count(footer_anchor)!=1 or 'hub1_stock_navigation.php' in ui_code:
+        raise RuntimeError('Published Agent UI footer changed; no blind patch')
+    ui_code=ui_code.replace(footer_anchor,"<?php require __DIR__.'/hub1_stock_navigation.php'; ?>\n"+footer_anchor,1)
+    ui.write_text(ui_code,encoding='utf-8')
+    shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views/hub1_stock_navigation.php',
+                    ui.parent/'hub1_stock_navigation.php')
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
@@ -182,7 +206,9 @@ def build(result, pair, steps, refs, draft):
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
                                'hub1_stock_context.py','hub1_management_view.py',
-                               'management_case.php','hub1_stock_history.php'],
+                               'management_case.php','hub1_stock_history.php',
+                               'actions/index.php','views/index.php','hub1_stock_page.php',
+                               'hub1_stock_page_lib.php','hub1_stock_navigation.php'],
             'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report

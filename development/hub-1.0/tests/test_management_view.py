@@ -22,7 +22,7 @@ class ManagementHistoryViewTests(unittest.TestCase):
 
     def test_native_scope_renders_source_fields_and_case_schema_unchanged(self):
         self.db.movement(1,qty='7');self.db.link(1,330)
-        result={'execution':{'request_scope':self.sc},'evidence':{'records':self._records()}}
+        result={'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':self._records()}}
         original={'schema':'felice.management.priorities.v1','headline':'existing','priorities':[]}
         enriched=view.attach_review(original,result)
         self.assertEqual(original,{'schema':'felice.management.priorities.v1','headline':'existing','priorities':[]})
@@ -36,11 +36,13 @@ class ManagementHistoryViewTests(unittest.TestCase):
         self.assertTrue(history['read_only'])
         self.assertFalse(history['can_execute'])
         self.assertEqual(history['after_id'],0)
+        self.assertEqual(history['scope_hash'],'a'*64)
+        self.assertEqual(history['product_filter'],self.sc.get('objects') or [])
 
     def test_page_navigation_keeps_cursor_and_does_not_inflate_counts(self):
         for i in range(1,110):self.db.movement(i)
         items=self._records()
-        v=view.stock_history({'execution':{'request_scope':self.sc},'evidence':{'records':items}})
+        v=view.stock_history({'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':items}})
         self.assertEqual(v['source_rows_in_response'],100)
         self.assertEqual(v['shown_rows'],100)
         self.assertTrue(v['has_more_in_source'])
@@ -55,7 +57,7 @@ class ManagementHistoryViewTests(unittest.TestCase):
         forged=dict(good[0]);forged['dataset']='other-account'
         changed=dict(good[0]);changed['provenance']={'table':'hub_sales_lines'}
         rejected=dict(good[0]);rejected['period']={'from':'2026-10-01','to':'2026-10-31'}
-        data={'execution':{'request_scope':self.sc},'evidence':{'records':[forged,changed,rejected]}}
+        data={'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':[forged,changed,rejected]}}
         self.assertIsNone(view.stock_history(data))
         self.assertIsNone(view.stock_history({'execution':{'request_scope':{**self.sc,'domain':'direct'}},'evidence':{'records':good}}))
 
@@ -63,7 +65,7 @@ class ManagementHistoryViewTests(unittest.TestCase):
         self.db.movement(1)
         records=self._records()
         records[0]['data']['product_name']='<script>alert(1)</script>'
-        v=view.stock_history({'execution':{'request_scope':self.sc},'evidence':{'records':records}})
+        v=view.stock_history({'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':records}})
         self.assertEqual(v['rows'][0]['product'],'<script>alert(1)</script>')
         self.assertFalse(v['can_execute'])
 
@@ -75,6 +77,6 @@ class ManagementHistoryViewTests(unittest.TestCase):
         self.assertIsNotNone(v)
         self.assertEqual(v['after_id'],90)
         self.assertEqual(v['shown_rows'],1)
-        self.assertIsNone(view.stock_history({'execution':{'request_scope':self.sc},'evidence':{'records':[]}}))
+        self.assertIsNone(view.stock_history({'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':[]}}))
 
 if __name__=='__main__':unittest.main()

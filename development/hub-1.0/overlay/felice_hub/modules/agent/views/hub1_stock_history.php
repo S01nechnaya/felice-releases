@@ -9,6 +9,20 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
     $hub1Rows=array_slice($hub1Rows,0,220);
     $hub1PageSize=20;
     $hub1TotalPages=max(1,(int)ceil(count($hub1Rows)/$hub1PageSize));
+    $hub1NextCursor=null;
+    foreach((array)($hub1History['pages']??[]) as $p){
+        if(!empty($p['has_more'])&&is_int($p['next_after_id']??null)&&$p['next_after_id']>0){
+            $hub1NextCursor=$p['next_after_id'];break;
+        }
+    }
+    $hub1Job=(int)($jobId??0);
+    $hub1ScopeHash=(string)($hub1History['scope_hash']??'');
+    $hub1CanFetch=(!empty($canAsk)&&$hub1Job>0&&is_string($csrf??null)&&$csrf!==''&&
+        is_int($hub1NextCursor)&&count((array)($hub1History['periods']??[]))===1&&
+        preg_match('/^[a-f0-9]{64}$/D',$hub1ScopeHash));
+    $hub1Proof=$hub1CanFetch?hash_hmac('sha256',implode('|',[
+        (int)($app_user['id']??0),$hub1Job,$hub1ScopeHash,$hub1NextCursor]),(string)$csrf):'';
+    $hub1PageUrl=$hub1CanFetch?url_for('felice_hub/agent/index'):'';
     // Static code, no dynamic business values interpolated into event handlers.
     $hub1Pager='(function(b,d){var r=b.closest("[data-hub1-history]");if(!r)return;'.
         'var total=Number(r.getAttribute("data-hub1-total"));'.
@@ -23,6 +37,11 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
         '})(this,';
 ?>
 <section class="felice-hub1-history" data-hub1-history="1"
+         data-hub1-endpoint="<?php echo felice080_e($hub1PageUrl);?>"
+         data-hub1-job="<?php echo $hub1Job;?>"
+         data-hub1-cursor="<?php echo $hub1CanFetch?$hub1NextCursor:0;?>"
+         data-hub1-proof="<?php echo felice080_e($hub1Proof);?>"
+         data-hub1-csrf="<?php echo $hub1CanFetch?felice080_e($csrf):'';?>"
          data-hub1-page="0" data-hub1-size="<?php echo $hub1PageSize;?>"
          data-hub1-total="<?php echo $hub1TotalPages;?>">
 <details class="felice-management-checks" open>
@@ -61,6 +80,12 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
 <p class="text-muted">В CRM есть следующая порция движений после ID <?php
     $next=0;foreach((array)($hub1History['pages']??[]) as $p){if(!empty($p['has_more'])&&is_int($p['next_after_id']??null)){$next=$p['next_after_id'];break;}}
     echo $next;?>. Текущая карточка показывает только загруженную порцию.</p>
+<?php if($hub1CanFetch):?>
+<div class="felice-management-buttons" style="margin:10px 0">
+<button type="button" class="btn btn-default btn-sm" data-hub1-load="1">Загрузить следующие 50 движений из CRM</button>
+<span class="text-muted" role="status" aria-live="polite" data-hub1-status="1"></span>
+</div>
+<?php elseif(!empty($hub1History['has_more_in_source'])):?><p class="text-muted">Для продолжения истории выберите один период и откройте исходный вопрос с правами доступа к Аналитику продаж.</p><?php endif;?>
 <?php endif;?>
 <p class="text-muted">Данные взяты из существующих складских записей CRM. Просмотр не изменяет товары, заказы и закупки.</p>
 </details>

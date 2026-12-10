@@ -246,6 +246,19 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(context['purchases'][0]['ordered_quantity'],'12')
         self.assertFalse(session.truncated)
 
+    def test_stock_history_server_endpoint_is_inside_existing_agent_acl(self):
+        root=Path(CANDIDATE)/'felice_hub/modules/agent'
+        act=(root/'actions/index.php').read_text(encoding='utf-8')
+        self.assertEqual(act.count("require __DIR__.'/hub1_stock_page.php';"),1)
+        self.assertLess(act.index('hub1_history_page'),act.index('agent_status_fragment'))
+        endpoint=(root/'actions/hub1_stock_page.php').read_text(encoding='utf-8')
+        self.assertIn("$access->require('layer_agent'",endpoint)
+        self.assertIn("$access->can('layer_sales')",endpoint)
+        self.assertIn('felice_hub1_history_scope',endpoint)
+        self.assertIn('FeliceHub09661QuestionHistory',endpoint)
+        ui=(root/'views/index.php').read_text(encoding='utf-8')
+        self.assertEqual(ui.count("require __DIR__.'/hub1_stock_navigation.php';"),1)
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

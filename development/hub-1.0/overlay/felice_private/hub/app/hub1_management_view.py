@@ -81,6 +81,8 @@ def stock_history(result: dict) -> dict | None:
         'has_more_in_source': any(p['has_more'] for p in pages),
         'after_id': scope.get('entity30_after_id') if type(scope.get('entity30_after_id')) is int else 0,
         'warehouse_filter': list(scope.get('warehouses') or []),
+        'product_filter': list(scope.get('objects') or []),
+        'scope_hash': (result.get('execution') or {}).get('scope_hash'),
         'periods': list(periods),
         'read_only': True, 'can_execute': False,
     }
