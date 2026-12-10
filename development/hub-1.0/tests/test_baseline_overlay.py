@@ -286,6 +286,30 @@ class BaselineIntegrationTests(unittest.TestCase):
             self.assertIn(item,endpoint)
         self.assertNotIn('management->decide(',endpoint)
 
+    def test_project_progress_and_saved_readback_use_separate_existing_agent_route(self):
+        root=Path(CANDIDATE)/'felice_hub'
+        act=(root/'modules/agent/actions/index.php').read_text(encoding='utf-8')
+        view=(root/'modules/agent/views/hub1_project_cards.php').read_text(encoding='utf-8')
+        ui=(root/'modules/agent/views/index.php').read_text(encoding='utf-8')
+        self.assertEqual(act.count("require __DIR__.'/hub1_project_progress.php';"),1)
+        self.assertEqual(ui.count("require __DIR__.'/hub1_project_progress_actions.php';"),1)
+        self.assertIn("hub1_project_progress.php",view)
+        self.assertTrue((root/'classes/hub_v100/project_progress.php').is_file())
+        for path in ('modules/agent/views/hub1_project_progress.php',
+                     'modules/agent/views/hub1_project_progress_actions.php',
+                     'modules/agent/actions/hub1_project_progress.php'):
+            self.assertTrue((root/path).is_file(),path)
+        endpoint=(root/'modules/agent/actions/hub1_project_progress.php').read_text(encoding='utf-8')
+        for word in ('FeliceHub09661QuestionHistory','FeliceHubManagementV0979',
+                     'felice_hub1_case_projects',"$actor['is_admin']",'hash_equals'):
+            self.assertIn(word,endpoint)
+        self.assertNotIn('management->decide(',endpoint)
+        lib=(root/'classes/hub_v100/project_progress.php').read_text(encoding='utf-8')
+        self.assertIn('hub1_proposal_prepared',lib)
+        self.assertIn('hub1_proposal_observed',lib)
+        self.assertNotIn('UPDATE app_entity_',lib)
+        self.assertNotIn('CREATE TABLE',lib)
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

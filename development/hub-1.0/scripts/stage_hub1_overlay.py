@@ -181,11 +181,12 @@ def build(result, pair, steps, refs, draft):
         raise RuntimeError('Published management-case PHP view changed')
     html=html.replace(anchor,"<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n<?php require __DIR__.'/hub1_project_cards.php'; ?>\n<?php if(is_string($mcProposal['action']??null)",1)
     view.write_text(html,encoding='utf-8')
-    for name in ('hub1_stock_history.php','hub1_project_cards.php'):
+    for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,view.parent/name)
     proposal_class=target/'felice_hub/classes/hub_v100/proposal_review.php'
     proposal_class.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/proposal_review.php', proposal_class)
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/project_progress.php', proposal_class.parent/'project_progress.php')
     # Authenticated stock-page POST is an independent read-only module action.
     actions=target/'felice_hub/modules/agent/actions/index.php'
     action_code=actions.read_text(encoding='utf-8')
@@ -201,9 +202,13 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
     require __DIR__.'/hub1_proposal_decision.php';
     exit;
 }
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_project_progress'){
+    require __DIR__.'/hub1_project_progress.php';
+    exit;
+}
 ''',1)
     actions.write_text(action_code,encoding='utf-8')
-    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php','hub1_proposal_decision.php'):
+    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php','hub1_proposal_decision.php','hub1_project_progress.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/actions'/name,actions.parent/name)
     ui=target/'felice_hub/modules/agent/views/index.php'
     ui_code=ui.read_text(encoding='utf-8')
@@ -212,9 +217,10 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
         raise RuntimeError('Published Agent UI footer changed; no blind patch')
     ui_code=ui_code.replace(footer_anchor,
         "<?php require __DIR__.'/hub1_stock_navigation.php'; ?>\n"
-        "<?php require __DIR__.'/hub1_proposal_actions.php'; ?>\n"+footer_anchor,1)
+        "<?php require __DIR__.'/hub1_proposal_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_project_progress_actions.php'; ?>\n"+footer_anchor,1)
     ui.write_text(ui_code,encoding='utf-8')
-    for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php'):
+    for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php','hub1_project_progress_actions.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,ui.parent/name)
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
@@ -228,7 +234,9 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
                                'actions/index.php','views/index.php','hub1_stock_page.php',
                                'hub1_stock_page_lib.php','hub1_stock_navigation.php',
                                'proposal_review.php','hub1_project_cards.php',
-                               'hub1_proposal_decision.php','hub1_proposal_actions.php'],
+                               'hub1_proposal_decision.php','hub1_proposal_actions.php',
+                               'project_progress.php','hub1_project_progress.php',
+                               'hub1_project_progress_actions.php'],
             'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report

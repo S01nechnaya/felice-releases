@@ -52,6 +52,11 @@ jobs:
           php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_proposal_actions.php"
           php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_proposal_decision.php"
           php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_proposal_review.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/project_progress.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_progress.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_progress_actions.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_project_progress.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_project_progress.php
           python3 - <<'PY'
           from pathlib import Path
           import os,re
@@ -70,6 +75,15 @@ jobs:
           Path('/tmp/hub1-proposal-actions.js').write_text(m.group(1))
           PY
           node --check /tmp/hub1-proposal-actions.js
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_project_progress_actions.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Project progress JavaScript not found'
+          Path('/tmp/hub1-project-progress.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-project-progress.js
       - name: Native baseline ReadSession and strategy integration tests
         env:
           HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate

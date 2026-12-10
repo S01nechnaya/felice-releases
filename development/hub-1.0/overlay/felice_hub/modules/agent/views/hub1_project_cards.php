@@ -47,6 +47,7 @@ if($hub1Projects):
   </div>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
   <?php if($hub1Status==='approved_for_preparation'):?><p class="text-muted"><strong>Подготовка согласована.</strong> Исполнение не начато; для внешнего действия потребуется отдельное точное подтверждение.</p><?php endif;?>
+  <?php if($hub1Status==='approved_for_preparation' && $hub1Reviewable)require __DIR__.'/hub1_project_progress.php'; ?>
   <?php if($hub1Reviewable):?>
   <form method="post" action="<?php echo felice080_e($tabUrl('questions')); ?>" class="felice-hub1-project-form" data-hub1-review-form>
     <input type="hidden" name="agent_action" value="hub1_proposal_decision">

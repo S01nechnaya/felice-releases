@@ -36,7 +36,7 @@
       const card=form.closest('[data-hub1-project-id]');
       const label=card?.querySelector('[data-hub1-decision-label]');
       if(label)label.textContent=labels[body.status];
-      if(output)output.textContent='Решение сохранено. Никаких внешних действий не выполнено.';
+      if(output)output.textContent=body.status==='approved_for_preparation'?'Подготовка согласована. Обновите карточку, чтобы отметить её выполнение. Внешних действий не было.':'Решение сохранено. Никаких внешних действий не выполнено.';
     }catch(err){if(output)output.textContent='Сервер не подтвердил решение. Проверьте карточку перед повтором.';}
     finally{buttons.forEach(x=>x.disabled=false);}
   });
