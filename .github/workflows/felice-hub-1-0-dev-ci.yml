@@ -55,6 +55,9 @@ jobs:
               print('===UI-SOURCE===',rel,'lines',len(lines))
               if rel.endswith('management_case.php'):
                   for i,line in enumerate(lines[:800],1):print('%04d'%i,line[:450])
+              elif rel.endswith('agent_management.py'):
+                  for i in range(785,min(len(lines),1175)):
+                      print('%04d'%(i+1),lines[i][:350])
               else:
                   keys=('management_case','management','case_','ajax','question','render','request_scope','strategy_review','history','answer_meta','scope','allow','capabilit')
                   found={i for i,line in enumerate(lines) if any(k in line.lower() for k in keys)}
