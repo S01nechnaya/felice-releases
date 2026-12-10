@@ -34,7 +34,7 @@ jobs:
         run: python3 development/hub-1.0/scripts/stage_hub1_overlay.py --destination "$RUNNER_TEMP/hub1_candidate"
       - name: Syntax check staged integration
         run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
-      - name: PHP stock history: UI, owned cursor endpoint, security and syntax
+      - name: 'PHP stock history: UI, owned cursor endpoint, security and syntax'
         env:
           HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
         run: |
