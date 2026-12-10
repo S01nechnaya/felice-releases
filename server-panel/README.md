@@ -3,14 +3,15 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.7.6-pilot, honest update/restart stages and WAMM handoff.
+- [Test channel](test.json) — 0.7.7-pilot, explicit managed Linux site owners and isolated migration transfer tests.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
 - [Binary 0.7.3-pilot](bin/felice-panel-0.7.3-pilot-linux-amd64) — installed and verified on the pilot VM by the owner; rollback target for 0.7.4.
 - [Binary 0.7.4-pilot](bin/felice-panel-0.7.4-pilot-linux-amd64) — server panel / service inventory verified by the owner on the pilot VM.
 - [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — responds with the expected version on the pilot VM; final update status not evidenced by the screenshot.
-- [Binary 0.7.6-pilot](bin/felice-panel-0.7.6-pilot-linux-amd64) — signed Test release; SHA-256 `9c7609e7d707f99b7e69ffc11344086fd7f2aab5cf9399ecb5b095103347d5eb`.
+- [Binary 0.7.6-pilot](bin/felice-panel-0.7.6-pilot-linux-amd64) — previous Test release and rollback target for 0.7.7.
+- [Binary 0.7.7-pilot](bin/felice-panel-0.7.7-pilot-linux-amd64) — signed Test release; SHA-256 `ba29f1d37dfd2dfb70e9c46643270a7a2cf91a973a9ca7374148d76432d308ed`.
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 
@@ -68,3 +69,14 @@ The initial 0.7.0-pilot was installed manually, so its recovery archive remains 
 - Lost POST responses are **never retried**; authentication/CSRF failures are shown as explicit warnings. Existing root-agent, updater, signature checks and site/service configuration are unchanged.
 - **Important upgrade edge case:** the 0.7.5 → 0.7.6 operation starts using the old 0.7.5 overlay. New behavior applies to an operation initiated from **installed 0.7.6+**. Do not retry an installation solely because the previous overlay is paused; use the WAMM login button to verify state.
 - Go tests/vet, browser Chromium simulations for reconnect and CSRF rejection, deterministic 0.7.5 base rebuild, offline Ed25519 verification, hash-pinned zstd reconstruction and [GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48476485488) succeeded. Production VM acceptance is pending.
+
+## Test release 0.7.7-pilot (10.12.2026)
+
+- **Test feed** now advertises 0.7.7-pilot, and **Stable stays on 0.7.0-pilot**.
+- New **Site Users** tab: an administrator creates named system users (e.g. `fsp-test`, `fsp-prod`) manually, with noninteractive `/sbin/nologin`, no password or home directory and no panel/SSH login.
+- Creating a site now **requires an existing registered site owner** and a matching test/production environment. No per-domain `useradd`; existing managed sites keep their original owners and files unchanged.
+- One user may own several sites, intentionally sharing UID/file access between those sites. Keep test and production under different users. Privileged and arbitrary OS accounts are forbidden; deleting users and changing owners of existing sites are reserved for later verified workflows.
+- Migration tab adds a **self-contained two-file test** and a safe ZIP upload check. Uploaded static-only files are verified against a SHA-256 manifest in a private temporary directory and removed. No files are published to Nginx or copied to existing sites, and no DB, mail, DNS or TLS changes are made.
+- Optional [static pilot exporter](tools/export_static_pilot.py) permits a source-server operator to select public files explicitly. The source server is not accessed by the panel in this release.
+- Source and [Russian release notes](docs/RELEASE_077_RU.md) are kept separately from the public binary repository, including the private Ed25519 signing key and customer data.
+- Local Go tests/vet, Python exporter tests, Python→Go real ZIP acceptance, offline Ed25519 signature verification, deterministic zstd reconstruction and [GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48508572488) passed. **Pilot VM installation and smoke-test acceptance are pending.**
