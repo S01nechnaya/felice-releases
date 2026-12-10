@@ -310,6 +310,32 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertNotIn('UPDATE app_entity_',lib)
         self.assertNotIn('CREATE TABLE',lib)
 
+    def test_execution_intent_is_separate_authenticated_nonexecuting_route(self):
+        root=Path(CANDIDATE)/'felice_hub'
+        act=(root/'modules/agent/actions/index.php').read_text(encoding='utf-8')
+        ui=(root/'modules/agent/views/index.php').read_text(encoding='utf-8')
+        project=(root/'modules/agent/views/hub1_project_progress.php').read_text(encoding='utf-8')
+        self.assertEqual(act.count("require __DIR__.'/hub1_execution_request.php';"),1)
+        self.assertLess(act.index('hub1_execution_request'),act.index('management_decision'))
+        self.assertEqual(ui.count("require __DIR__.'/hub1_execution_intent_actions.php';"),1)
+        self.assertEqual(project.count("require __DIR__.'/hub1_execution_intent.php';"),1)
+        handler=(root/'modules/agent/actions/hub1_execution_request.php').read_text(encoding='utf-8')
+        for name in ('FeliceHub09661QuestionHistory','FeliceHubManagementV0979',
+                     'felice_hub1_case_projects',"$actor['is_admin']",'hash_equals',
+                     'external_writes_performed'):
+            self.assertIn(name,handler)
+        lib=(root/'classes/hub_v100/execution_intent.php').read_text(encoding='utf-8')
+        self.assertIn('hub1_execution_intent',lib)
+        self.assertIn('provider_preflight_required',lib)
+        self.assertNotIn('UPDATE app_entity_',lib)
+        self.assertNotIn('CREATE TABLE',lib)
+        self.assertNotIn('curl_exec',lib)
+        self.assertNotIn('file_get_contents(\'https:',lib)
+        for name in ('modules/agent/views/hub1_execution_intent.php',
+                     'modules/agent/views/hub1_execution_intent_actions.php',
+                     'modules/agent/actions/hub1_execution_request.php'):
+            self.assertTrue((root/name).is_file(),name)
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)
