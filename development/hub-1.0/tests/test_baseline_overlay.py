@@ -259,6 +259,33 @@ class BaselineIntegrationTests(unittest.TestCase):
         ui=(root/'views/index.php').read_text(encoding='utf-8')
         self.assertEqual(ui.count("require __DIR__.'/hub1_stock_navigation.php';"),1)
 
+    def test_project_decisions_are_separate_from_legacy_case_and_after_validation(self):
+        root=Path(CANDIDATE)/'felice_hub'
+        act=(root/'modules/agent/actions/index.php').read_text(encoding='utf-8')
+        view=(root/'modules/agent/views/management_case.php').read_text(encoding='utf-8')
+        agent=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
+        self.assertEqual(act.count("require __DIR__.'/hub1_proposal_decision.php';"),1)
+        self.assertLess(act.index('hub1_proposal_decision'),act.index('management_decision'))
+        self.assertEqual(view.count("require __DIR__.'/hub1_project_cards.php';"),1)
+        self.assertEqual(view.count("require __DIR__.'/hub1_stock_history.php';"),1)
+        self.assertTrue((root/'classes/hub_v100/proposal_review.php').is_file())
+        ui=(root/'modules/agent/views/index.php').read_text(encoding='utf-8')
+        self.assertEqual(ui.count("require __DIR__.'/hub1_proposal_actions.php';"),1)
+        # Published validator requires a verbatim build_priorities(result); UI
+        # additions must be made *after* its validation, never before.
+        original="result['strategy_review'] = agent_management_priorities.build_priorities(result)"
+        validate="result['validation_errors'] = validate_execution(result, scope, actor_id)"
+        enrich="result['strategy_review'] = _hub1_management_view.attach_review(result['strategy_review'], result)"
+        self.assertEqual(agent.count(original),1)
+        self.assertEqual(agent.count(enrich),1)
+        self.assertLess(agent.index(original),agent.index(validate))
+        self.assertLess(agent.index(validate),agent.index(enrich))
+        self.assertIn("result['proposal']['strategy_review'] = deepcopy(result['strategy_review'])",agent)
+        endpoint=(root/'modules/agent/actions/hub1_proposal_decision.php').read_text(encoding='utf-8')
+        for item in ('FeliceHubManagementV0979','FeliceHub09661QuestionHistory','felice_hub1_case_projects',"$actor['is_admin']",'hash_equals'):
+            self.assertIn(item,endpoint)
+        self.assertNotIn('management->decide(',endpoint)
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

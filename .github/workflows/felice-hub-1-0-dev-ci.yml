@@ -32,49 +32,6 @@ jobs:
         run: python3 development/hub-1.0/scripts/check_084_basis.py
       - name: Stage 0.9.84 source with 1.0 read-only integration
         run: python3 development/hub-1.0/scripts/stage_hub1_overlay.py --destination "$RUNNER_TEMP/hub1_candidate"
-      - name: Explore management case persistence API for separate proposal decisions
-        env:
-          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
-        run: |
-          python3 - <<'PY'
-          import os,re
-          from pathlib import Path
-          root=Path(os.environ['HUB1_CANDIDATE_DIR'])
-          paths=[
-              'felice_hub/classes/hub_v0979/management.php',
-              'felice_private/hub/app/agent_management_priorities.py',
-              'felice_hub/modules/agent/views/management_case.php',
-              'felice_hub/modules/agent/actions/index.php',
-              'felice_hub/classes/hub_v080/repository.php',
-          ]
-          for rel in paths:
-              path=root/rel
-              if not path.exists():
-                  print('SOURCE_NOT_PRESENT',rel)
-                  continue
-              lines=path.read_text(encoding='utf-8',errors='replace').splitlines()
-              print('===FELICE_SCHEMA_INSPECT===',rel,'LINES',len(lines))
-              if rel.endswith('agent_management_priorities.py'):
-                  for i,line in enumerate(lines[:230]):
-                      print('%04d'%(i+1),line[:360])
-              elif rel.endswith('management.php'):
-                  print('BEGIN_CASE_MANAGER_FIRST_210')
-                  for i,line in enumerate(lines[:210]):
-                      print('%04d'%(i+1),line[:420])
-                  print('END_CASE_MANAGER_FIRST_210')
-                  for i,line in enumerate(lines):
-                      if re.search(r'(function (forJobs|decide|__construct|load|save|create|table|init)|CREATE TABLE|hub_management|hub_agent_|strategy_review|class FeliceHubManagement)',line,re.I):
-                          for j in range(max(0,i-2),min(len(lines),i+5)):
-                              print('%04d'%(j+1),lines[j][:320])
-              elif rel.endswith('management_case.php'):
-                  for i,line in enumerate(lines[:85]):
-                      if any(x in line for x in ('strategy_review','priorities','can_manage','mcScope','management')):
-                          print('%04d'%(i+1),line[:330])
-              else:
-                  for i,line in enumerate(lines):
-                      if any(x in line for x in ('db_query(', 'db_input(', 'require_once', 'strategy_review', 'hub1_history_page')):
-                          if i < 80:print('%04d'%(i+1),line[:240])
-          PY
       - name: Syntax check staged integration
         run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
       - name: 'PHP stock history: UI, owned cursor endpoint, security and syntax'
@@ -90,6 +47,11 @@ jobs:
           php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_stock_page_lib.php"
           php -n development/hub-1.0/tests/test_hub1_php_history.php
           php -n development/hub-1.0/tests/test_hub1_php_stock_page.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/proposal_review.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_cards.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_proposal_actions.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_proposal_decision.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_proposal_review.php
           python3 - <<'PY'
           from pathlib import Path
           import os,re
@@ -99,6 +61,15 @@ jobs:
           Path('/tmp/hub1-stock-navigation.js').write_text(m.group(1))
           PY
           node --check /tmp/hub1-stock-navigation.js
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_proposal_actions.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Proposal action JavaScript not found'
+          Path('/tmp/hub1-proposal-actions.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-proposal-actions.js
       - name: Native baseline ReadSession and strategy integration tests
         env:
           HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
