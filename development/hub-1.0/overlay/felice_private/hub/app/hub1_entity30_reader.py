@@ -121,10 +121,19 @@ def _status(status: str, reason: str, *, period: tuple[str,str] | None = None, *
 
 
 def _date_mode(session) -> str:
-    # Bounded sample used solely to determine the database field representation.
-    rows,_=session.query('SELECT field_277 FROM `app_entity_30` WHERE field_277 IS NOT NULL '
-                         'ORDER BY id DESC',limit=1,label='hub1_entity30_date_type')
-    if not rows:
+    # MAX(primary key) is a single aggregate row; the subsequent indexed point
+    # lookup returns at most one row. Both use a two-row read budget to avoid
+    # the published ReadSession's `len(rows)==limit` -> global truncated flag.
+    # A naive `ORDER BY id DESC LIMIT 1` sample permanently poisoned the whole
+    # management run as truncated; a bounded aggregate+point lookup does not.
+    newest,cut=session.query('SELECT MAX(id) AS latest_id FROM `app_entity_30`',
+                             limit=2,label='hub1_entity30_latest_movement_id')
+    if cut or len(newest)!=1 or type(newest[0].get('latest_id')) is not int:
+        return 'unknown'
+    rows,cut=session.query('SELECT field_277 FROM `app_entity_30` WHERE id=%s',
+                            [newest[0]['latest_id']],limit=2,
+                            label='hub1_entity30_date_type')
+    if cut or len(rows)!=1:
         return 'unknown'
     value=rows[0].get('field_277')
     if type(value) is int or (isinstance(value,str) and value.isdigit() and len(value)>=9):
