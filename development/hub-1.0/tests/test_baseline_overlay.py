@@ -10,7 +10,6 @@ if CANDIDATE:
     sys.path.insert(0, str(app))
 
 from test_direct_reader import Session, scope
-from test_inventory_reader import Session as WarehouseSession, scope as warehouse_scope
 
 
 @unittest.skipUnless(CANDIDATE, 'Exact 0.9.84 integration is run in GitHub Actions only')
@@ -83,30 +82,33 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertFalse(p['can_execute'])
 
 
-    def test_existing_readsession_with_verified_warehouse_history(self):
+    def test_existing_readsession_with_native_crm_stock(self):
         import agent_management_readers as old
-        import hub1_inventory_reader as added
-        s=WarehouseSession();s.fill_coverage()
-        for i in range(42):
-            from datetime import date,timedelta
-            s.movement(day=(date(2026,11,9)+timedelta(days=i)).isoformat(),source_id='m'+str(i),qty='2')
-        session=old.ReadSession(s.con, budget={'max_rows':2000,'max_queries':20,'per_query_rows':1200})
-        outcome=added.read_verified_inventory(session,warehouse_scope())
-        self.assertEqual(outcome[0]['status'],'verified')
-        self.assertEqual(outcome[0]['signals'][0]['issue_quantity'],'84')
-        self.assertEqual(outcome[0]['signals'][0]['forecast']['expected_14d'],'28.00')
-        self.assertFalse(session.truncated)
+        import hub1_entity30_reader as n
+        from test_entity30_reader import SQLiteSession,scope as native_scope
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(1,qty='2',frm='101')
+        ses=old.ReadSession(db.con,budget={'max_rows':2000,'max_queries':30,'per_query_rows':400})
+        r=n.read_entity30_movements(ses,native_scope())
+        self.assertEqual(r[0]['status'],'ok')
+        self.assertEqual(r[0]['movements'][0]['warehouse_from'],'ЮГ')
+        self.assertEqual(r[0]['movements'][0]['unit'],'шт')
+        self.assertFalse(ses.truncated)
 
-    def test_baseline_strategy_uses_only_verified_inventory_signal(self):
+    def test_baseline_strategy_uses_crm_movement(self):
         import agent_hub1_strategy as original
-        from test_inventory_enhance import context
-        x=context()
-        x['execution'].update(scope_hash='inventory-baseline',steps=[])
-        x['evidence']['metrics']=[]
+        import hub1_inventory_reader as h
+        from test_entity30_reader import SQLiteSession,scope as native_scope
+        db=SQLiteSession();self.addCleanup(db.con.close);db.movement(1)
+        class R:READERS={'inventory.movements_saved':lambda ses,sc:{'records':[]}}
+        h.attach(R);sc=native_scope()
+        raw=R.READERS['inventory.movements_saved'](db,sc)
+        x={'execution':{'request_scope':sc,'scope_hash':'unit-only','steps':[]},
+           'evidence':{'records':raw['records'],'metrics':[]}}
         draft=lambda *args: {'code':args[0],'status':'draft'}
         result=original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
-        self.assertIn('Ориентировочная потребность',result['headline'])
-        self.assertEqual(result['hub1_inventory_signals'][0]['forecast_30d'],'30.00')
+        self.assertIn('Склад — движения CRM:',result['headline'])
+        self.assertEqual(result['hub1_native_product_warehouse_signals'][0]['unit'],'шт')
         self.assertFalse(result['priorities'][0]['hub1_proposal']['can_execute'])
 
     def test_baseline_direct_metrica_goal_signal_remains_non_lead(self):
@@ -131,7 +133,7 @@ class BaselineIntegrationTests(unittest.TestCase):
         db.movement(3,'6','', '8',frm='101',dest='102')
         session=old.ReadSession(db.con,budget={'max_rows':2000,'max_queries':30,'per_query_rows':400})
         result=native.read_entity30_movements(session,native_scope())
-        self.assertEqual(result[0]['status'],'observed_complete')
+        self.assertEqual(result[0]['status'],'ok')
         self.assertEqual(result[0]['movement_count'],3)
         self.assertEqual(result[0]['customer_issue_quantity'],'4')
         self.assertFalse(session.truncated)
@@ -156,7 +158,7 @@ class BaselineIntegrationTests(unittest.TestCase):
                 'steps':[]},'evidence':{'records':records,'metrics':[]}}
         draft=lambda *args: {'code':args[0], 'status':'draft'}
         built=original.build(context,lambda *args:None,lambda *args:[],lambda *args:[],draft)
-        self.assertIn('первичной сущности 30',built['headline'])
+        self.assertIn('Склад — движения CRM:',built['headline'])
         self.assertEqual(built['hub1_native_entity30_summary']['by_physical_type']['5'],1)
         self.assertIsNone(built['hub1_native_entity30_summary']['purchase_quantity'])
         self.assertFalse(built['external_writes_performed'])

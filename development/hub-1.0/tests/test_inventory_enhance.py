@@ -1,52 +1,52 @@
+"""Management proposals from existing CRM records, not an invented ledger."""
 from pathlib import Path
-import sys
-import unittest
+import sys,unittest
 APP=Path(__file__).resolve().parents[1]/'overlay/felice_private/hub/app'
-sys.path.insert(0,str(APP))
+CORE=Path(__file__).resolve().parents[1]/'core'
+for p in (APP,CORE):sys.path.insert(0,str(p))
+import hub1_inventory_reader as h
 from hub1_inventory_enhance import enhance_inventory
+from test_entity30_reader import SQLiteSession,scope
 
-def context(kind='inventory',complete=True):
-    period={'from':'2026-11-09','to':'2026-12-20'}
-    return {'execution':{'request_scope':{
-      'domain':kind,'source':'inventory','dataset':'catalog','account_id':None,
-      'warehouses':['yug'],'objects':['27'],'periods':[period]}},
-      'evidence':{'records':[{
-      'kind':'verified_inventory_signal','source':'inventory','account_id':None,
-      'evidence_id':'evidence-1','object_id':'27','dataset':'catalog','period':period,
-      'provenance':{'kind':'hub_verified_movement_ledger','table':'hub_inventory_verified_movements'},
-      'data':{'coverage_status':'verified_source','product_id':'27',
-        'sku':'ABC-27','warehouse_id':'yug','unit':'шт','issue_quantity':'42',
-        'period':period,'stock_quantity':None,'purchase_quantity':None,
-        'forecast':{'status':'verified_consumption_baseline','expected_14d':'14.00',
-                    'expected_30d':'30.00','backtest':None}}}]}}
+def context(db,sc):
+    class R:READERS={'inventory.movements_saved':lambda s,sc:{'records':[]}}
+    h.attach(R)
+    report=R.READERS['inventory.movements_saved'](db,sc)
+    return {'execution':{'request_scope':sc},'evidence':{'records':report['records']}}
+
 class ManagementTests(unittest.TestCase):
-    def setUp(self):self.baseline={'headline':'Old','priorities':[]}
-    def test_real_verified_signal_enters_management(self):
-        r=enhance_inventory(self.baseline,context())
-        self.assertIn('14.00',r['headline']);self.assertIn('не подтверждены',r['headline'])
-        self.assertEqual(r['hub1_inventory_signals'][0]['sku'],'ABC-27')
-        self.assertIsNone(r['priorities'][0]['hub1_proposal']['purchase_quantity'])
-        self.assertFalse(r['priorities'][0]['hub1_proposal']['can_execute'])
-    def test_other_warehouse_no_signal(self):
-        d=context();d['evidence']['records'][0]['data']['warehouse_id']='other'
-        self.assertIs(enhance_inventory(self.baseline,d),self.baseline)
-    def test_unknown_evidence_not_accepted(self):
-        d=context();d['evidence']['records'][0].pop('evidence_id')
-        self.assertIs(enhance_inventory(self.baseline,d),self.baseline)
-    def test_wrong_dataset_not_accepted(self):
-        d=context();d['evidence']['records'][0]['dataset']='other'
-        self.assertIs(enhance_inventory(self.baseline,d),self.baseline)
-    def test_wrong_warehouse_kind(self):
-        d=context(kind='direct')
-        self.assertIs(enhance_inventory(self.baseline,d),self.baseline)
-    def test_insufficient_forecast_shows_only_fact(self):
-        d=context();d['evidence']['records'][0]['data']['forecast']={
-            'status':'unavailable','expected_14d':None,'expected_30d':None}
-        r=enhance_inventory(self.baseline,d)
-        self.assertIn('недостаточно',r['headline'])
-        self.assertIsNone(r['priorities'][0]['hub1_proposal']['expected_14d'])
-    def test_fake_stock_quantity_is_rejected(self):
-        d=context();d['evidence']['records'][0]['data']['stock_quantity']='0'
-        self.assertIs(enhance_inventory(self.baseline,d),self.baseline)
+    def setUp(self):
+        self.db=SQLiteSession();self.addCleanup(self.db.con.close)
+        self.old={'headline':'Old','priorities':[]}
+    def test_consumption_42_days_baseline_and_real_unit(self):
+        from datetime import date,timedelta
+        for i in range(42):
+            day=(date(2026,9,1)+timedelta(days=i)).isoformat()
+            self.db.movement(i+1,qty='2',day=day)
+        sc=scope('2026-09-01','2026-10-12')
+        x=enhance_inventory(self.old,context(self.db,sc))
+        item=x['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(item['unit'],'шт')
+        self.assertEqual(item['sale_issue_units_observed'],'84')
+        self.assertEqual(item['forecast']['expected_14d'],'28.00')
+        self.assertEqual(item['forecast']['expected_30d'],'60.00')
+        self.assertEqual(item['forecast']['backtest']['absolute_error'],'0.00')
+        self.assertEqual(item['stock_quantity'],'18')
+        self.assertIsNone(x['priorities'][0]['hub1_proposal']['purchase_quantity'])
+    def test_short_period_preserves_recorded_quantity(self):
+        self.db.movement(1)
+        x=enhance_inventory(self.old,context(self.db,scope()))
+        self.assertEqual(x['hub1_native_product_warehouse_signals'][0]['sale_issue_units_observed'],'2')
+    def test_transfer_not_demand(self):
+        self.db.movement(1,phys='6',meaning='',qty='15',frm='101',dest='102')
+        x=enhance_inventory(self.old,context(self.db,scope()))
+        for item in x['hub1_native_product_warehouse_signals']:
+            self.assertEqual(item['sale_issue_units_observed'],'0')
+    def test_wrong_domain_does_not_override(self):
+        self.db.movement(1)
+        ctx=context(self.db,scope());ctx['execution']['request_scope']['domain']='direct'
+        self.assertIs(enhance_inventory(self.old,ctx),self.old)
+    def test_empty_data_preserves_baseline(self):
+        self.assertIs(enhance_inventory(self.old,context(self.db,scope())),self.old)
 
 if __name__=='__main__':unittest.main()
