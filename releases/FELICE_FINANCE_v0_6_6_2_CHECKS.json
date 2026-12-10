@@ -1,0 +1,53 @@
+{
+  "release": "0.6.6.2",
+  "base_release": "0.6.6.1",
+  "archive": "FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_CRM_CSRF.tar.gz",
+  "archive_size": 7085,
+  "archive_sha256": "ca53640a3144443126a09e9b554e34959f082ee3f8b1fab1f6c9550ac8fc9765",
+  "manifest": {
+    "schema": "felice.control.v1",
+    "module": "finance",
+    "release": "0.6.6.2",
+    "base_release": "0.6.6.1",
+    "description": "Fix recurring payment-form CSRF mismatch by using the existing authenticated CRM token and preserving old session token fallback. Fail closed; do not auto-retry or write DDS on CSRF failure. Sales/payroll 0.6.6.1 unchanged.",
+    "files": {
+      "felice_finance/application_top.php": {
+        "sha256": "0a293948b47c70f908629984f868a3f79f348318f901ccc38e649f3f78e76af9",
+        "size": 3684,
+        "before_sha256": "bc880ce2a33b11ecebf7e54dd12e15ef1a31ddde86479f565bc843dc9d1cb4de"
+      },
+      "felice_finance/module_manifest.json": {
+        "sha256": "8e7de83ceea183bbc21cf8509d40dc882b3579bcafd8347ae49a2d931753bd27",
+        "size": 10356,
+        "before_sha256": "39bd1fb97e87446d6819fd0dcb9af3aa5ae5e38aceef0a0e5112576ad9dcc8f0"
+      },
+      "felice_finance/modules/payment/actions/form.php": {
+        "sha256": "b0d212cf959e30b0790ce52cf55616770c50c1dae900eeebc31cdfcfc8309b20",
+        "size": 1718,
+        "before_sha256": "f3fee01f5dcb1a265bf5a45f77c882a255aea99f86c2e13b7b9045df46ce7927"
+      },
+      "felice_finance/modules/payment/actions/submit.php": {
+        "sha256": "015b8c0e9413ea643a086d0a2d0c194e9a5323cb36981c64e093f782f56d70e7",
+        "size": 1547,
+        "before_sha256": "f7040b5ef2ba518ad635c268d45bf6de5d6ceee59a3231f0f32bc4004fc7021e"
+      },
+      "felice_finance/classes/payment_csrf.php": {
+        "sha256": "8210a9722acb8a7a685c06fbf81a426957ab598252814f68bed65e64f90524c6",
+        "size": 2786,
+        "before_sha256": null
+      }
+    }
+  },
+  "validation": {
+    "php_files_linted": 4,
+    "tar_readback": true,
+    "strict_before_sha256": true,
+    "live_CRM_tested": false,
+    "installer_live_roundtrip_tested": false,
+    "payment_side_effects_tested": "stub only, no real DDS/CRM transaction",
+    "payment_csrf_unit_tests_passed": 12,
+    "invalid_token_rejected_before_dds_call": true,
+    "valid_native_token_reaches_business_action_in_stub": true,
+    "native_crm_token_persistence_live_verified": false
+  }
+}

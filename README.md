@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.1 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.2 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.38 for 0.10.37 |
 
@@ -29,7 +29,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** **0.6.6.1** contains the 12-month turnover/payment/profit report and administrator-controlled own-data manager access. The original 0.6.6.1 CONTROL package wrongly expected the `module_manifest.json` source hash `0c1fa38c...`; the actual installed 0.6.6.0 package contains `005de06d...`. The [corrected package](releases/FELICE_FINANCE_v0_6_6_1_MONTHLY_MANAGER_MANIFEST_FIX.tar.gz) fixes only this `before_sha256` while keeping all 10 payload files and all other safeguards intact. All 7 replacement-file hashes were cross-checked against the published 0.6.6.0 package. No schema migration beyond version 23. See [manifest fix notes](releases/FELICE_FINANCE_v0_6_6_1_MANIFEST_FIX_NOTES.md) and [checks](releases/FELICE_FINANCE_v0_6_6_1_MANIFEST_FIX_CHECKS.json). Production installation and personal-access verification remain separate steps.
+**FINANCE:** **0.6.6.2** addresses intermittent “Invalid form token” in the **«Приход / распределение»** payment window. The previously independent PHP session token is replaced, when available, by the already authenticated CRM native CSRF token; the legacy per-session token is accepted only from the same session for backwards compatibility. Missing/mismatched tokens fail closed **before any DDS write**, and financial POSTs are never auto-retried. The 0.6.6.1 monthly reports and manager ACL remain intact. Targets precisely installed FINANCE 0.6.6.1, with exact per-file before SHA checks; DB schema remains 23. See [notes](releases/FELICE_FINANCE_v0_6_6_2_NOTES.md) and [checks](releases/FELICE_FINANCE_v0_6_6_2_CHECKS.json). Behavior on live CRM still requires verification.
 
 **Catalog:** 0.10.38 restores lost native revision invoice lines from a prepared inventory without recounting items or touching native storage locations (27/247), weights (27/717) or stock. The new **«Вернуть в начало»** action accepts the original fully emptied, unposted revision or another empty, unposted revision. It uses saved deltas and unit costs, blocks already posted or partly linked documents, and updates revision-line references in one transaction. Targets exact Catalog 0.10.37 with before-file SHA-256 checks; existing revision PHP action V7 remains unchanged. See [release notes](releases/FELICE_CATALOG_v0_10_38_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_38_CHECKS.json).
 
