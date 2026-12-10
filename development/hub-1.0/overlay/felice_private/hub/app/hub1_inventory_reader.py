@@ -7,6 +7,7 @@ No tables, stock documents, purchases or external services are changed.
 from __future__ import annotations
 
 from hub1_entity30_reader import read_entity30_movements
+from hub1_stock_context import read_stock_context
 
 
 def attach(readers):
@@ -23,8 +24,11 @@ def attach(readers):
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
         native=read_entity30_movements(session,scope)
+        # Order/purchase context is optional: never hide an actual movement.
+        context=read_stock_context(session,scope,native)
         output=dict(baseline)
         output['hub1_native_entity30']=native
+        output['hub1_native_stock_context']=context
         records=list(output.get('records') or [])
         for period in native:
             for row in period.get('movements') or []:
@@ -41,6 +45,24 @@ def attach(readers):
                 'data':{'status':period.get('status'),'has_more':period.get('has_more'),
                     'next_after_id':period.get('next_after_id'),
                     'complete_read':period.get('complete_read')}})
+        for kind,table,items in (
+                ('crm_order_line','app_entity_37',context.get('orders') or []),
+                ('crm_purchase_line','app_entity_53',context.get('purchases') or [])):
+            for row in items:
+                records.append({'kind':kind,'source':'inventory',
+                    'account_id':scope.get('account_id'),
+                    'account_external_id':scope.get('account_external_id'),
+                    'dataset':scope.get('dataset'),'object_id':row.get('product_id'),
+                    'period':None,'provenance':{'kind':'crm_native','table':table},
+                    'data':row})
+        records.append({'kind':'crm_stock_context_page','source':'inventory',
+            'account_id':scope.get('account_id'),
+            'account_external_id':scope.get('account_external_id'),
+            'dataset':scope.get('dataset'),'object_id':None,'period':None,
+            'provenance':{'kind':'crm_native','table':'app_entity_37+app_entity_53'},
+            'data':{'status':context['status'],'reason':context['reason'],
+                'order_lines_more':context['order_lines_more'],
+                'purchase_lines_more':context['purchase_lines_more']}})
         output['records']=records
         output['native_movement_page_count']=len(native)
         output['read_only']=True

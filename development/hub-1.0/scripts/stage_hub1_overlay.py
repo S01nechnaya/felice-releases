@@ -119,7 +119,8 @@ def stage(target: Path) -> dict:
     shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
     for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
-                 'hub1_inventory_enhance.py','hub1_proposals.py'):
+                 'hub1_inventory_enhance.py','hub1_proposals.py',
+                 'hub1_stock_context.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     management=app/'agent_management.py'
     text=management.read_text(encoding='utf-8')
@@ -146,8 +147,9 @@ def build(result, pair, steps, refs, draft):
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
                                'agent_evidence.py','hub1_direct_reader.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
-                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py'],
-            'warning':'Native warehouse names, units and movements are read from CRM 27/29/30; code-only integration; no installation package or production deployment performed'}
+                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
+                               'hub1_stock_context.py'],
+            'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
 

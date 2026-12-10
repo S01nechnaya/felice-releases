@@ -163,6 +163,35 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIsNone(built['hub1_native_entity30_summary']['purchase_quantity'])
         self.assertFalse(built['external_writes_performed'])
 
+    def test_native_orders_and_purchases_work_with_published_readsession(self):
+        import agent_management_readers as old
+        import hub1_entity30_reader as native
+        from hub1_stock_context import read_stock_context
+        from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
+        db=NativeDB();self.addCleanup(db.con.close)
+        db.movement(1,'5','150','3',frm='101',prod='27')
+        db.con.executescript('''
+            CREATE TABLE app_entity_37 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+              field_602 TEXT,field_606 TEXT,field_604 INTEGER,field_616 TEXT);
+            CREATE TABLE app_entity_52 (id INTEGER PRIMARY KEY,field_1063 TEXT,
+              field_1065 INTEGER,field_1066 BIGINT);
+            CREATE TABLE app_entity_53 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+              field_1083 TEXT,field_1086 TEXT,field_1087 TEXT,field_1088 TEXT,
+              field_1089 TEXT,field_1091 BIGINT);
+            INSERT INTO app_entity_37 VALUES (101,55,'27','5',703,'101');
+            INSERT INTO app_entity_52 VALUES (55,'101',901,0);
+            INSERT INTO app_entity_53 VALUES (201,55,'27','108','12','2','189.50',0);
+        ''')
+        session=old.ReadSession(db.con,budget={'max_rows':2000,'max_queries':35,'per_query_rows':500})
+        selected=native_scope(warehouses=['ЮГ'])
+        movement=native.read_entity30_movements(session,selected)
+        context=read_stock_context(session,selected,movement)
+        self.assertEqual(context['status'],'ok')
+        self.assertEqual(context['orders'][0]['order_id'],55)
+        self.assertEqual(context['purchases'][0]['purchase_id'],55)
+        self.assertEqual(context['purchases'][0]['ordered_quantity'],'12')
+        self.assertFalse(session.truncated)
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

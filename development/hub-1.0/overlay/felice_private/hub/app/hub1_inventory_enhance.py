@@ -138,6 +138,59 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     return out[:max_signals] if max_signals is not None else out
 
 
+def _native_orders_and_purchases(records,scope):
+    """Use only documented, same-account entity 37/53 source records.
+
+    Orders and purchase requests are current document facts, not historical
+    movement events. Their quantities are never counted as completed stock.
+    """
+    orders,purchases,context_page=[],[],None
+    for r in records:
+        if not isinstance(r,dict) or r.get('source')!='inventory':continue
+        if r.get('account_id')!=scope.get('account_id') or r.get('dataset')!=scope.get('dataset'):continue
+        kind=r.get('kind')
+        if kind not in ('crm_order_line','crm_purchase_line','crm_stock_context_page'):continue
+        data=r.get('data')
+        if not isinstance(data,dict):continue
+        table=(r.get('provenance') or {}).get('table')
+        if kind=='crm_order_line' and table=='app_entity_37' and data.get('source_table')=='app_entity_37':
+            orders.append(data)
+        elif kind=='crm_purchase_line' and table=='app_entity_53' and data.get('source_table')=='app_entity_53':
+            purchases.append(data)
+        elif kind=='crm_stock_context_page' and table=='app_entity_37+app_entity_53':
+            context_page=data
+    return orders,purchases,context_page
+
+
+def _with_crm_documents(signals,orders,purchases):
+    by_key={}
+    for kind,items in (('orders',orders),('purchases',purchases)):
+        for row in items:
+            warehouse=row.get('warehouse');product=str(row.get('product_id') or '').strip()
+            if warehouse and product:
+                by_key.setdefault((product,warehouse),{'orders':[],'purchases':[]})[kind].append(row)
+    for s in signals:
+        ctx=by_key.get((s['product_id'],s['warehouse'])) or {'orders':[],'purchases':[]}
+        # Show actual document rows, not their purported effect on physical stock.
+        # Keep full document rows only in the report's single context section.
+        s['order_line_ids']=[o.get('line_id') for o in ctx['orders']]
+        s['purchase_line_ids']=[p.get('line_id') for p in ctx['purchases']]
+        s['purchase_document_ids']=sorted({str(p.get('purchase_id')) for p in ctx['purchases']
+                                           if p.get('purchase_id') is not None})
+        s['order_line_count_on_page']=len(ctx['orders'])
+        s['purchase_line_count_on_page']=len(ctx['purchases'])
+        stock,critical=_decimal(s.get('stock_quantity')),_decimal(s.get('critical_stock'))
+        if stock is not None and critical is not None and stock>=0 and critical>=0:
+            shortage=max(critical-stock,Decimal(0))
+            s['below_critical_stock']=bool(shortage>0)
+            s['gap_to_critical_stock']=str(shortage)
+        else:
+            s['below_critical_stock']=None
+            s['gap_to_critical_stock']=None
+        s['read_only']=True
+    return signals
+
+
 def enhance_inventory(built:dict,result:dict)->dict:
     scope=(result.get('execution') or {}).get('request_scope') or {}
     if scope.get('domain')!='inventory' or scope.get('source')!='inventory':return built
@@ -145,28 +198,72 @@ def enhance_inventory(built:dict,result:dict)->dict:
     if not isinstance(records,list):return built
     summary=native_movement_summary(records,scope)
     if not summary:return built
-    signals=native_product_warehouse_signals(records,scope)
+    orders,purchases,context_page=_native_orders_and_purchases(records,scope)
+    signals=_with_crm_documents(native_product_warehouse_signals(records,scope),orders,purchases)
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
+    working['hub1_native_order_purchase_context']={
+        'source_tables':['app_entity_37','app_entity_52','app_entity_53'],
+        'order_lines_on_page':len(orders),'purchase_lines_on_page':len(purchases),
+        'orders':orders,'purchases':purchases,
+        'page_status':context_page.get('status') if context_page else 'not_available',
+        'page_limited':bool(context_page and (context_page.get('order_lines_more') or
+                                             context_page.get('purchase_lines_more'))),
+        'read_only':True,
+    }
+    working['hub1_native_history_pages']=[{
+        'period':page.get('period'),'has_more':bool(page.get('has_more')),
+        'next_after_id':page.get('next_after_id'),'complete_read':bool(page.get('complete_read')),
+        'warehouse_filter':list(scope.get('warehouses') or []),
+        'product_filter':list(scope.get('objects') or []),
+        'read_only':True,
+    } for page in [r.get('data') or {} for r in records if isinstance(r,dict) and
+       r.get('kind')=='crm_entity30_page' and r.get('source')=='inventory' and
+       r.get('account_id')==scope.get('account_id') and
+       r.get('dataset')==scope.get('dataset')]]
     t=summary['by_physical_type']
     lead=(f'Склад — движения CRM: {summary["movement_count_observed"]}; '
           f'приход {t["4"]}, расход {t["5"]}, перемещения {t["6"]}, '
           f'ревизия {t["7"]}.')
     if summary['has_more']:
         lead+=' Есть следующая страница движений.'
+    if orders or purchases:
+        lead+=f' Документы текущей выборки: строки заказов {len(orders)}, позиции закупок {len(purchases)}.'
     working['headline']=lead
     if signals:
-        first=next((x for x in signals if _decimal(x['sale_issue_units_observed']) and
-                    _decimal(x['sale_issue_units_observed'])>0),signals[0])
+        # Prefer actual catalog critical-stock alerts; otherwise reported sales.
+        first=next((x for x in signals if x['below_critical_stock'] is True),None)
+        if first is None:
+            first=next((x for x in signals if _decimal(x['sale_issue_units_observed']) and
+                        _decimal(x['sale_issue_units_observed'])>0),signals[0])
+        stock_gap=first.get('gap_to_critical_stock')
+        observed_purchases=first.get('purchase_line_count_on_page',0)
+        item_name=first.get('product_name') or first['product_id']
+        if first.get('below_critical_stock') is True and first.get('purchase_document_ids'):
+            action=(f'Сверить имеющуюся закупку №{first["purchase_document_ids"][0]}: '
+                    f'{item_name} — {first["warehouse"]} '
+                    f'(остаток ниже порога на {stock_gap} {first.get("unit") or "ед."})')
+        elif first.get('below_critical_stock') is True:
+            action=(f'Рассмотреть пополнение: {item_name} — {first["warehouse"]} '
+                    f'(остаток ниже порога на {stock_gap} {first.get("unit") or "ед."})')
+        else:
+            action=f'Проверить спрос и остатки: {item_name} — {first["warehouse"]}'
         draft={'code':'hub1_crm30_stock_review','priority':1,'status':'draft',
-               'action':f'Проверить спрос и остатки: {first.get("product_name") or first["product_id"]} — {first["warehouse"]}',
-               'rationale':'Выборка первичных движений CRM, расходы и перемещения разделены.',
+               'action':action,
+               'rationale':('Движения, остатки и критический порог — из CRM; '
+                            f'в текущей выборке закупочных позиций: {observed_purchases}. ' 
+                            'Согласованное количество новой закупки не рассчитывалось.'),
                'hub1_proposal':{'schema':'felice.hub.stock_advisory.v2',
                     'source':'inventory','object_id':first['product_id'],
                     'warehouse':first['warehouse'],'unit':first.get('unit'),
                     'source_movement_ids':first['source_movement_ids'],
                     'forecast':first['forecast'],'stock_quantity':first.get('stock_quantity'),
+                    'critical_stock':first.get('critical_stock'),
+                    'gap_to_critical_stock':first.get('gap_to_critical_stock'),
+                    'order_line_ids':list(first.get('order_line_ids') or []),
+                    'purchase_line_ids':list(first.get('purchase_line_ids') or []),
+                    'purchase_document_ids':list(first.get('purchase_document_ids') or []),
                     'purchase_quantity':None,'approval_status':'not_requested',
                     'execution_status':'not_started','can_execute':False}}
         previous=[dict(x) for x in (working.get('priorities') or [])
