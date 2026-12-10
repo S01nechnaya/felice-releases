@@ -34,6 +34,31 @@ jobs:
         run: python3 development/hub-1.0/scripts/baseline_reader_map.py
       - name: Stage 0.9.84 source with 1.0 read-only integration
         run: python3 development/hub-1.0/scripts/stage_hub1_overlay.py --destination "$RUNNER_TEMP/hub1_candidate"
+      - name: Inspect baseline management UI (development only)
+        env:
+          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ['HUB1_CANDIDATE_DIR'])
+          for p in (root/'felice_hub/modules/agent/views').glob('*.php'):
+              print('BASELINE-PHP',p.name,p.stat().st_size)
+          for rel in ('felice_hub/modules/agent/views/management_case.php',
+                      'felice_hub/modules/agent/views/index.php',
+                      'felice_hub/modules/agent/actions/index.php'):
+              p=root/rel
+              if not p.exists():continue
+              lines=p.read_text(encoding='utf-8',errors='replace').splitlines()
+              print('===UI-SOURCE===',rel,'lines',len(lines))
+              if rel.endswith('management_case.php'):
+                  for i,line in enumerate(lines[:800],1):print('%04d'%i,line[:450])
+              else:
+                  keys=('management_case','management','case_','ajax','question','render')
+                  found={i for i,line in enumerate(lines) if any(k in line.lower() for k in keys)}
+                  indexes=sorted({n for i in found for n in range(max(0,i-3),min(len(lines),i+5))})
+                  for i in indexes[:300]:print('%04d'%(i+1),lines[i][:420])
+          PY
       - name: Syntax check staged integration
         run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
       - name: Native baseline ReadSession and strategy integration tests
