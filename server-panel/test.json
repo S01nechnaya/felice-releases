@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.6-pilot",
-    "sha256": "9c7609e7d707f99b7e69ffc11344086fd7f2aab5cf9399ecb5b095103347d5eb",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.6-pilot-linux-amd64",
-    "notes": "Обновление и откат: честные этапы, итог проверки /healthz, остановка индикатора и автоматический переход на вход WAMM. Без изменений сайтов и служб."
+    "version": "0.7.7-pilot",
+    "sha256": "ba29f1d37dfd2dfb70e9c46643270a7a2cf91a973a9ca7374148d76432d308ed",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.7-pilot-linux-amd64",
+    "notes": "Пользователи сайтов: ручное создание Linux-владельцев test/production и выбор при создании сайтов без пользователя на каждый домен. Перенос: изолированный тест статических ZIP, SHA-256 и удаление временных файлов. Сайты, БД, почта, DNS не меняются."
   },
-  "signature": "xsVMNxO3ixeH9iNQk9qMgXwjESFB8OJrCVGkBGLAaUlLL2oQz6jB1HFzue/2jiR/oOHqoktILXqn6CDSoOX3AA=="
+  "signature": "VVx6DvlHsnGrMG+otsrpgeIe7+CtA7zXgiKPmfbm9RSQlBB2ouuSbJIndeE+dUW7Vjl+aBRmNhFu3n4NsiMqAg=="
 }
