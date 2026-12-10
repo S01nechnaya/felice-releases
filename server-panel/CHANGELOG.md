@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.7.7-pilot · 10.12.2026
+- Adds administrator-managed Linux hosting users (fsp-* names) grouped by test/production; users created manually with nologin and no home directory.
+- New site creation requires explicit owner/environment selection. No automatic per-site account. Existing sites and owners are untouched.
+- One owner may be used for multiple sites in the same environment, with explicit shared-permission disclosure; privileged/unregistered Linux accounts are blocked.
+- Adds migration pilot ZIP transfer: bounded static-only files, private temporary staging, per-file SHA-256 re-read, clean removal, no Nginx/DB/DNS/mail modifications. Includes a 2-file demo and an opt-in source exporter.
+- Unit tests, WAMM/CSRF access controls, archive security tests, Python exporter integration, Go vet, reproducible binary build, Ed25519 signing and GitHub publishing passed locally/CI.
+- VM deployment and behavior must still be verified through Test channel; Stable remains unchanged.
+
 ## 0.7.6-pilot · 10.12.2026
 - Replaces the misleading 32% animation with four observable update stages.
 - On two stable /healthz matches shows verified running version and stops animation; login through WAMM begins automatically after 8 seconds, with a cancel option.
