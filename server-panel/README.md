@@ -3,13 +3,14 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.7.5-pilot, read-only preview of an uploaded legacy-server inventory.
+- [Test channel](test.json) — 0.7.6-pilot, honest update/restart stages and WAMM handoff.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
 - [Binary 0.7.3-pilot](bin/felice-panel-0.7.3-pilot-linux-amd64) — installed and verified on the pilot VM by the owner; rollback target for 0.7.4.
 - [Binary 0.7.4-pilot](bin/felice-panel-0.7.4-pilot-linux-amd64) — server panel / service inventory verified by the owner on the pilot VM.
-- [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — signed Test release; SHA-256 `4c0c2367b2a3e4daea846e520fc42e670961ec1602dfce1a43b21794faeeddfa`.
+- [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — responds with the expected version on the pilot VM; final update status not evidenced by the screenshot.
+- [Binary 0.7.6-pilot](bin/felice-panel-0.7.6-pilot-linux-amd64) — signed Test release; SHA-256 `9c7609e7d707f99b7e69ffc11344086fd7f2aab5cf9399ecb5b095103347d5eb`.
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 
@@ -51,9 +52,19 @@ The initial 0.7.0-pilot was installed manually, so its recovery archive remains 
 
 ## Test release 0.7.5-pilot (10.12.2026)
 
-- **Test feed** now advertises 0.7.5-pilot. **Stable remains at 0.7.0-pilot.**
+- **Test feed** initially advertised 0.7.5-pilot. **Stable remains at 0.7.0-pilot.**
 - New **Migration** tab (/manage?tab=migration) accepts a privately held felice-legacy-inventory/v1 JSON file from the administrator's browser over existing local HTTPS, with WAMM session and CSRF validation. Input size is capped at 64 KB.
 - Preview groups www aliases with base domains, counts Apache/Nginx configurations, lists database **names without assigning ownership**, and flags DNS and mail dependencies as requiring separate planning.
 - The file is parsed in memory for the request, never saved to the VM or public repository, and never forwarded to the root agent. **It does not migrate websites, databases, SMTP/IMAP, certificates, DNS, settings, credentials or cron.**
 - Go tests/vet, private fixture checks, signed manifest verification and reproducible 0.7.4 base hash passed locally. No production secrets or inventory report are stored in GitHub.
 - [Verified GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48391206062). 0.7.5 VM installation and browser acceptance remain separate checks.
+
+## Test release 0.7.6-pilot (10.12.2026)
+
+- **Test feed** advertises 0.7.6-pilot; **Stable remains at 0.7.0-pilot**.
+- Fixes the misleading update overlay which previously kept showing a sweeping 32% progress indicator after two successful /healthz checks.
+- Replaces fictional percentage progress with four visible, factual stages: single CSRF-protected update command, restart/reconnect, two stable /healthz responses for target version, and WAMM login/record verification.
+- After expected version is observed twice, progress animations stop; the UI presents the verified running version and an 8-second cancellable redirect to /login. The server-side final status installed/rolled_back must still be confirmed after WAMM.
+- Lost POST responses are **never retried**; authentication/CSRF failures are shown as explicit warnings. Existing root-agent, updater, signature checks and site/service configuration are unchanged.
+- **Important upgrade edge case:** the 0.7.5 → 0.7.6 operation starts using the old 0.7.5 overlay. New behavior applies to an operation initiated from **installed 0.7.6+**. Do not retry an installation solely because the previous overlay is paused; use the WAMM login button to verify state.
+- Go tests/vet, browser Chromium simulations for reconnect and CSRF rejection, deterministic 0.7.5 base rebuild, offline Ed25519 verification, hash-pinned zstd reconstruction and [GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48476485488) succeeded. Production VM acceptance is pending.
