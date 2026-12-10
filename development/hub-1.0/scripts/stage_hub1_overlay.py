@@ -147,7 +147,7 @@ def build(result, pair, steps, refs, draft):
                                'agent_evidence.py','hub1_direct_reader.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py'],
-            'warning':'CRM entity30 native reader added; authorized same-database connection and warehouse mapping not production verified; no installation package built'}
+            'warning':'Native warehouse names, units and movements are read from CRM 27/29/30; code-only integration; no installation package or production deployment performed'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
 
