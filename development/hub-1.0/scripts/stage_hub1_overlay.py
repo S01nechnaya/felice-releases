@@ -117,7 +117,7 @@ def stage(target: Path) -> dict:
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
     shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
-    for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py','hub1_entity30_reader.py',
+    for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
@@ -146,7 +146,7 @@ def build(result, pair, steps, refs, draft):
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
                                'agent_evidence.py','hub1_direct_reader.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
-                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_entity30_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py'],
+                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py'],
             'warning':'CRM entity30 native reader added; authorized same-database connection and warehouse mapping not production verified; no installation package built'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
