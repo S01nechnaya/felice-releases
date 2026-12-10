@@ -103,7 +103,7 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(enhanced['hub1_inventory_history']['rows'][0]['unit'],'шт')
         self.assertFalse(enhanced['hub1_inventory_history']['can_execute'])
         code=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
-        self.assertIn('_hub1_management_view.attach_review(agent_management_priorities.build_priorities(result), result)',code)
+        self.assertIn("_hub1_management_view.attach_review(result['strategy_review'], result)",code)
         php=(Path(CANDIDATE)/'felice_hub/modules/agent/views/management_case.php').read_text(encoding='utf-8')
         self.assertEqual(php.count("require __DIR__.'/hub1_stock_history.php'"),1)
         self.assertIn('case_revision',php)
