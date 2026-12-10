@@ -23,7 +23,7 @@ def attach(readers):
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
-        native=read_entity30_movements(session,scope)
+        native=read_entity30_movements(session,scope,page_limit=100,max_pages=1)
         # Order/purchase context is optional: never hide an actual movement.
         context=read_stock_context(session,scope,native)
         output=dict(baseline)

@@ -82,6 +82,33 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertFalse(p['can_execute'])
 
 
+    def test_staged_native_history_renders_in_original_management_case(self):
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_management_view as view
+        from test_entity30_reader import SQLiteSession
+        raw={'domain':'inventory','source':'inventory',
+             'warehouses':['ЮГ'],
+             'periods':[{'from':'2026-09-01','to':'2026-09-30'}]}
+        parsed=management.scope_for_request(raw)
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(1)
+        session=readers.ReadSession(db.con,budget={'max_rows':2000,'max_queries':45,'per_query_rows':400})
+        native=readers.READERS['inventory.movements_saved'](session,parsed)
+        result={'execution':{'request_scope':parsed},'evidence':{'records':native['records']}}
+        old={'schema':'felice.management.priorities.v1','priorities':[],'headline':'Базовый обзор'}
+        enhanced=view.attach_review(old,result)
+        self.assertIn('hub1_inventory_history',enhanced)
+        self.assertEqual(enhanced['hub1_inventory_history']['rows'][0]['from'],'ЮГ')
+        self.assertEqual(enhanced['hub1_inventory_history']['rows'][0]['unit'],'шт')
+        self.assertFalse(enhanced['hub1_inventory_history']['can_execute'])
+        code=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
+        self.assertIn('_hub1_management_view.attach_review(agent_management_priorities.build_priorities(result), result)',code)
+        php=(Path(CANDIDATE)/'felice_hub/modules/agent/views/management_case.php').read_text(encoding='utf-8')
+        self.assertEqual(php.count("require __DIR__.'/hub1_stock_history.php'"),1)
+        self.assertIn('case_revision',php)
+        self.assertIn("$mcFormFields('management_decision')",php)
+
     def test_native_movement_reader_accepts_actual_baseline_normalized_scope_and_cursor(self):
         import agent_management as management
         import agent_management_readers as readers

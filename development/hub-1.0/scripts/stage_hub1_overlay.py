@@ -25,7 +25,8 @@ INJECTION = ('import agent_management_readers as readers\n'
              'import hub1_direct_reader as _hub1_direct_reader\n'
              '_hub1_direct_reader.attach(readers)\n'
              'import hub1_inventory_reader as _hub1_inventory_reader\n'
-             '_hub1_inventory_reader.attach(readers)\n')
+             '_hub1_inventory_reader.attach(readers)\n'
+             'import hub1_management_view as _hub1_management_view\n')
 
 
 def _hash(contents: bytes) -> str:
@@ -122,6 +123,7 @@ def stage(target: Path) -> dict:
                  'hub1_inventory_enhance.py','hub1_proposals.py',
                  'hub1_stock_context.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
+    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
     management=app/'agent_management.py'
     text=management.read_text(encoding='utf-8')
     if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
@@ -141,6 +143,11 @@ def stage(target: Path) -> dict:
         scope['entity30_after_id'] = raw_cursor
     return scope"""
     text = text.replace(cursor_anchor, cursor_hook, 1)
+    review_hook = "    result['strategy_review'] = agent_management_priorities.build_priorities(result)"
+    if text.count(review_hook) != 1:
+        raise RuntimeError('Published management proposal projection changed')
+    text = text.replace(review_hook,
+        "    result['strategy_review'] = _hub1_management_view.attach_review(agent_management_priorities.build_priorities(result), result)",1)
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')
@@ -156,6 +163,17 @@ def build(result, pair, steps, refs, draft):
     baseline = _hub1_legacy_build(result, pair, steps, refs, draft)
     return _hub1_enhance(baseline, result, draft=draft)
 ''',encoding='utf-8')
+    # Keep the existing PHP management card and its legacy decision buttons
+    # unchanged. Add one separate read-only history section.
+    view=target/'felice_hub/modules/agent/views/management_case.php'
+    html=view.read_text(encoding='utf-8')
+    anchor = "<?php endif;?>\n<?php if(is_string($mcProposal['action']??null)"
+    if html.count(anchor)!=1 or 'hub1_stock_history.php' in html:
+        raise RuntimeError('Published management-case PHP view changed')
+    html=html.replace(anchor,"<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n<?php if(is_string($mcProposal['action']??null)",1)
+    view.write_text(html,encoding='utf-8')
+    shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views/hub1_stock_history.php',
+                    view.parent/'hub1_stock_history.php')
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
@@ -163,7 +181,8 @@ def build(result, pair, steps, refs, draft):
                                'agent_evidence.py','hub1_direct_reader.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
-                               'hub1_stock_context.py'],
+                               'hub1_stock_context.py','hub1_management_view.py',
+                               'management_case.php','hub1_stock_history.php'],
             'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
