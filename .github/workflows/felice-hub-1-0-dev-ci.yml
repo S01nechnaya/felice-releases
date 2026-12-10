@@ -42,6 +42,7 @@ jobs:
           root=Path(os.environ['HUB1_CANDIDATE_DIR'])
           paths=[
               'felice_hub/classes/hub_v0979/management.php',
+              'felice_private/hub/app/agent_management_priorities.py',
               'felice_hub/modules/agent/views/management_case.php',
               'felice_hub/modules/agent/actions/index.php',
               'felice_hub/classes/hub_v080/repository.php',
@@ -53,7 +54,10 @@ jobs:
                   continue
               lines=path.read_text(encoding='utf-8',errors='replace').splitlines()
               print('===FELICE_SCHEMA_INSPECT===',rel,'LINES',len(lines))
-              if rel.endswith('management.php'):
+              if rel.endswith('agent_management_priorities.py'):
+                  for i,line in enumerate(lines[:230]):
+                      print('%04d'%(i+1),line[:360])
+              elif rel.endswith('management.php'):
                   print('BEGIN_CASE_MANAGER_FIRST_210')
                   for i,line in enumerate(lines[:210]):
                       print('%04d'%(i+1),line[:420])
