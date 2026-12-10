@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.7.6-pilot · 10.12.2026
+- Replaces the misleading 32% animation with four observable update stages.
+- On two stable /healthz matches shows verified running version and stops animation; login through WAMM begins automatically after 8 seconds, with a cancel option.
+- Distinguishes web-service health from final installed/rolled_back agent status, which requires WAMM reauthentication.
+- Does not retransmit update/rollback POST after dropped HTTP. CSRF/WAMM protections unchanged.
+- Browser tests cover server disconnect/recovery and rejected actions. Go tests/vet, deterministic binary rebuild and signature verification passed.
+- GitHub Actions published verified binary and signed Test feed; Stable unchanged. On-VM acceptance pending.
+
 ## 0.7.5-pilot · 10.12.2026
 - Adds administrator-only, read-only migration inventory preview via browser-uploaded JSON (max 64KB).
 - Validates input schema and content, groups main domains and www aliases and shows nginx/Apache counts, DB-name list and mail/DNS dependencies without presuming DB ownership.
