@@ -15,6 +15,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from agent_evidence import quantitative_demand, EvidenceError
+from hub1_entity30_reader import read_entity30_movements
 
 SCHEMA = 'felice.hub.inventory_verified_reader.v1'
 EVENT_TABLE = 'hub_inventory_verified_movements'
@@ -244,9 +245,24 @@ def attach(readers):
     def wrapped(session,scope):
         original=current(session,scope)
         results=read_verified_inventory(session,scope)
+        # Primary warehouse evidence is CRM entity 30, when already visible
+        # through the authorized HUB session; the normalized HUB journal is
+        # secondary and is NOT a prerequisite for native warehouse reads.
+        native=read_entity30_movements(session,scope)
         output=dict(original)
         output['hub1_inventory_verified']=results
+        output['hub1_native_entity30']=native
         records=list(output.get('records') or [])
+        for p in native:
+            for row in p.get('movements') or []:
+                records.append({'kind':'crm_entity30_movement',
+                    'source':'inventory','account_id':scope.get('account_id'),
+                    'account_external_id':scope.get('account_external_id'),
+                    'dataset':scope.get('dataset'),'object_id':row['product_id'],
+                    'period':p['period'],
+                    'provenance':{'kind':'crm_native_movement','table':'app_entity_30',
+                                  'invoice_relation':'app_related_items_30_31'},
+                    'data':row})
         for p in results:
             if p.get('status')!='verified':
                 continue

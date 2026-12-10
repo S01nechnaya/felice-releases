@@ -44,6 +44,50 @@ def _valid_record(r,scope):
     return True
 
 
+
+def native_movement_summary(records:list[dict],scope:dict) -> dict | None:
+    """Report typed CRM-30 movements without claiming complete import or unit.
+
+    This is independent of normalized-coverage tables. One raw movement ID is
+    counted once, including a transfer between two warehouses. It does NOT
+    manufacture product units, stock balances or purchase orders.
+    """
+    keys=set();records_found=[]
+    for r in records:
+        if not isinstance(r,dict) or r.get('kind')!='crm_entity30_movement' or r.get('source')!='inventory':
+            continue
+        if scope.get('account_id')!=r.get('account_id') or scope.get('dataset')!=r.get('dataset'):
+            continue
+        if r.get('provenance',{}).get('table')!='app_entity_30':continue
+        period=r.get('period')
+        if period not in (scope.get('periods') or []):continue
+        d=r.get('data')
+        if not isinstance(d,dict) or d.get('source_table')!='app_entity_30':continue
+        mid=d.get('movement_id')
+        if type(mid) is not int or mid<=0:continue
+        if not (d.get('warehouse_from') in scope.get('warehouses',[]) or
+                d.get('warehouse_to') in scope.get('warehouses',[])):continue
+        if scope.get('objects') and str(d.get('product_id')) not in {str(x) for x in scope['objects']}:
+            continue
+        key=(tuple(sorted(period.items())),mid)
+        if key in keys:continue
+        keys.add(key);records_found.append(d)
+    if not records_found:return None
+    by_type={str(code):sum(str(d.get('physical_type_code'))==str(code) for d in records_found)
+             for code in (4,5,6,7)}
+    demand=[d for d in records_found if d.get('demand_counted') is True
+            and d.get('physical_type_code')=='5'
+            and d.get('operation_meaning_code')=='150']
+    # Quantity here is an observed numeric amount; the product unit has not
+    # been verified in native entity 30 and aggregation across products invalid.
+    return {'source':'app_entity_30','movement_count_observed':len(records_found),
+            'movement_ids':[d['movement_id'] for d in records_found[:10]],
+            'by_physical_type':by_type,'observed_sale_issue_count':len(demand),
+            'verified_complete_history':False,'units_verified':False,
+            'current_stock_verified':False,'purchase_quantity':None,
+            'read_only':True,'can_execute':False,
+            'note':'Сохранены первичные движения (30) всех типов; учётная единица и полнота доступной истории не подтверждены.'}
+
 def enhance_inventory(built:dict,result:dict) -> dict:
     scope=(result.get('execution') or {}).get('request_scope') or {}
     if scope.get('domain')!='inventory' or scope.get('source')!='inventory':
@@ -51,9 +95,20 @@ def enhance_inventory(built:dict,result:dict) -> dict:
     records=(result.get('evidence') or {}).get('records') or []
     if not isinstance(records,list):
         return built
+    native=native_movement_summary(records,scope)
+    working=dict(built)
+    if native:
+        working['hub1_native_entity30_summary']=native
+        working['headline']=(f'Склад: в первичной сущности 30 прочитано {native["movement_count_observed"]} '
+            f'движений (приход: {native["by_physical_type"]["4"]}; '
+            f'расход: {native["by_physical_type"]["5"]}; '
+            f'перемещение: {native["by_physical_type"]["6"]}; '
+            f'ревизия: {native["by_physical_type"]["7"]}). '
+            'Это прочитанные записи, а не утверждение о полноте истории. '
+            +str(working.get('headline') or ''))
     good=[r for r in records if _valid_record(r,scope)]
     if not good:
-        return built
+        return working if native else built
     # The reader returns up to a bounded number of signals; do not infer a full ranking.
     candidates=[]
     for r in good:
@@ -70,7 +125,7 @@ def enhance_inventory(built:dict,result:dict) -> dict:
             'stock_verified':False,'purchase_quantity':None,'can_execute':False})
     candidates.sort(key=lambda x:(x['sku'],x['warehouse'],x['period']['from']))
     selected=candidates[:5]
-    result_built=dict(built)
+    result_built=dict(working)
     result_built['hub1_inventory_signals']=selected
     lead=next((x for x in selected if x['forecast_14d'] is not None),None)
     if lead:

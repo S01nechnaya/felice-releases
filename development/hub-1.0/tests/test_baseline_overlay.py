@@ -121,6 +121,46 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertNotIn('verified_direct_contacts',result)
         self.assertTrue(all(not v['is_confirmed_contacts'] for v in result['interim_marketing_signals']))
 
+    def test_native_entity30_reader_uses_existing_readsession(self):
+        from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
+        import agent_management_readers as old
+        import hub1_entity30_reader as native
+        db=NativeDB();self.addCleanup(db.con.close)
+        db.movement(1,'4','153','12',frm=None,dest='101')
+        db.movement(2,'5','150','4',frm='101')
+        db.movement(3,'6','', '8',frm='101',dest='102')
+        session=old.ReadSession(db.con,budget={'max_rows':2000,'max_queries':30,'per_query_rows':400})
+        result=native.read_entity30_movements(session,native_scope())
+        self.assertEqual(result[0]['status'],'observed_complete')
+        self.assertEqual(result[0]['movement_count'],3)
+        self.assertEqual(result[0]['customer_issue_quantity'],'4')
+        self.assertFalse(session.truncated)
+
+    def test_native_entity30_events_surface_in_existing_strategy(self):
+        import agent_hub1_strategy as original
+        import hub1_entity30_reader as native
+        from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
+        db=NativeDB();self.addCleanup(db.con.close)
+        db.movement(1,'5','150','3')
+        actual_scope=native_scope()
+        report=native.read_entity30_movements(db,actual_scope)[0]
+        records=[]
+        for k,r in enumerate(report['movements']):
+            records.append({'kind':'crm_entity30_movement','source':'inventory',
+                'account_id':actual_scope.get('account_id'),
+                'dataset':actual_scope['dataset'],'object_id':r['product_id'],
+                'period':report['period'],
+                'provenance':{'kind':'crm_native_movement','table':'app_entity_30'},
+                'data':r,'evidence_id':f'crm30-{k}'})
+        context={'execution':{'request_scope':actual_scope,'scope_hash':'unit-only',
+                'steps':[]},'evidence':{'records':records,'metrics':[]}}
+        draft=lambda *args: {'code':args[0], 'status':'draft'}
+        built=original.build(context,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        self.assertIn('первичной сущности 30',built['headline'])
+        self.assertEqual(built['hub1_native_entity30_summary']['by_physical_type']['5'],1)
+        self.assertIsNone(built['hub1_native_entity30_summary']['purchase_quantity'])
+        self.assertFalse(built['external_writes_performed'])
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)
