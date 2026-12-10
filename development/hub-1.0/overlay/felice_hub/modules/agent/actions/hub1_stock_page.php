@@ -28,7 +28,9 @@ try {
     $cases=$management->forJobs($questions);
     $case=$cases[$job]??null;
     if(!is_array($case))throw new DomainException('Не найдено исходное управленческое поручение.');
-    $scope=felice_hub1_history_scope($case,$uid,$job,$after,$proof,$csrf);
+    $secret=$_SESSION['felice_hub1_stock_paging_key']??null;
+    if(!is_string($secret)||!preg_match('/^[a-f0-9]{64}$/D',$secret))throw new DomainException('Сессия просмотра истории завершилась. Обновите страницу.');
+    $scope=felice_hub1_history_scope($case,$uid,$job,$after,$proof,$secret);
     if(!function_exists('db_query')||!function_exists('db_fetch_array'))
         throw new RuntimeException('Источник CRM недоступен.');
     $query=static function(string $sql):array {
@@ -44,7 +46,7 @@ try {
     $result=felice_hub1_stock_source($scope,$after,$query,50);
     $result['job_id']=$job;
     if($result['has_more']&&is_int($result['next_after_id'])){
-        $result['next_proof']=felice_hub1_history_signature($uid,$job,$scope['scope_hash'],$result['next_after_id'],$csrf);
+        $result['next_proof']=felice_hub1_history_signature($uid,$job,$scope['scope_hash'],$result['next_after_id'],$secret);
     }else{$result['next_proof']=null;}
     if(!headers_sent()){header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');}
     echo json_encode($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);

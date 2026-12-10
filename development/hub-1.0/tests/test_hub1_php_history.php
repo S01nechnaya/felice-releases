@@ -12,6 +12,7 @@ for($i=1;$i<=47;$i++){
         'quantity'=>'2','unit'=>'шт','invoices'=>['42'],'orders'=>['80']];
 }
 $canAsk=true;$jobId=987;$csrf='0123456789abcdef0123456789abcdef0123456789abcdef';$app_user=['id'=>77];
+$_SESSION=['felice_hub1_stock_paging_key'=>str_repeat('b',64)];
 function url_for($name){return '/agent/index?route='.rawurlencode($name);}
 $sr=['hub1_inventory_history'=>['schema'=>'felice.hub1.stock_history_ui.v1',
     'source'=>'app_entity_30','read_only'=>true,'can_execute'=>false,'rows'=>$rows,
@@ -29,7 +30,7 @@ must(!str_contains($output,'<script>alert(1)</script>'),'no source HTML executio
 must(!str_contains($output,'<form')&&!str_contains($output,'type="submit"'),'viewer must be read only');
 must(str_contains($output,'после ID 47'),'the server continuation pointer must be shown');
 must(str_contains($output,'data-hub1-load="1"'),'signed server continuation control must render for authorized case');
-$hmac=hash_hmac('sha256','77|987|'.str_repeat('a',64).'|47',$csrf);
+$hmac=hash_hmac('sha256','77|987|'.str_repeat('a',64).'|47',$_SESSION['felice_hub1_stock_paging_key']);
 must(str_contains($output,$hmac),'server continuation must have cursor signature');
 must(str_contains($output,'data-hub1-job="987"'),'continuation must be case-bound');
 $sr=['hub1_inventory_history'=>['schema'=>'unknown','rows'=>$rows]];

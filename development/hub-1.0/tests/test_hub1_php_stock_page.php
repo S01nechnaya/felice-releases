@@ -2,19 +2,19 @@
 /** Isolated no-CRM, no-network security tests for stock movement continuation. */
 require_once __DIR__.'/../overlay/felice_hub/modules/agent/actions/hub1_stock_page_lib.php';
 function must($v,string $why):void {if(!$v)throw new RuntimeException($why);}
-$uid=77;$job=987;$csrf='0123456789abcdef0123456789abcdef0123456789abcdef';$hash=str_repeat('a',64);
+$uid=77;$job=987;$csrf='0123456789abcdef0123456789abcdef0123456789abcdef';$secret=str_repeat('b',64);$hash=str_repeat('a',64);
 $case=['action'=>['proposal'=>['strategy_review'=>['hub1_inventory_history'=>[
     'schema'=>'felice.hub1.stock_history_ui.v1','source'=>'app_entity_30','read_only'=>true,
     'can_execute'=>false,'scope_hash'=>$hash,'warehouse_filter'=>['yug','raduga'],
     'product_filter'=>['27'],'periods'=>[['from'=>'2026-09-01','to'=>'2026-09-30']]
 ]]]]];
-$good=felice_hub1_history_signature($uid,$job,$hash,100,$csrf);
-$scope=felice_hub1_history_scope($case,$uid,$job,100,$good,$csrf);
+$good=felice_hub1_history_signature($uid,$job,$hash,100,$secret);
+$scope=felice_hub1_history_scope($case,$uid,$job,100,$good,$secret);
 must($scope['period']['from']==='2026-09-01','period preserved');
 must($scope['warehouses']===['yug','raduga'],'warehouses preserved');
 must($scope['products']===['27'],'product IDs preserved');
 foreach([
-    [77,987,101,$good,$csrf],[77,988,100,$good,$csrf],[77,987,100,$good,'wrong-secret'],
+    [77,987,101,$good,$secret],[77,988,100,$good,$secret],[77,987,100,$good,$csrf],
 ] as $t){
     $blocked=false;
     try{felice_hub1_history_scope($case,...$t);}catch(DomainException $e){$blocked=true;}

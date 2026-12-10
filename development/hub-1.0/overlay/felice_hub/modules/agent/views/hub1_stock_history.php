@@ -20,8 +20,16 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
     $hub1CanFetch=(!empty($canAsk)&&$hub1Job>0&&is_string($csrf??null)&&$csrf!==''&&
         is_int($hub1NextCursor)&&count((array)($hub1History['periods']??[]))===1&&
         preg_match('/^[a-f0-9]{64}$/D',$hub1ScopeHash));
-    $hub1Proof=$hub1CanFetch?hash_hmac('sha256',implode('|',[
-        (int)($app_user['id']??0),$hub1Job,$hub1ScopeHash,$hub1NextCursor]),(string)$csrf):'';
+    // Signature key is server-only and stored in CRM session, NOT the visible CSRF token.
+    if($hub1CanFetch && isset($_SESSION) && is_array($_SESSION)){
+        if(!is_string($_SESSION['felice_hub1_stock_paging_key']??null)||
+           !preg_match('/^[a-f0-9]{64}$/D',$_SESSION['felice_hub1_stock_paging_key'])){
+            $_SESSION['felice_hub1_stock_paging_key']=bin2hex(random_bytes(32));
+        }
+        $hub1Proof=hash_hmac('sha256',implode('|',[
+            (int)($app_user['id']??0),$hub1Job,$hub1ScopeHash,$hub1NextCursor]),
+            $_SESSION['felice_hub1_stock_paging_key']);
+    }else{$hub1Proof='';$hub1CanFetch=false;}
     $hub1PageUrl=$hub1CanFetch?url_for('felice_hub/agent/index'):'';
     // Static code, no dynamic business values interpolated into event handlers.
     $hub1Pager='(function(b,d){var r=b.closest("[data-hub1-history]");if(!r)return;'.
