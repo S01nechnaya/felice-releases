@@ -126,6 +126,21 @@ def stage(target: Path) -> dict:
     text=management.read_text(encoding='utf-8')
     if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
         raise RuntimeError('Published management reader import changed')
+    # Extend the actual 0.9.84 scope normalizer rather than relying on a fixture-only
+    # field. A continuation token is data scope, not an authority grant.
+    cursor_anchor = "positive_only=raw.get('positive_only') is True)\n    return scope"
+    if text.count(cursor_anchor) != 1 or text.count('def normalize_scope(request):') != 1:
+        raise RuntimeError('Published inventory scope normalization changed')
+    cursor_hook = """positive_only=raw.get('positive_only') is True)
+        raw_cursor = raw.get('entity30_after_id', 0)
+        if isinstance(raw_cursor, str) and raw_cursor.isdecimal() and len(raw_cursor) <= 19:
+            raw_cursor = int(raw_cursor)
+        if (type(raw_cursor) is not int or raw_cursor < 0 or raw_cursor > 9223372036854775807
+                or (raw_cursor > 0 and len(normalized) != 1)):
+            raise readers.ReadFailure('denied', 'invalid_movement_cursor', 'Некорректная страница истории склада.')
+        scope['entity30_after_id'] = raw_cursor
+    return scope"""
+    text = text.replace(cursor_anchor, cursor_hook, 1)
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')

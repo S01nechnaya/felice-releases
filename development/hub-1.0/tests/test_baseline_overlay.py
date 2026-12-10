@@ -82,6 +82,33 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertFalse(p['can_execute'])
 
 
+    def test_native_movement_reader_accepts_actual_baseline_normalized_scope_and_cursor(self):
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_entity30_reader as native
+        from test_entity30_reader import SQLiteSession
+        raw={'domain':'inventory','source':'inventory',
+             'warehouses':['ЮГ','Радуга'],
+             'periods':[{'from':'2026-09-01','to':'2026-09-30'}]}
+        parsed=management.scope_for_request(raw)
+        self.assertEqual(parsed['dataset'],'crm_hardware_materials')
+        self.assertEqual(parsed['warehouses'],['raduga','yug'])
+        self.assertEqual(parsed['entity30_after_id'],0)
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(1);db.movement(2);db.movement(3)
+        session=readers.ReadSession(db.con,budget={'max_rows':2000,'max_queries':40,'per_query_rows':400})
+        first=native.read_entity30_movements(session,parsed,page_limit=2,max_pages=1)[0]
+        self.assertEqual([x['movement_id'] for x in first['movements']],[1,2])
+        self.assertTrue(first['has_more'])
+        self.assertEqual(first['next_after_id'],2)
+        parsed2=management.scope_for_request({**raw,'entity30_after_id':str(first['next_after_id'])})
+        second=native.read_entity30_movements(session,parsed2,page_limit=2,max_pages=1)[0]
+        self.assertEqual([x['movement_id'] for x in second['movements']],[3])
+        self.assertFalse(second['has_more'])
+        for bad in (-1, 1.5, '2x', 2**64, True):
+            with self.assertRaises(readers.ReadFailure):
+                management.scope_for_request({**raw,'entity30_after_id':bad})
+
     def test_existing_readsession_with_native_crm_stock(self):
         import agent_management_readers as old
         import hub1_entity30_reader as n

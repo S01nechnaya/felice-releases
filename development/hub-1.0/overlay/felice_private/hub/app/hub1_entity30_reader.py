@@ -66,7 +66,7 @@ def _periods(scope:dict) -> list[tuple[str,str]]:
 
 def _scope(scope:dict):
     if (not isinstance(scope,dict) or scope.get('domain')!='inventory' or
-        scope.get('source')!='inventory' or scope.get('dataset') not in ('catalog','inventory')):
+        scope.get('source')!='inventory' or scope.get('dataset') not in ('crm_hardware_materials','catalog','inventory')):
         raise ValueError('scope')
     periods=_periods(scope)
     selected=scope.get('warehouses')
