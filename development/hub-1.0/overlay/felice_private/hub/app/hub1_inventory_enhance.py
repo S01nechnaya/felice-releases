@@ -88,6 +88,78 @@ def native_movement_summary(records:list[dict],scope:dict) -> dict | None:
             'read_only':True,'can_execute':False,
             'note':'Сохранены первичные движения (30) всех типов; учётная единица и полнота доступной истории не подтверждены.'}
 
+
+def native_product_warehouse_signals(records:list[dict],scope:dict,max_signals:int=5) -> list[dict]:
+    """Useful per-product evidence without claiming stock, unit or full ranking.
+
+    One physical transfer adds an outgoing leg to its source warehouse and an
+    incoming leg to its destination; its native movement_id is never duplicated
+    within the underlying movement history. All raw movements remain separate
+    evidence.records for the paginated detail view.
+    """
+    groups={};seen=set()
+    allowed=set(scope.get('warehouses') or [])
+    for r in records:
+        if not isinstance(r,dict) or r.get('kind')!='crm_entity30_movement':continue
+        if r.get('source')!='inventory' or r.get('dataset')!=scope.get('dataset') or r.get('account_id')!=scope.get('account_id'):continue
+        if (r.get('provenance') or {}).get('table')!='app_entity_30':continue
+        d=r.get('data')
+        if not isinstance(d,dict) or d.get('source_table')!='app_entity_30':continue
+        if r.get('period') not in (scope.get('periods') or []):continue
+        mid=d.get('movement_id');pid=str(d.get('product_id') or '').strip()
+        if type(mid) is not int or mid<=0 or not pid:continue
+        if scope.get('objects') and pid not in {str(x) for x in scope['objects']}:continue
+        event=(mid,tuple(sorted(r['period'].items())))
+        if event in seen:continue
+        seen.add(event)
+        origin=d.get('warehouse_from');dest=d.get('warehouse_to')
+        warehouses={x for x in (origin,dest) if x in allowed}
+        if not warehouses:continue
+        q=_n(d.get('quantity'))
+        for warehouse in warehouses:
+            key=(pid,warehouse)
+            item=groups.setdefault(key,{'product_id':pid,'article':d.get('article'),
+                'warehouse':warehouse,'records':0,'sale_issue_units_observed':Decimal(0),
+                'transfer_in_units':Decimal(0),'transfer_out_units':Decimal(0),
+                'receipt_units':Decimal(0),'return_units':Decimal(0),
+                'source_movement_ids':[], 'supplier_receipt_prices':[]})
+            item['records']+=1
+            if not item['article'] and d.get('article'):item['article']=d['article']
+            if len(item['source_movement_ids'])<20:item['source_movement_ids'].append(mid)
+            kind=d.get('movement_kind')
+            if q is not None:
+                if kind=='issue_to_customer' and origin==warehouse and d.get('demand_counted') is True:
+                    item['sale_issue_units_observed']+=q
+                elif kind=='transfer' and origin==warehouse:
+                    item['transfer_out_units']+=q
+                elif kind=='transfer' and dest==warehouse:
+                    item['transfer_in_units']+=q
+                elif kind=='supplier_receipt' and dest==warehouse:
+                    item['receipt_units']+=q
+                elif kind=='customer_return' and dest==warehouse:
+                    item['return_units']+=q
+            if kind=='supplier_receipt' and dest==warehouse:
+                price=_n(d.get('accounting_unit_price'))
+                if price is not None:
+                    item['supplier_receipt_prices'].append({'movement_id':mid,
+                        'day':d.get('movement_date'),'accounting_unit_price':str(price)})
+    signals=[]
+    for item in groups.values():
+        prices=sorted(item.pop('supplier_receipt_prices'),
+                      key=lambda x:(str(x['day']),x['movement_id']))
+        for k in ('sale_issue_units_observed','transfer_in_units','transfer_out_units',
+                  'receipt_units','return_units'):
+            item[k]=str(item[k])
+        item.update({'recent_supplier_receipt_price':prices[-1] if prices else None,
+                     'previous_supplier_receipt_price':prices[-2] if len(prices)>1 else None,
+                     'unit_verified':False,'stock_quantity':None,
+                     'forecast_14d':None,'forecast_30d':None,
+                     'purchase_quantity':None,'sample_limited':True,
+                     'can_execute':False,'source':'app_entity_30'})
+        signals.append(item)
+    signals.sort(key=lambda item:(-item['records'],item['product_id'],item['warehouse']))
+    return signals[:max_signals]
+
 def enhance_inventory(built:dict,result:dict) -> dict:
     scope=(result.get('execution') or {}).get('request_scope') or {}
     if scope.get('domain')!='inventory' or scope.get('source')!='inventory':
@@ -96,9 +168,11 @@ def enhance_inventory(built:dict,result:dict) -> dict:
     if not isinstance(records,list):
         return built
     native=native_movement_summary(records,scope)
+    product_signals=native_product_warehouse_signals(records,scope) if native else []
     working=dict(built)
     if native:
         working['hub1_native_entity30_summary']=native
+        working['hub1_native_product_warehouse_signals']=product_signals
         working['headline']=(f'Склад: в первичной сущности 30 прочитано {native["movement_count_observed"]} '
             f'движений (приход: {native["by_physical_type"]["4"]}; '
             f'расход: {native["by_physical_type"]["5"]}; '

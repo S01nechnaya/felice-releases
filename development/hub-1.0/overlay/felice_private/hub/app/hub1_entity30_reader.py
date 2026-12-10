@@ -197,6 +197,7 @@ def _record(row,window,scope,native,mode,tz,zone_trusted):
     kind,meaning=_native_type(row)
     product=_code(row.get('field_264'))
     qty=_decimal(row.get('field_265'))
+    unit_price=_decimal(row.get('field_266'))
     original=_code(row.get('field_270'))
     destination=_code(row.get('field_271'))
     day=_raw_to_day(row.get('field_277'),mode,tz)
@@ -219,6 +220,7 @@ def _record(row,window,scope,native,mode,tz,zone_trusted):
         'warehouse_to':wh_by_native.get(destination),
         'native_from_id':original or None,'native_to_id':destination or None,
         'unit':None,  # native 30 field unit has not been established
+        'accounting_unit_price':str(unit_price) if unit_price is not None and unit_price>=0 else None,
         'document_ids':[],
         'source_table':MOVEMENTS,'source_id':f'30:{raw_id}',
         'date_basis':'verified_native_zone' if mode=='iso_date' or zone_trusted else 'timezone_not_yet_verified',
@@ -311,8 +313,10 @@ def _read_one(session,window,native,objects,after_id,tz,zone_trusted,*,page_limi
     for _ in range(max_pages):
         params=[start,end]+ids+ids+objects+[last]
         try:
+            cols=session.columns(MOVEMENTS)
             rows,cut=session.query('SELECT id,field_264,field_265,field_267,field_270,field_271,field_277,field_906'+
-                (',field_711' if 'field_711' in session.columns(MOVEMENTS) else '')+
+                (',field_266' if 'field_266' in cols else '')+
+                (',field_711' if 'field_711' in cols else '')+
                 ' FROM `'+MOVEMENTS+'` WHERE '+where+order,params,limit=page_limit,
                 label='hub1_entity30_keyset_movements')
         except Exception:

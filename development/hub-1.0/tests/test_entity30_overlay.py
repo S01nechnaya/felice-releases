@@ -49,6 +49,23 @@ class NativeOverlayTests(unittest.TestCase):
         self.assertIsNone(info['purchase_quantity'])
         self.assertNotIn('прогноз',enriched['headline'].lower())
 
+    def test_native_per_product_warehouse_signals_from_primary_movements(self):
+        class R:READERS={'inventory.movements_saved':lambda s,sc:{'records':[]}}
+        h.attach(R)
+        details=R.READERS['inventory.movements_saved'](self.s,scope())
+        ctx={'execution':{'request_scope':scope()},
+             'evidence':{'records':[dict(x,evidence_id='native-test-'+str(i))
+                                    for i,x in enumerate(details['records'])]}}
+        signals=enh.enhance_inventory({'headline':'Было','priorities':[]},ctx)['hub1_native_product_warehouse_signals']
+        bywh={x['warehouse']:x for x in signals}
+        self.assertEqual(bywh['ЮГ']['sale_issue_units_observed'],'3')
+        self.assertEqual(bywh['ЮГ']['receipt_units'],'8')
+        self.assertEqual(bywh['ЮГ']['transfer_out_units'],'7')
+        self.assertEqual(bywh['Радуга']['transfer_in_units'],'7')
+        self.assertEqual(bywh['ЮГ']['recent_supplier_receipt_price']['accounting_unit_price'],'120')
+        self.assertIsNone(bywh['ЮГ']['purchase_quantity'])
+        self.assertFalse(bywh['ЮГ']['unit_verified'])
+
     def test_empty_source_no_synthetic_zero_management(self):
         s=SQLiteSession();self.addCleanup(s.con.close)
         report=h.read_entity30_movements(s,scope()) if hasattr(h,'read_entity30_movements') else []
