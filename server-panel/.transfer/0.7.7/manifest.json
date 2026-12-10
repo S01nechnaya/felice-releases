@@ -1,0 +1,11 @@
+{
+  "schema": "felice-panel-zstd-delta/v1",
+  "from_version": "0.7.6-pilot",
+  "to_version": "0.7.7-pilot",
+  "base_sha256": "9c7609e7d707f99b7e69ffc11344086fd7f2aab5cf9399ecb5b095103347d5eb",
+  "target_sha256": "ba29f1d37dfd2dfb70e9c46643270a7a2cf91a973a9ca7374148d76432d308ed",
+  "delta_sha256": "27c2b08494839ade702427a4caf23d5512e0405f62cfe6aa08163e92cb7892c2",
+  "delta_size": 804620,
+  "parts": 25,
+  "format": "zstd --patch-from=felice-panel-0.7.6-pilot-linux-amd64"
+}
