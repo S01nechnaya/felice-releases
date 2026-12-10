@@ -46,7 +46,9 @@ jobs:
               print('BASELINE-PHP',p.name,p.stat().st_size)
           for rel in ('felice_hub/modules/agent/views/management_case.php',
                       'felice_hub/modules/agent/views/index.php',
-                      'felice_hub/modules/agent/actions/index.php'):
+                      'felice_hub/modules/agent/views/question_renderer.php',
+                      'felice_hub/modules/agent/actions/index.php',
+                      'felice_private/hub/app/agent_management.py'):
               p=root/rel
               if not p.exists():continue
               lines=p.read_text(encoding='utf-8',errors='replace').splitlines()
@@ -54,7 +56,7 @@ jobs:
               if rel.endswith('management_case.php'):
                   for i,line in enumerate(lines[:800],1):print('%04d'%i,line[:450])
               else:
-                  keys=('management_case','management','case_','ajax','question','render')
+                  keys=('management_case','management','case_','ajax','question','render','request_scope','strategy_review','history','answer_meta','scope','allow','capabilit')
                   found={i for i,line in enumerate(lines) if any(k in line.lower() for k in keys)}
                   indexes=sorted({n for i in found for n in range(max(0,i-3),min(len(lines),i+5))})
                   for i in indexes[:300]:print('%04d'%(i+1),lines[i][:420])
