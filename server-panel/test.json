@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.5-pilot",
-    "sha256": "4c0c2367b2a3e4daea846e520fc42e670961ec1602dfce1a43b21794faeeddfa",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.5-pilot-linux-amd64",
-    "notes": "Перенос сайтов: безопасный просмотр JSON-инвентаризации со старого сервера через веб-интерфейс. Группировка доменов и www, проверка сервиса, баз данных и рисков. Без изменения сайтов, DNS, почты и служб."
+    "version": "0.7.6-pilot",
+    "sha256": "9c7609e7d707f99b7e69ffc11344086fd7f2aab5cf9399ecb5b095103347d5eb",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.6-pilot-linux-amd64",
+    "notes": "Обновление и откат: честные этапы, итог проверки /healthz, остановка индикатора и автоматический переход на вход WAMM. Без изменений сайтов и служб."
   },
-  "signature": "bDbXuCOrGU98S9G02Yqbuu7lclmHAe3pa1qL2PGINJBg4WHK+5mhmgA/i03BvxNwoRYCda1sWg2EJAKAfIMZCA=="
+  "signature": "xsVMNxO3ixeH9iNQk9qMgXwjESFB8OJrCVGkBGLAaUlLL2oQz6jB1HFzue/2jiR/oOHqoktILXqn6CDSoOX3AA=="
 }
