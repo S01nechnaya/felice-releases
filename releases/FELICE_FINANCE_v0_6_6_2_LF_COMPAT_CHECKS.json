@@ -1,0 +1,65 @@
+{
+  "release": "0.6.6.2",
+  "base_release": "0.6.6.1",
+  "archive": "FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_LF_COMPAT.tar.gz",
+  "archive_sha256": "79a0a020024b623f74d959800398e61c55c5ed5bade734b8cca78741a6fb088a",
+  "archive_size": 7061,
+  "manifest": "felice.control.v1",
+  "files": {
+    "felice_finance/application_top.php": {
+      "sha256": "0a293948b47c70f908629984f868a3f79f348318f901ccc38e649f3f78e76af9",
+      "size": 3684,
+      "before_sha256": "bc880ce2a33b11ecebf7e54dd12e15ef1a31ddde86479f565bc843dc9d1cb4de"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "8e7de83ceea183bbc21cf8509d40dc882b3579bcafd8347ae49a2d931753bd27",
+      "size": 10356,
+      "before_sha256": "39bd1fb97e87446d6819fd0dcb9af3aa5ae5e38aceef0a0e5112576ad9dcc8f0"
+    },
+    "felice_finance/modules/payment/actions/form.php": {
+      "sha256": "b0d212cf959e30b0790ce52cf55616770c50c1dae900eeebc31cdfcfc8309b20",
+      "size": 1718,
+      "before_sha256": "2df1327f10ee9eb553e53c7c683b5cf271036469e9c1d71503dbc47f44680e09"
+    },
+    "felice_finance/modules/payment/actions/submit.php": {
+      "sha256": "015b8c0e9413ea643a086d0a2d0c194e9a5323cb36981c64e093f782f56d70e7",
+      "size": 1547,
+      "before_sha256": "d14a6b58ff425a5d6eca77b4f5d30889b6a6a9cbe8176e395c1d9b5c82800b4c"
+    },
+    "felice_finance/classes/payment_csrf.php": {
+      "sha256": "8210a9722acb8a7a685c06fbf81a426957ab598252814f68bed65e64f90524c6",
+      "size": 2786,
+      "before_sha256": null
+    }
+  },
+  "correction": {
+    "changed": "only before_sha256 of form.php and submit.php in felice-control.json",
+    "file_contents_modified": 0,
+    "conversions": [
+      {
+        "file": "felice_finance/modules/payment/actions/form.php",
+        "from_crlf": "f3fee01f5dcb1a265bf5a45f77c882a255aea99f86c2e13b7b9045df46ce7927",
+        "to_lf": "2df1327f10ee9eb553e53c7c683b5cf271036469e9c1d71503dbc47f44680e09",
+        "original_size": 1467,
+        "lf_size": 1443
+      },
+      {
+        "file": "felice_finance/modules/payment/actions/submit.php",
+        "from_crlf": "f7040b5ef2ba518ad635c268d45bf6de5d6ceee59a3231f0f32bc4004fc7021e",
+        "to_lf": "d14a6b58ff425a5d6eca77b4f5d30889b6a6a9cbe8176e395c1d9b5c82800b4c",
+        "original_size": 1273,
+        "lf_size": 1253
+      }
+    ]
+  },
+  "validation": {
+    "tar_gz_parse": true,
+    "tar_entries": 6,
+    "all_payload_sha256_valid": true,
+    "all_existing_file_hashes_strict": true,
+    "actual_server_hashes_measured": false,
+    "live_install_tested": false,
+    "php_syntax_previously_checked": true,
+    "new_database_migration": false
+  }
+}
