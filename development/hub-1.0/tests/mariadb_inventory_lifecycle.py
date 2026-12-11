@@ -1,0 +1,209 @@
+"""Isolated MariaDB gate for the actual staged inventory host and case storage.
+
+The service exists only inside this CI job. The fixture never connects to
+a configured CRM or an advertising API. Unlike SQLite, this exercises
+MariaDB's statement-local timeout, collation, bound parameters and transactions.
+"""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+import pymysql
+
+APP = Path(os.environ['HUB1_CANDIDATE_DIR']) / 'felice_private/hub/app'
+sys.path.insert(0, str(APP))
+import agent_management as management
+import agent_management_host as host
+import agent_management_readers as readers
+import agent_management_cases as cases
+import hub1_entity30_reader as native
+import hub1_inventory_resume as resume
+
+
+class MariaDBInventoryLifecycle(unittest.TestCase):
+    def setUp(self):
+        # No production URL, configuration file, credentials or override is read.
+        self.con = pymysql.connect(host='127.0.0.1',
+            port=int(os.environ['HUB1_TEST_MARIADB_PORT']),
+            user='hub1_test', password='hub1_fixture_only',
+            database='hub1_test', charset='utf8mb4', autocommit=True,
+            cursorclass=pymysql.cursors.DictCursor, connect_timeout=5,
+            read_timeout=20, write_timeout=20)
+        self.addCleanup(self.con.close)
+        self.assertIn('mariadb', self.con.get_server_info().lower())
+        self.assertEqual(self.one(self.con, 'SELECT DATABASE() AS db', ())['db'], 'hub1_test')
+        # Minimal CRM and existing HUB storage columns used by the real modules.
+        # All rows are synthetic and the database is a fresh disposable service.
+        ddl = """
+        CREATE TABLE app_entity_29 (id INTEGER PRIMARY KEY, field_256 VARCHAR(100));
+        CREATE TABLE app_configuration (configuration_name VARCHAR(100), configuration_value VARCHAR(100));
+        CREATE TABLE app_global_lists_choices (id INTEGER, lists_id INTEGER, name VARCHAR(100));
+        CREATE TABLE app_entity_27 (id INTEGER PRIMARY KEY, field_235 VARCHAR(255),
+            field_236 VARCHAR(255), field_246 INTEGER, field_399 VARCHAR(100),
+            field_248 VARCHAR(100), field_718 VARCHAR(100), field_965 VARCHAR(100),
+            field_233 VARCHAR(100), field_237 VARCHAR(100));
+        CREATE TABLE app_entity_30 (id INTEGER PRIMARY KEY, field_264 VARCHAR(100),
+            field_265 VARCHAR(100), field_266 VARCHAR(100), field_267 VARCHAR(100),
+            field_270 VARCHAR(100), field_271 VARCHAR(100), field_277 BIGINT,
+            field_906 VARCHAR(100), field_711 VARCHAR(255))
+            DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        CREATE TABLE app_related_items_30_31 (entity_30_items_id INTEGER, entity_31_items_id INTEGER);
+        CREATE TABLE app_related_items_30_36 (entity_30_items_id INTEGER, entity_36_items_id INTEGER);
+        CREATE TABLE app_related_items_30_37 (entity_30_items_id INTEGER, entity_37_items_id INTEGER);
+        CREATE TABLE hub_agent_jobs (id BIGINT PRIMARY KEY, created_by INTEGER,
+            job_type VARCHAR(80), status VARCHAR(32), payload_json LONGTEXT);
+        CREATE TABLE hub_agent_strategy_memory (id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            domain VARCHAR(64), scope_key VARCHAR(190), campaign_key VARCHAR(190),
+            memory_type VARCHAR(80), title VARCHAR(512), hypothesis TEXT,
+            baseline_json LONGTEXT, action_json LONGTEXT, outcome_json LONGTEXT,
+            conclusion TEXT, status VARCHAR(32), confidence DECIMAL(8,4),
+            source_ref VARCHAR(190), created_by INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX owner_case (created_by,memory_type,source_ref));
+        CREATE TABLE hub_agent_action_log (id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            action_type VARCHAR(80), domain VARCHAR(64), scope_key VARCHAR(190),
+            actor_user_id INTEGER, autonomy_level INTEGER, status VARCHAR(32),
+            reason_text TEXT, evidence_json LONGTEXT, payload_json LONGTEXT, result_json LONGTEXT);
+        """
+        for statement in ddl.split(';'):
+            if statement.strip():
+                self.execute(statement)
+        self.execute("INSERT INTO app_entity_29 VALUES (101,'ЮГ'),(102,'Радуга')")
+        self.execute("INSERT INTO app_configuration VALUES ('CFG_APP_TIMEZONE','Asia/Yekaterinburg')")
+        self.execute("INSERT INTO app_global_lists_choices VALUES (108,12,'шт')")
+        self.execute("INSERT INTO app_entity_27 VALUES (27,'Петля мебельная','SKU-27',108,'шт','5','18','7','25','26')")
+        for i in range(42):
+            day = date(2026,9,1) + timedelta(days=i)
+            stamp = int(datetime.combine(day, datetime.min.time(), ZoneInfo('Asia/Yekaterinburg')).timestamp()) + 3600
+            self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (i+1, '27', '2', '120', '5', '101', None, stamp, '150', 'Sku-A' if i==0 else None))
+        self.request = {'domain':'inventory','source':'inventory','skill':'inventory','platform':'inventory',
+            'warehouses':['ЮГ'],'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        self.actor = {'user_id':1,'is_admin':True,'permissions':{}}
+        self.scope = management.scope_for_request(self.request)
+
+    def execute(self, sql, args=()):
+        with self.con.cursor() as cur:
+            return cur.execute(sql, args)
+
+    @staticmethod
+    def one(con, sql, args=()):
+        with con.cursor() as cur:
+            cur.execute(sql, args)
+            return cur.fetchone()
+
+    def many(self, sql, args=()):
+        with self.con.cursor() as cur:
+            cur.execute(sql, args)
+            return cur.fetchall()
+
+    def job(self, jid):
+        return self.one(self.con, 'SELECT * FROM hub_agent_jobs WHERE id=%s', (jid,))
+
+    def start_job(self, jid):
+        self.execute("INSERT INTO hub_agent_jobs VALUES (%s,1,'user_request','running','{}')", (jid,))
+        def checkpoint(snapshot):
+            payload = json.dumps({'management_run':snapshot}, ensure_ascii=False, default=str)
+            # Same ownership/status guard as the existing worker checkpoint.
+            self.assertEqual(self.execute("UPDATE hub_agent_jobs SET payload_json=%s WHERE id=%s AND created_by=%s AND status='running'",
+                (payload, jid, 1)), 1)
+        return checkpoint
+
+    def finish_job(self, jid):
+        self.assertEqual(self.execute("UPDATE hub_agent_jobs SET status='done' WHERE id=%s AND created_by=1 AND status='running'", (jid,)), 1)
+        return json.loads(self.job(jid)['payload_json'])['management_run']
+
+    def followup(self, cid, jid):
+        request = host.resume_owned_case(self.con, {'case_id':cid}, 1, 'Продолжи расчёт', self.actor,
+            dict(self.request, user_id=1, actor_context=self.actor, current_job_id=jid, intent='management_insight'))
+        self.assertEqual(management.scope_for_request(request), self.scope)
+        original = str(request.get('original_task_text') or request.get('original_text') or 'Продолжи расчёт')
+        request['task_contract'] = host.agent_contracts.build_contract(original, request)
+        request['tool_request_scope'] = host.agent_tool_adapters.request_scope(request)
+        return request
+
+    def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
+        movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
+        session = readers.ReadSession(self.con, budget={'max_rows':2000,'max_queries':45})
+        direct = native.read_entity30_movements(session, self.scope)[0]
+        self.assertTrue(session.native_timeout)
+        self.assertTrue(direct['complete_read'], direct)
+        self.assertEqual(direct['movement_count'], 42)
+        self.assertTrue(all(r['timeout_enforced'] for r in session.reads))
+        self.assertEqual(direct['movements'][0]['source_row']['field_711'], 'Sku-A')
+
+        # Use the actual dispatcher and durable result; only simulate an
+        # unavailable product catalog in the first analysis.
+        def no_catalog(session,movements,warnings):
+            warnings.add('product_lookup_not_available')
+        with patch.object(native, '_product_details', side_effect=no_catalog):
+            first = management.run_management(self.con,self.request,'Анализ склада',self.actor,{},
+                checkpoint=self.start_job(10))
+        self.assertEqual(management.validate_execution(first,self.scope,1), [])
+        stored = self.finish_job(10)
+        self.assertEqual(stored, first)
+        saved = cases.save_analysis(self.con,1,10,first,{'mode':'saved_only'})
+        cid = saved['id']
+        old = cases.load_case(self.con,cid,1)
+        self.assertEqual(old['baseline']['analysis_job_id'],10)
+        audit_count = self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_action_log')['n']
+        with self.assertRaises(cases.CaseAccessError):
+            cases.load_case(self.con,cid,2)
+
+        runtime = {'one':self.one}
+        bad_request = self.followup(cid,11)
+        # Simulate the reader's real prefix failure, not a bypass of the
+        # host validator or persistence. The original job remains retriable.
+        with patch.object(host,'_services',return_value={}), patch.object(native,'_prefix_matches',side_effect=RuntimeError('test read interruption')):
+            body, meta = host.handle(runtime,self.con,'Продолжи расчёт',bad_request,checkpoint=self.start_job(11))
+        bad = self.finish_job(11)
+        self.assertEqual(management.validate_execution(bad,self.scope,1),[])
+        self.assertTrue(meta['inventory_resume_checkpoint_preserved'])
+        self.assertFalse(meta.get('analysis_record_saved',False))
+        self.assertEqual(cases.load_case(self.con,cid,1),old)
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_action_log')['n'],audit_count)
+        self.assertEqual(json.loads(self.job(10)['payload_json'])['management_run'],stored)
+        self.assertFalse(any(r.get('kind')=='crm_entity30_movement' for r in bad['evidence']['records']))
+
+        # Second retry actually uses MariaDB prefix SQL and transactional case
+        # storage. The existing host may keep or create a card according to its
+        # proposal identity rules; either way the new completed job is retained.
+        good_request = self.followup(cid,12)
+        with patch.object(host,'_services',return_value={}):
+            body, meta = host.handle(runtime,self.con,'Продолжи расчёт',good_request,checkpoint=self.start_job(12))
+        good = self.finish_job(12)
+        self.assertEqual(management.validate_execution(good,self.scope,1),[])
+        self.assertTrue(meta['analysis_record_saved'])
+        self.assertFalse(meta.get('inventory_resume_checkpoint_preserved',False))
+        new = cases.load_case(self.con,meta['management_case_id'],1)
+        self.assertEqual(new['outcome']['latest_analysis']['analysis_job_id'],12)
+        marker = next(r['data'] for r in good['evidence']['records'] if r.get('kind')=='crm_entity30_page')
+        self.assertEqual(marker['resumed_verified_rows'],42)
+        self.assertEqual(marker['resume_job_id'],10)
+        signal = good['strategy_review']['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(signal['forecast']['expected_14d'],'28.00')
+        self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+        self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),movements_before)
+
+        # MariaDB's default case-insensitive PAD SPACE collation considers this
+        # value equal in a normal comparison. The raw-prefix guard must detect it.
+        self.execute("UPDATE app_entity_30 SET field_711=%s WHERE id=1",('sku-a ',))
+        self.assertEqual(self.one(self.con,"SELECT COUNT(*) AS n FROM app_entity_30 WHERE id=1 AND field_711=%s",('Sku-A',))['n'],1)
+        prior = resume._extract(stored,self.scope,10,1)
+        self.assertIsNotNone(prior)
+        fresh = native.read_entity30_movements(readers.ReadSession(self.con,
+            budget={'max_rows':2000,'max_queries':45}), self.scope,resume=prior['periods'])[0]
+        self.assertTrue(fresh['complete_read'],fresh)
+        self.assertEqual(fresh['resumed_verified_rows'],0)
+        self.assertIn('saved_prefix_changed_restarted',fresh['warnings'])
+        self.assertEqual(fresh['movements'][0]['source_row']['field_711'],'sku-a ')
+
+
+if __name__ == '__main__':
+    unittest.main()

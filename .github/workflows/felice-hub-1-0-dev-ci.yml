@@ -21,7 +21,20 @@ permissions:
 jobs:
   evidence-contracts:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: hub1_test
+          MARIADB_USER: hub1_test
+          MARIADB_PASSWORD: hub1_fixture_only
+          MARIADB_ROOT_PASSWORD: hub1_fixture_root_only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - name: Syntax
@@ -129,6 +142,14 @@ jobs:
         env:
           HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
         run: python3 -m unittest discover -s development/hub-1.0/tests -p 'test_*.py' -v
+      - name: MariaDB native inventory and owned checkpoint persistence
+        env:
+          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
+          HUB1_TEST_MARIADB_PORT: ${{ job.services.mariadb.ports[3306] }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/hub1-db-venv"
+          "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1
+          "$RUNNER_TEMP/hub1-db-venv/bin/python" development/hub-1.0/tests/mariadb_inventory_lifecycle.py -v
       - name: Guard update channel during development
         run: |
           python3 - <<'PY'
