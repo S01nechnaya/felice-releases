@@ -365,6 +365,10 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         signal = good['strategy_review']['hub1_native_product_warehouse_signals'][0]
         self.assertEqual(signal['forecast']['expected_14d'],'28.00')
         self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+        self.assertEqual(signal['abc']['class'],'A')
+        self.assertEqual(signal['abc']['cohort_customer_issue_quantity'],'84')
+        self.assertEqual(signal['abc']['quantity_share_percent'],'100.00')
+        self.assertEqual(signal['stock_coverage_days'],'9.00')
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),movements_before)
 
         self.assert_saved_cross_review()

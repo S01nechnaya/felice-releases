@@ -109,15 +109,23 @@ $hub1Cell=static function($v){return felice080_e(is_scalar($v)?(string)$v:'—')
 if($hub1Signals):?>
 <details class="felice-management-checks">
 <summary>Расход, прогноз и запас по товарам · <?php echo count($hub1Signals);?></summary>
-<p class="text-muted">Запас в днях и разрыв прогноза относительно текущего остатка без закупок и сроков поставки — не историческая оборачиваемость и не количество заказа. XYZ: вариация недельного расхода, минимум 8 полных недель; X ≤ 10%, Y ≤ 25%, Z &gt; 25%.</p>
+<p class="text-muted">Запас в днях и разрыв прогноза относительно текущего остатка без закупок и сроков поставки — не историческая оборачиваемость и не количество заказа. ABC — по количеству выдач клиентам за 28+ дней, отдельно по складу, периоду и единице, только по товарам выбранной истории (не денежный оборот и не весь каталог); границы 80/95%, одинаковые количества в одном классе. XYZ: вариация недельного расхода, минимум 8 полных недель; X ≤ 10%, Y ≤ 25%, Z &gt; 25%.</p>
 <div class="table-responsive"><table class="table table-condensed table-striped">
-<thead><tr><th>Товар</th><th>Склад / период</th><th>Расход</th><th>Текущий остаток</th><th>Запас, дней</th><th>Разрыв 14 / 30 дн.</th><th>XYZ</th><th>Изменение двух последних известных цен прихода</th></tr></thead><tbody>
+<thead><tr><th>Товар</th><th>Склад / период</th><th>Расход</th><th>Текущий остаток</th><th>Запас, дней</th><th>Разрыв 14 / 30 дн.</th><th>ABC</th><th>XYZ</th><th>Изменение двух последних известных цен прихода</th></tr></thead><tbody>
 <?php foreach($hub1Signals as $s):?>
 <tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?></td>
 <td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
 <td><?php echo $hub1Cell($s['sale_issue_units_observed']??null);?> <?php echo $hub1Cell($s['unit']??null);?><?php if(empty($s['read_complete'])||empty($s['data_quality']['valid_for_forecast']))echo ' (наблюдаемая часть)';?></td>
 <td><?php echo $hub1Cell($s['stock_quantity']??null);?></td><td><?php echo $hub1Cell($s['stock_coverage_days']??null);?></td>
 <td><?php echo $hub1Cell($s['forecast_stock_gap_14d']??null);?> / <?php echo $hub1Cell($s['forecast_stock_gap_30d']??null);?></td>
+<td><?php if(isset($s['abc']['class'])):?>
+<?php echo $hub1Cell($s['abc']['class']);?> · <?php echo $hub1Cell($s['abc']['quantity_share_percent']??null);?>%
+<small class="text-muted">(<?php echo $hub1Cell($s['abc']['cohort_product_count']??null);?> поз.; <?php echo $hub1Cell($s['abc']['cohort_customer_issue_quantity']??null);?> <?php echo $hub1Cell($s['abc']['unit']??null);?><?php if(!empty($s['abc']['filtered_products']))echo '; выбранные товары';?>)</small>
+<?php else:
+    $abcReasons=['fewer_than_28_days'=>'менее 28 дней','no_positive_customer_issue'=>'нет выдач клиентам',
+        'complete_valid_comparable_history_required'=>'нужна полная корректная история сопоставимых товаров'];
+    echo $hub1Cell($abcReasons[$s['abc_reason']??'']??null);
+endif;?></td>
 <td><?php echo $hub1Cell($s['xyz']['class']??null);?><?php if(isset($s['xyz']['complete_weeks']))echo ' · '.$hub1Cell($s['xyz']['complete_weeks']).' нед.';?></td>
 <td><?php if(isset($s['receipt_price_change']['change_percent']))echo $hub1Cell($s['receipt_price_change']['change_percent']).'% (№'.$hub1Cell($s['receipt_price_change']['previous']['movement_id']??null).' → №'.$hub1Cell($s['receipt_price_change']['latest']['movement_id']??null).')';else echo '—';?></td></tr>
 <?php endforeach;?></tbody></table></div></details>

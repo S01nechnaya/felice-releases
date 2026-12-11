@@ -146,4 +146,81 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(s['receipt_price_change']['previous']['movement_id'],1)
         self.assertEqual(s['receipt_price_change']['latest']['movement_id'],2)
 
+    def _abc_fixture(self):
+        # Four SKUs in pieces, one in sets; no mixing of units or sites.
+        for pid in (29,30,31,32):
+            self.db.con.execute("INSERT INTO app_entity_27 VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (pid,'ABC '+str(pid),'SKU-'+str(pid),108,'шт','5','18','7','25','26'))
+        for i,(pid,qty) in enumerate(((27,80),(29,15),(30,5),(31,0),(28,999)),1):
+            self.db.movement(i,qty=str(qty),prod=str(pid))
+        self.db.movement(6,'6','',qty='900',frm='101',dest='102',prod='32')
+        self.db.movement(7,qty='900',frm='102',prod='27')
+        return scope('2026-09-01','2026-10-12')
+
+    def test_quantity_abc_is_separate_by_unit_warehouse_and_scope(self):
+        sc=self._abc_fixture()
+        x=enhance_inventory(self.old,context(self.db,sc))
+        s={(p['product_id'],p['warehouse']):p for p in x['hub1_native_product_warehouse_signals']}
+        for pid,cls,share in [('27','A','80.00'),('29','B','15.00'),('30','C','5.00'),('32','C','0.00')]:
+            abc=s[(pid,'ЮГ')]['abc']
+            self.assertEqual((abc['class'],abc['quantity_share_percent']),(cls,share))
+            self.assertEqual(abc['cohort_customer_issue_quantity'],'100')
+        self.assertEqual(s[('28','ЮГ')]['abc']['cohort_customer_issue_quantity'],'999')
+        self.assertEqual(s[('27','Радуга')]['abc']['cohort_customer_issue_quantity'],'900')
+        filtered=enhance_inventory(self.old,context(self.db,scope('2026-09-01','2026-10-12',objects=['27'])))
+        self.assertTrue(all(p['abc']['filtered_products'] for p in filtered['hub1_native_product_warehouse_signals']))
+
+    def test_quantity_abc_ties_and_quality(self):
+        sc=self._abc_fixture()
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='10' WHERE id IN (2,3)")
+        x=enhance_inventory(self.old,context(self.db,sc))
+        s={p['product_id']:p for p in x['hub1_native_product_warehouse_signals'] if p['warehouse']=='ЮГ'}
+        self.assertEqual(s['29']['abc']['class'],'B')
+        self.assertEqual(s['30']['abc']['class'],'B')
+        self.assertEqual(s['29']['abc']['cumulative_share_percent'],'100.00')
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='invalid' WHERE id=2")
+        x=enhance_inventory(self.old,context(self.db,sc))
+        s={p['product_id']:p for p in x['hub1_native_product_warehouse_signals'] if p['warehouse']=='ЮГ'}
+        self.assertIsNone(s['27']['abc'])
+        self.assertIsNotNone(s['27']['forecast'])
+        self.assertEqual(s['28']['abc']['class'],'A')
+        # An unknown unit cannot be assigned to any unit-specific cohort.
+        self.db.con.execute("DELETE FROM app_entity_27 WHERE id=29")
+        x=enhance_inventory(self.old,context(self.db,sc))
+        self.assertTrue(all(p['abc'] is None for p in x['hub1_native_product_warehouse_signals'] if p['warehouse']=='ЮГ'))
+
+    def test_quantity_abc_incomplete_period_not_ranked(self):
+        sc=self._abc_fixture()
+        ctx=context(self.db,sc)
+        ctx['evidence']['records']=[r for r in ctx['evidence']['records'] if r['kind']!='crm_entity30_page']
+        s=enhance_inventory(self.old,ctx)['hub1_native_product_warehouse_signals']
+        self.assertTrue(all(p['abc'] is None for p in s))
+        short=enhance_inventory(self.old,context(self.db,scope('2026-09-01','2026-09-10')))
+        self.assertTrue(all(p['abc'] is None for p in short['hub1_native_product_warehouse_signals']))
+
+    def test_native_analytics_render_from_actual_report(self):
+        import json,os,subprocess
+        from datetime import date,timedelta
+        from hub1_management_view import attach_review
+        for i in range(63):
+            self.db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        self.db.movement(64,'4','153','8',frm=None,dest='101')
+        self.db.movement(65,'4','153','8',frm=None,dest='101')
+        self.db.con.execute("UPDATE app_entity_30 SET field_266='150' WHERE id=65")
+        sc=scope('2026-09-01','2026-11-02')
+        ctx=context(self.db,sc)
+        review=attach_review(enhance_inventory(self.old,ctx),ctx)
+        root=Path(os.environ['HUB1_CANDIDATE_DIR']) if os.environ.get('HUB1_CANDIDATE_DIR') else APP.parents[2]
+        view=root/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        result=subprocess.run(['php','-n','-d','error_reporting=E_ALL','-r',
+            'function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,"UTF-8");}'
+            '$sr=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);require $argv[1];',str(view)],
+            input=json.dumps(review,ensure_ascii=False),text=True,capture_output=True,timeout=20)
+        self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+        self.assertFalse(result.stderr,result.stderr)
+        for expected in ('<th>ABC</th>','A · 100.00%','X · 9 нед.','9.00','10.00 / 42.00',
+                         '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история'):
+            self.assertIn(expected,result.stdout)
+        self.assertNotIn('<form',result.stdout)
+
 if __name__=='__main__':unittest.main()

@@ -247,6 +247,60 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     return out[:max_signals] if max_signals is not None else out
 
 
+def _with_quantity_abc(signals,scope):
+    """ABC by customer-issue quantity, not turnover or money.
+    Rank only comparable warehouse/period/unit cohorts of the selected history.
+    An unknown unit can affect any cohort; a bad row with a known unit blocks
+    that unit's cohort. Equal quantities share a class (no arbitrary ID split).
+    """
+    cohorts={}; unknown_units=set()
+    for s in signals:
+        s['abc']=None
+        s['abc_reason']='complete_valid_comparable_history_required'
+        period=s['period']
+        bucket=(s['warehouse'],period['from'],period['to'])
+        if not s.get('unit') or 'unit_unknown' in s['data_quality']['reasons']:
+            unknown_units.add(bucket)
+            continue
+        cohorts.setdefault((bucket,s['unit']),[]).append(s)
+    for (bucket,unit),items in cohorts.items():
+        values=[_decimal(s['sale_issue_units_observed']) for s in items]
+        if (bucket in unknown_units or not all(s['read_complete'] and
+                s['data_quality']['valid_for_forecast'] for s in items) or
+                any(v is None or v<0 for v in values)):
+            continue
+        days=(date.fromisoformat(bucket[2])-date.fromisoformat(bucket[1])).days+1
+        if days<28:
+            for s in items:s['abc_reason']='fewer_than_28_days'
+            continue
+        total=sum(values,Decimal(0))
+        if total<=0:
+            for s in items:s['abc_reason']='no_positive_customer_issue'
+            continue
+        ordered=sorted(zip(values,items),key=lambda pair:-pair[0])
+        cumulative=Decimal(0)
+        # Threshold-crossing quantities remain in the class they enter;
+        # equal quantities are classified together, even across a threshold.
+        pos=0
+        while pos<len(ordered):
+            qty=ordered[pos][0]
+            end=pos+1
+            while end<len(ordered) and ordered[end][0]==qty:end+=1
+            previous=cumulative
+            cumulative+=qty*(end-pos)
+            cls=('C' if qty==0 else 'A' if previous<total*Decimal('0.80')
+                 else 'B' if previous<total*Decimal('0.95') else 'C')
+            for _,s in ordered[pos:end]:
+                s['abc']={'class':cls,'quantity_share_percent':str((qty/total*100).quantize(Decimal('0.01'))),
+                    'cumulative_share_percent':str((cumulative/total*100).quantize(Decimal('0.01'))),
+                    'cohort_customer_issue_quantity':str(total),'cohort_product_count':len(items),
+                    'unit':unit,'history_days':days,'filtered_products':bool(scope.get('objects')),
+                    'method':'customer_issue_quantity_80_95_ties_before_boundary'}
+                s['abc_reason']=None
+            pos=end
+    return signals
+
+
 def native_group_totals(signals):
     """Separate group/subgroup, warehouse, period and unit; never mix units.
     Membership is from the observed movement history, not a catalog census.
@@ -347,6 +401,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     if not summary:return built
     orders,purchases,context_page=_native_orders_and_purchases(records,scope)
     signals=_with_crm_documents(native_product_warehouse_signals(records,scope),orders,purchases)
+    _with_quantity_abc(signals,scope)
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
