@@ -382,6 +382,39 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(p['confirmed_remaining_quantity'],'0')
         self.assertIn('Рассмотреть пополнение',report['priorities'][0]['action'])
         self.assertNotIn('Сверить имеющуюся закупку',report['priorities'][0]['action'])
+    def test_replenishment_and_holdouts_from_real_native_rows(self):
+        from datetime import date,timedelta
+        self._purchase_fixture()
+        self.db.con.execute('DELETE FROM app_entity_30')
+        self.db.con.execute('DELETE FROM app_entity_53 WHERE id IN (201,202,203)')
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='18',field_248='5' WHERE id=27")
+        for i in range(60):
+            self.db.movement(i+1,qty='2' if i<30 else '4',
+                day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        sc=scope('2026-09-01','2026-10-30',warehouses=['ЮГ'])
+        result=enhance_inventory(self.old,context(self.db,sc))
+        s=result['hub1_native_product_warehouse_signals'][0]
+        p=s['replenishment_scenario']
+        self.assertEqual(p['required_to_keep_threshold_14d'],'29.00')
+        self.assertEqual(p['required_to_keep_threshold_30d'],'77.00')
+        self.assertEqual(p['days_until_below_threshold'],5)
+        self.assertEqual(p['reasons'],['supplier_lead_time_missing'])
+        self.assertIsNone(p['purchase_quantity'])
+        self.assertIsNone(p['order_date'])
+        self.assertEqual(result['priorities'][0]['hub1_proposal']['replenishment_scenario'],p)
+        self.assertIn('Подготовить пополнение',result['priorities'][0]['action'])
+        b={x['days']:x for x in s['forecast']['backtests']}
+        self.assertEqual(b[30]['training_period'],{'from':'2026-09-01','to':'2026-09-30'})
+        self.assertEqual(b[30]['actual_period'],{'from':'2026-10-01','to':'2026-10-30'})
+        self.assertEqual(b[30]['predicted_quantity'],'60.00')
+        self.assertEqual(b[30]['actual_quantity'],'120')
+        self.assertEqual(b[30]['signed_error_actual_minus_forecast'],'60.00')
+        self.assertEqual(b[30]['error_cause'],'not_established')
+        self.assertEqual(s['forecast']['backtest'],b[14])
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='bad' WHERE id=1")
+        s=enhance_inventory(self.old,context(self.db,sc))['hub1_native_product_warehouse_signals'][0]
+        self.assertIsNone(s['forecast'])
+        self.assertIsNone(s['replenishment_scenario']['required_to_keep_threshold_14d'])
     def test_native_analytics_render_from_actual_report(self):
         import json,os,subprocess
         from datetime import date,timedelta
@@ -412,7 +445,10 @@ class ManagementTests(unittest.TestCase):
                          '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история',
                          'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной',
                          'Открытые закупочные заявки по товарам','Подтверждено (план)','25 шт',
-                         'Нет фактического количества получения по строке закупки','02.01.2027'):
+                         'Нет фактического количества получения по строке закупки','02.01.2027',
+                         'Условная потребность в пополнении','15.00 / 47.00',
+                         'Неизвестен срок новой поставки','Необходимо сверить открытые закупки',
+                         '30 дн. (2026-10-04 — 2026-11-02): прогноз 60.00, факт 60, отклонение 0.00'):
             self.assertIn(expected,result.stdout)
         self.assertNotIn('<form',result.stdout)
 

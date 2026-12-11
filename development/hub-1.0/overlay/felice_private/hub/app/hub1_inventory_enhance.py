@@ -7,7 +7,7 @@ Pagination is a viewing detail and must be displayed distinctly from data facts.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 import re
 
 from hub1_entity30_reader import BALANCE_NUMBER_PATTERN
@@ -98,17 +98,25 @@ def _forecast(daily:dict,period:dict):
         total=sum((_decimal(v) or Decimal(0) for v in daily.values()),Decimal(0))
         rate=total/Decimal(count)
         val=lambda n:str((rate*Decimal(n)).quantize(Decimal('0.01')))
-        backtest=None
-        if count>=42:
-            cutoff=last-timedelta(days=13)
+        backtests=[]
+        for horizon in (14,30):
+            # Hold-out uses only days before the test window (28+ training days).
+            if count<horizon+28:continue
+            cutoff=last-timedelta(days=horizon-1)
             before=(cutoff-first).days
             training=sum((v for d,v in daily.items() if date.fromisoformat(d)<cutoff),Decimal(0))
-            predicted=training/Decimal(before)*Decimal(14)
+            predicted=training/Decimal(before)*Decimal(horizon)
             actual=sum((v for d,v in daily.items() if date.fromisoformat(d)>=cutoff),Decimal(0))
-            backtest={'days':14,'predicted_quantity':val(0) if before<1 else str(predicted.quantize(Decimal('0.01'))),
-                      'actual_quantity':str(actual),'absolute_error':str(abs(predicted-actual).quantize(Decimal('0.01')))}
+            error=actual-predicted
+            backtests.append({'days':horizon,'training_period':{'from':first.isoformat(),'to':(cutoff-timedelta(days=1)).isoformat()},
+                'actual_period':{'from':cutoff.isoformat(),'to':last.isoformat()},
+                'training_days':before,'predicted_quantity':str(predicted.quantize(Decimal('0.01'))),
+                'actual_quantity':str(actual),'signed_error_actual_minus_forecast':str(error.quantize(Decimal('0.01'))),
+                'absolute_error':str(abs(error).quantize(Decimal('0.01'))),
+                'error_cause':'not_established','method':'historical_holdout_not_live_forecast'})
         return {'model':'daily_average_from_crm_entity30','days':count,
-                'expected_14d':val(14),'expected_30d':val(30),'backtest':backtest}
+                'expected_14d':val(14),'expected_30d':val(30),
+                'backtest':next((b for b in backtests if b['days']==14),None),'backtests':backtests}
     except (ValueError,TypeError,KeyError,InvalidOperation,ZeroDivisionError):return None
 
 
@@ -538,6 +546,46 @@ def _purchase_plan(rows, unit, complete):
         'can_execute':False}
 
 
+def _replenishment_scenario(signal):
+    """Conditional requirement against today's CRM stock, not an order.
+
+    52/53 planned receipt dates are not a new supplier lead time; no
+    unreceived confirmed quantity can be derived from a positive plan.
+    """
+    plan=signal['purchase_plan']
+    stock,critical=_decimal(signal.get('stock_quantity')),_decimal(signal.get('critical_stock'))
+    forecast=signal.get('forecast')
+    out={'method':'current_stock_plus_catalog_threshold_14_30',
+         'required_to_keep_threshold_14d':None,'required_to_keep_threshold_30d':None,
+         'days_until_below_threshold':None,'purchase_quantity':None,'order_date':None,
+         'supplier_lead_time_days':None,'reasons':['supplier_lead_time_missing'],
+         'can_execute':False,'conditional_no_receipts':True}
+    if not plan['quantities_complete']:
+        out['reasons'].append('purchase_context_incomplete')
+    elif any(_decimal(q)>0 for q in plan['planned_quantities'].values()):
+        out['reasons'].append('open_purchase_plan_needs_reconciliation')
+    if not forecast:
+        out['reasons'].append('complete_valid_forecast_required')
+    if stock is None or stock<0 or critical is None or critical<0:
+        out['reasons'].append('stock_or_threshold_unknown_or_invalid')
+    if not forecast or stock is None or stock<0 or critical is None or critical<0:
+        return out
+    # Use unrounded rate, not already rounded displayed 14/30 values.
+    rate=_decimal(signal['sale_issue_units_observed'])/Decimal(forecast['days'])
+    if rate<0:
+        out['reasons'].append('negative_customer_demand')
+        return out
+    for horizon in (14,30):
+        out[f'required_to_keep_threshold_{horizon}d']=str(
+            max(critical+rate*Decimal(horizon)-stock,Decimal(0)).quantize(Decimal('0.01')))
+    if stock<critical:
+        out['days_until_below_threshold']=0
+    elif rate>0:
+        # First whole-day close strictly below the threshold.
+        out['days_until_below_threshold']=int(((stock-critical)/rate).to_integral_value(rounding=ROUND_FLOOR))+1
+    return out
+
+
 def _with_crm_documents(signals,orders,purchases,context_page=None):
     by_key={}
     for kind,items in (('orders',orders),('purchases',purchases)):
@@ -565,6 +613,7 @@ def _with_crm_documents(signals,orders,purchases,context_page=None):
         else:
             s['below_critical_stock']=None
             s['gap_to_critical_stock']=None
+        s['replenishment_scenario']=_replenishment_scenario(s)
         s['read_only']=True
     return signals
 
@@ -645,6 +694,8 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         # Prefer actual catalog critical-stock alerts; otherwise reported sales.
         first=next((x for x in signals if x['below_critical_stock'] is True),None)
         if first is None:
+            first=next((x for x in signals if (_decimal(x['replenishment_scenario']['required_to_keep_threshold_14d']) or Decimal(0))>0),None)
+        if first is None:
             first=next((x for x in signals if _decimal(x['sale_issue_units_observed']) and
                         _decimal(x['sale_issue_units_observed'])>0),signals[0])
         stock_gap=first.get('gap_to_critical_stock')
@@ -653,6 +704,8 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         plan=first['purchase_plan']
         open_ids=sorted({str(row['purchase_id']) for row in plan['lines']
                          if row['state'] in ('sent','confirmed','unknown') and row.get('purchase_id') is not None})
+        scenario=first['replenishment_scenario']
+        forecast_risk=(_decimal(scenario['required_to_keep_threshold_14d']) or Decimal(0))>0
         if first.get('below_critical_stock') is True and open_ids:
             action=(f'Сверить имеющуюся закупку №{open_ids[0]}: '
                     f'{item_name} — {first["warehouse"]} '
@@ -660,11 +713,19 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         elif first.get('below_critical_stock') is True:
             action=(f'Рассмотреть пополнение: {item_name} — {first["warehouse"]} '
                     f'(остаток ниже порога на {stock_gap} {first.get("unit") or "ед."})')
+        elif forecast_risk:
+            action=(f'{"Сверить имеющуюся закупку №"+open_ids[0] if open_ids else "Подготовить пополнение"}: '
+                    f'{item_name} — {first["warehouse"]} (риск снижения ниже порога за 14 дней)')
         else:
             action=f'Проверить спрос и остатки: {item_name} — {first["warehouse"]}'
         reason=('Движения, остатки и критический порог — из CRM; '
                 f'в текущей выборке закупочных позиций: {observed_purchases}. '
                 'Согласованное количество новой закупки не рассчитывалось.')
+        if scenario['required_to_keep_threshold_14d'] is not None:
+            reason+=(f' При отсутствии новых поступлений для сохранения критического остатка '
+                     f'требуется дополнительно {scenario["required_to_keep_threshold_14d"]} / '
+                     f'{scenario["required_to_keep_threshold_30d"]} {first.get("unit")} за 14 / 30 дней. '
+                     'Это условная потребность, не объём заказа; срок новой поставки неизвестен.')
         if plan['quantities_complete']:
             reason+=f' Подтверждено по заявкам (заказано минус отменено): {plan["planned_quantities"]["confirmed"]} {first.get("unit") or "ед."}. Это план, не факт остатка поставки.'
         if plan['remaining_reason']=='received_quantity_and_exact_receipt_link_missing':
@@ -701,6 +762,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                     'purchase_line_ids':list(first.get('purchase_line_ids') or []),
                     'purchase_document_ids':list(first.get('purchase_document_ids') or []),
                     'purchase_plan':plan,
+                    'replenishment_scenario':scenario,
                     'purchase_quantity':None,'approval_status':'not_requested',
                     'execution_status':'not_started','can_execute':False}})
         previous=[dict(x) for x in (working.get('priorities') or [])
