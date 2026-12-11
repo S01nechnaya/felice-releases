@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.7-pilot",
-    "sha256": "ba29f1d37dfd2dfb70e9c46643270a7a2cf91a973a9ca7374148d76432d308ed",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.7-pilot-linux-amd64",
-    "notes": "Пользователи сайтов: ручное создание Linux-владельцев test/production и выбор при создании сайтов без пользователя на каждый домен. Перенос: изолированный тест статических ZIP, SHA-256 и удаление временных файлов. Сайты, БД, почта, DNS не меняются."
+    "version": "0.7.8-pilot",
+    "sha256": "cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.8-pilot-linux-amd64",
+    "notes": "Резервные снимки v1: AES-256-GCM, SHA-256, контроль манифеста, тестовое восстановление. Рефакторинг: ускорены страницы, усилена безопасность. Пока только синтетические данные, без настоящего felice.ru и БД."
   },
-  "signature": "VVx6DvlHsnGrMG+otsrpgeIe7+CtA7zXgiKPmfbm9RSQlBB2ouuSbJIndeE+dUW7Vjl+aBRmNhFu3n4NsiMqAg=="
+  "signature": "oVvjUdcKvbjTdSianVtsMG4WhzXH6HTyGqp0jScUufcEUq1ekjFTA0j/VAc4iJFk5it6znirP/f6KvREgF37Aw=="
 }
