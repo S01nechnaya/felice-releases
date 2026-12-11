@@ -156,6 +156,30 @@ echo $hub1Cell($reasons[$p['reason']??'']??(!empty($p['complete_supplier_breakdo
 if(!empty($p['unknown_quantity_or_unit_count']))echo '; неизвестное количество/единица: '.$hub1Cell($p['unknown_quantity_or_unit_count']);
 ?></td></tr>
 <?php endforeach;?></tbody></table></div></details>
+<?php endif;
+$hub1PurchaseRows=[];
+foreach($hub1Signals as $s){
+    $p=$s['purchase_plan']??null;
+    if(is_array($p))$hub1PurchaseRows[($s['product_id']??'').'|'.($s['warehouse']??'')]=[$s,$p];
+}
+if($hub1PurchaseRows):?>
+<details class="felice-management-checks">
+<summary>Открытые закупочные заявки по товарам</summary>
+<p class="text-muted">Текущий снимок документов 52/53, не итог за период. Заказано минус отменено — план; черновики, отправленные и подтверждённые заявки разделены. Дата по позиции ожидаемая, не факт поступления. Подтверждённое количество не вычитается из потребности без факта получения по строке.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар / склад</th><th>Черновики</th><th>Отправлено</th><th>Подтверждено (план)</th><th>Осталось получить по подтверждённым</th><th>Состояние и даты заявок</th></tr></thead><tbody>
+<?php foreach($hub1PurchaseRows as [$s,$p]):?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['warehouse']??null);?></td>
+<?php foreach(['draft','sent','confirmed'] as $state):?><td><?php echo $hub1Cell($p['planned_quantities'][$state]??'Неизвестно');?> <?php echo $hub1Cell($p['unit']??null);?></td><?php endforeach;?>
+<td><?php echo $hub1Cell($p['confirmed_remaining_quantity']??'Неизвестно');?>
+<?php if(!empty($p['remaining_reason'])):
+$purchaseReasons=['purchase_documents_incomplete'=>'Документы прочитаны не полностью','purchase_data_invalid'=>'Неизвестные статус, количество или единица','received_quantity_and_exact_receipt_link_missing'=>'Нет фактического количества получения по строке закупки'];
+echo '<small class="text-muted"> · '.$hub1Cell($purchaseReasons[$p['remaining_reason']]??$p['remaining_reason']).'</small>';endif;?></td>
+<td><?php foreach((array)($p['lines']??[]) as $line):
+if(!is_array($line))continue;?>
+<div>№<?php echo $hub1Cell($line['purchase_id']??null);?> / строка №<?php echo $hub1Cell($line['line_id']??null);?> · <?php echo $hub1Cell($line['status_name']??'Неизвестный статус');?> · <?php echo $hub1Cell($line['net_planned_quantity']??null);?> <?php echo $hub1Cell($line['ordered_unit']??null);?> · ожидается <?php echo $hub1Cell($line['expected_date']??null);?></div>
+<?php endforeach;?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
 <?php endif;if($hub1Groups):?>
 <details class="felice-management-checks">
 <summary>Группы и подгруппы по складам · <?php echo count($hub1Groups);?></summary>

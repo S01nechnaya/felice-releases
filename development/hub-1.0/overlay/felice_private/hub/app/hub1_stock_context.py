@@ -55,6 +55,7 @@ def _result(status='ok',reason='existing_crm_documents',**extra):
     return {'schema':SCHEMA,'status':status,'reason':reason,'read_only':True,
             'external_writes_performed':False,'can_execute':False,'snapshot_not_period_total':True,
             'orders':[],'purchases':[],'order_lines_more':False,'purchase_lines_more':False,
+            'purchase_read_complete':False,
             **extra}
 
 
@@ -159,19 +160,24 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
             rows,more,reason=_read_document_lines(session,products,warehouse_ids,
                 query_for_batch,'line_id','crm_native_purchases_for_selected_products',limit)
             result['purchase_lines_more']=more
+            result['purchase_read_complete']=not more and reason is None
             if reason:issue.append('purchase_lines_'+reason)
             result['purchases']=[{'line_id':r.get('line_id'),'purchase_id':r.get('parent_item_id'),
                   'product_id':_text(r.get('field_1083')),
                   'warehouse':names.get(_text(r.get('field_1063'))),
                   'warehouse_id':_text(r.get('field_1063')),
                   'ordered_quantity':_quantity(r.get('field_1087')),
+                  'ordered_unit':_text(r.get('field_1086')) or None,
                   'canceled_quantity':_quantity(r.get('field_1088')),
                   'agreed_unit_price':_quantity(r.get('field_1089')),
                   'status_code':_text(r.get('field_1065')),'status_name':None,
                   'expected_receipt_date':_date(r.get('field_1066'),tz),
-                  'line_receipt_date':_date(r.get('field_1091'),tz),
+                  # 53/1091 is a planned date, not a received-stock fact.
+                  'line_expected_receipt_date':_date(r.get('field_1091'),tz),
+                  'line_receipt_date':None,
                   'source_table':PURCHASE_LINES} for r in rows]
     except Exception:
+        result['purchase_read_complete']=False
         issue.append('purchase_lines_read_error')
 
     names_by_code=_choices(session,[(604,x['status_code']) for x in result['orders']]+

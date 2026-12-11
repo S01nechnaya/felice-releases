@@ -258,10 +258,80 @@ class ManagementTests(unittest.TestCase):
         short=enhance_inventory(self.old,context(self.db,scope('2026-09-01','2026-09-10')))
         self.assertTrue(all(p['abc'] is None for p in short['hub1_native_product_warehouse_signals']))
 
+    def _purchase_fixture(self):
+        self.db.con.executescript("""
+            CREATE TABLE app_entity_52(id INTEGER PRIMARY KEY,field_1063 TEXT,field_1065 INTEGER,field_1066 BIGINT);
+            CREATE TABLE app_entity_53(id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+              field_1083 TEXT,field_1086 TEXT,field_1087 TEXT,field_1088 TEXT,field_1089 TEXT,field_1091 BIGINT);
+            CREATE TABLE app_fields_choices(id INTEGER,fields_id INTEGER,name TEXT);
+            INSERT INTO app_fields_choices VALUES
+                (160,1065,'Черновик'),(161,1065,'Отправлена поставщику'),(162,1065,'Подтверждена'),
+                (163,1065,'Закрыта'),(164,1065,'Отменена');
+            INSERT INTO app_entity_52 VALUES
+                (91,'101',160,0),(92,'101',161,0),(93,'101',162,1798761600),
+                (94,'101',163,0),(95,'101',164,0),(96,'102',162,0);
+            INSERT INTO app_entity_53 VALUES
+                (201,91,'27','шт','10','2','3',0),
+                (202,92,'27','шт','20','4','3',0),
+                (203,93,'27','шт','30','5','3',1798848000),
+                (204,94,'27','шт','90','0','3',0),
+                (205,95,'27','шт','99','0','3',0),
+                (206,96,'27','шт','12','0','3',0);
+        """)
+        self.db.movement(1)
+        self.db.movement(2,frm='102')
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='2' WHERE id=27")
+    def test_open_purchase_plan_from_native_documents_separate_from_actual(self):
+        self._purchase_fixture()
+        report=enhance_inventory(self.old,context(self.db,scope(warehouses=['ЮГ','Радуга'])))
+        signals={s['warehouse']:s for s in report['hub1_native_product_warehouse_signals']}
+        p=signals['ЮГ']['purchase_plan']
+        # Missing order table must not invalidate an independently complete purchase read.
+        self.assertTrue(p['quantities_complete'])
+        self.assertEqual(p['planned_quantities'],{'draft':'8','sent':'16','confirmed':'25'})
+        self.assertEqual(p['state_counts']['closed'],1)
+        self.assertEqual(p['state_counts']['canceled'],1)
+        self.assertIsNone(p['confirmed_remaining_quantity'])
+        self.assertEqual(p['remaining_reason'],'received_quantity_and_exact_receipt_link_missing')
+        self.assertEqual(p['lines'][2]['expected_date'],'02.01.2027')
+        self.assertEqual(signals['Радуга']['purchase_plan']['planned_quantities']['confirmed'],'12')
+        self.assertEqual(signals['ЮГ']['stock_quantity'],'2')
+        proposal=report['priorities'][0]['hub1_proposal']
+        self.assertIsNone(proposal['purchase_quantity'])
+        self.assertEqual(proposal['purchase_plan'],p)
+        self.assertIn('№92',report['priorities'][0]['action'])
+    def test_unknown_purchase_unit_status_or_partial_read_never_yields_zero(self):
+        self._purchase_fixture()
+        self.db.con.execute("UPDATE app_entity_53 SET field_1086='кг' WHERE id=203")
+        sc=scope(warehouses=['ЮГ'])
+        ctx=context(self.db,sc)
+        p=enhance_inventory(self.old,ctx)['hub1_native_product_warehouse_signals'][0]['purchase_plan']
+        self.assertFalse(p['quantities_complete'])
+        self.assertIsNone(p['planned_quantities']['confirmed'])
+        self.assertEqual(p['invalid_lines'],[{'line_id':203,'reason':'purchase_unit_unknown_or_mismatch'}])
+        self.db.con.execute("UPDATE app_entity_52 SET field_1065=999 WHERE id=93")
+        p=enhance_inventory(self.old,context(self.db,sc))['hub1_native_product_warehouse_signals'][0]['purchase_plan']
+        self.assertEqual(p['invalid_lines'],[{'line_id':203,'reason':'purchase_status_unknown_or_conflicting'}])
+        for record in ctx['evidence']['records']:
+            if record['kind']=='crm_stock_context_page':record['data']['purchase_read_complete']=False
+        p=enhance_inventory(self.old,ctx)['hub1_native_product_warehouse_signals'][0]['purchase_plan']
+        self.assertEqual(p['remaining_reason'],'purchase_documents_incomplete')
+        self.assertIsNone(p['confirmed_remaining_quantity'])
+    def test_closed_and_canceled_do_not_trigger_open_purchase_review(self):
+        self._purchase_fixture()
+        self.db.con.execute('DELETE FROM app_entity_53 WHERE id IN (201,202,203)')
+        report=enhance_inventory(self.old,context(self.db,scope(warehouses=['ЮГ'])))
+        p=report['hub1_native_product_warehouse_signals'][0]['purchase_plan']
+        self.assertEqual(p['confirmed_remaining_quantity'],'0')
+        self.assertIn('Рассмотреть пополнение',report['priorities'][0]['action'])
+        self.assertNotIn('Сверить имеющуюся закупку',report['priorities'][0]['action'])
     def test_native_analytics_render_from_actual_report(self):
         import json,os,subprocess
         from datetime import date,timedelta
         from hub1_management_view import attach_review
+        self._purchase_fixture()
+        self.db.con.execute('DELETE FROM app_entity_30')
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='18' WHERE id=27")
         for i in range(63):
             self.db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
         self.db.movement(64,'4','153','8',frm=None,dest='101')
@@ -283,7 +353,9 @@ class ManagementTests(unittest.TestCase):
         self.assertFalse(result.stderr,result.stderr)
         for expected in ('<th>ABC</th>','A · 100.00%','X · 9 нед.','9.00','10.00 / 42.00',
                          '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история',
-                         'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной'):
+                         'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной',
+                         'Открытые закупочные заявки по товарам','Подтверждено (план)','25 шт',
+                         'Нет фактического количества получения по строке закупки','02.01.2027'):
             self.assertIn(expected,result.stdout)
         self.assertNotIn('<form',result.stdout)
 

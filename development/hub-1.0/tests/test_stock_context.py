@@ -54,10 +54,19 @@ class StockContextTests(unittest.TestCase):
         self.assertEqual(p['canceled_quantity'],'2')
         self.assertEqual(p['agreed_unit_price'],'189.50')
         self.assertIsNone(p['line_receipt_date'])
+        self.assertIsNone(p['line_expected_receipt_date'])
+        self.assertEqual(p['ordered_unit'],'108')
+        self.assertTrue(out['purchase_read_complete'])
         self.assertEqual(p['expected_receipt_date'],'01.01.2027')
         self.assertTrue(out['read_only'])
         self.assertFalse(out['can_execute'])
         self.assertTrue(out['snapshot_not_period_total'])
+
+    def test_expected_line_date_is_not_actual_receipt(self):
+        self.db.con.execute('UPDATE app_entity_53 SET field_1091=1798761600 WHERE id=201')
+        p=self.read()['purchases'][0]
+        self.assertEqual(p['line_expected_receipt_date'],'01.01.2027')
+        self.assertIsNone(p['line_receipt_date'])
 
     def test_foreign_product_and_warehouse_are_not_read(self):
         out=self.read()
@@ -98,6 +107,7 @@ class StockContextTests(unittest.TestCase):
         out=self.read(limit=2)
         self.assertEqual([x['line_id'] for x in out['purchases']],[201,204])
         self.assertTrue(out['purchase_lines_more'])
+        self.assertFalse(out['purchase_read_complete'])
         self.assertEqual(out['status'],'partial')
         self.assertIn('purchase_lines_read_error',out['reason'])
 
@@ -108,6 +118,7 @@ class StockContextTests(unittest.TestCase):
         self.assertEqual(len(out['orders']),1)
         self.assertEqual(out['purchases'],[])
         self.assertIn('purchase_line_fields_unavailable',out['reason'])
+        self.assertFalse(out['purchase_read_complete'])
 
     def test_request_cannot_extend_inventory_rights(self):
         self.assertEqual(read_stock_context(self.db,scope(domain='direct'),[])['status'],'denied')

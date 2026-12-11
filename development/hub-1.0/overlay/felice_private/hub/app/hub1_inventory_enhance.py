@@ -398,7 +398,73 @@ def _native_orders_and_purchases(records,scope):
     return orders,purchases,context_page
 
 
-def _with_crm_documents(signals,orders,purchases):
+# Existing 52/1065 choices from the CRM schema dated 11.12.2026.
+# A confirmed request is a plan, never proof that every ordered unit remains
+# unreceived. The schema has no received quantity or exact 53→receipt link.
+PURCHASE_STATES = {
+    '160': ('draft','Черновик'),
+    '161': ('sent','Отправлена поставщику'),
+    '162': ('confirmed','Подтверждена'),
+    '163': ('closed','Закрыта'),
+    '164': ('canceled','Отменена'),
+}
+
+
+def _purchase_plan(rows, unit, complete):
+    counts={state:0 for state,_ in PURCHASE_STATES.values()}
+    totals={state:Decimal(0) for state in ('draft','sent','confirmed')}
+    invalid=[];seen=set();details=[]
+    for row in rows:
+        line_id=row.get('line_id')
+        if type(line_id) is not int or line_id<=0 or line_id in seen:
+            invalid.append({'line_id':line_id,'reason':'purchase_line_identity_invalid'})
+            continue
+        seen.add(line_id)
+        code=str(row.get('status_code') or '')
+        state,name=PURCHASE_STATES.get(code,('unknown',None))
+        label=row.get('status_name')
+        if state=='unknown' or (label and label.strip().casefold()!=name.casefold()):
+            invalid.append({'line_id':line_id,'reason':'purchase_status_unknown_or_conflicting'})
+            state='unknown'
+        else:
+            counts[state]+=1
+        detail={'line_id':line_id,'purchase_id':row.get('purchase_id'),'state':state,
+            'status_code':code,'status_name':label or name,
+            'ordered_quantity':row.get('ordered_quantity'),'canceled_quantity':row.get('canceled_quantity'),
+            'ordered_unit':row.get('ordered_unit'),'net_planned_quantity':None,
+            'expected_date':row.get('line_expected_receipt_date') or row.get('expected_receipt_date')}
+        details.append(detail)
+        if state not in totals:
+            continue
+        ordered,canceled=_decimal(row.get('ordered_quantity')),_decimal(row.get('canceled_quantity'))
+        if ordered is None or canceled is None or ordered<0 or canceled<0 or canceled>ordered:
+            invalid.append({'line_id':line_id,'reason':'purchase_quantity_unknown_or_invalid'})
+            continue
+        line_unit=row.get('ordered_unit')
+        if not isinstance(unit,str) or not unit.strip() or not isinstance(line_unit,str) or line_unit.strip().casefold()!=unit.strip().casefold():
+            invalid.append({'line_id':line_id,'reason':'purchase_unit_unknown_or_mismatch'})
+            continue
+        net=ordered-canceled
+        detail['net_planned_quantity']=str(net)
+        totals[state]+=net
+    valid=bool(complete and not invalid)
+    # No confirmed positive request is the only case here where the
+    # outstanding confirmed amount can be proven zero. Never deduct a
+    # planned receipt or a date from stock; partial receipt is not linked.
+    confirmed_remaining='0' if valid and totals['confirmed']==0 else None
+    return {'document_read_complete':bool(complete),'quantities_complete':valid,
+        'state_counts':counts,'unit':unit,
+        'planned_quantities_observed':{k:str(v) for k,v in totals.items()},
+        'planned_quantities':{k:str(v) if valid else None for k,v in totals.items()},
+        'confirmed_remaining_quantity':confirmed_remaining,
+        'remaining_reason':None if confirmed_remaining is not None else
+            ('purchase_documents_incomplete' if not complete else
+             'purchase_data_invalid' if invalid else 'received_quantity_and_exact_receipt_link_missing'),
+        'invalid_lines':invalid,'lines':details,'snapshot_not_period_total':True,
+        'can_execute':False}
+
+
+def _with_crm_documents(signals,orders,purchases,context_page=None):
     by_key={}
     for kind,items in (('orders',orders),('purchases',purchases)):
         for row in items:
@@ -415,6 +481,8 @@ def _with_crm_documents(signals,orders,purchases):
                                            if p.get('purchase_id') is not None})
         s['order_line_count_on_page']=len(ctx['orders'])
         s['purchase_line_count_on_page']=len(ctx['purchases'])
+        s['purchase_plan']=_purchase_plan(ctx['purchases'],s.get('unit') if 'unit_unknown' not in s['data_quality']['reasons'] else None,
+            bool(context_page and context_page.get('purchase_read_complete') is True))
         stock,critical=_decimal(s.get('stock_quantity')),_decimal(s.get('critical_stock'))
         if stock is not None and critical is not None and stock>=0 and critical>=0:
             shortage=max(critical-stock,Decimal(0))
@@ -435,7 +503,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     summary=native_movement_summary(records,scope)
     if not summary:return built
     orders,purchases,context_page=_native_orders_and_purchases(records,scope)
-    signals=_with_crm_documents(native_product_warehouse_signals(records,scope),orders,purchases)
+    signals=_with_crm_documents(native_product_warehouse_signals(records,scope),orders,purchases,context_page)
     _with_quantity_abc(signals,scope)
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
@@ -466,6 +534,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         'order_lines_on_page':len(orders),'purchase_lines_on_page':len(purchases),
         'orders':orders,'purchases':purchases,
         'page_status':context_page.get('status') if context_page else 'not_available',
+        'purchase_read_complete':bool(context_page and context_page.get('purchase_read_complete') is True),
         'page_limited':bool(context_page and (context_page.get('order_lines_more') or
                                              context_page.get('purchase_lines_more'))),
         'read_only':True,
@@ -507,8 +576,11 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         stock_gap=first.get('gap_to_critical_stock')
         observed_purchases=first.get('purchase_line_count_on_page',0)
         item_name=first.get('product_name') or first['product_id']
-        if first.get('below_critical_stock') is True and first.get('purchase_document_ids'):
-            action=(f'Сверить имеющуюся закупку №{first["purchase_document_ids"][0]}: '
+        plan=first['purchase_plan']
+        open_ids=sorted({str(row['purchase_id']) for row in plan['lines']
+                         if row['state'] in ('sent','confirmed','unknown') and row.get('purchase_id') is not None})
+        if first.get('below_critical_stock') is True and open_ids:
+            action=(f'Сверить имеющуюся закупку №{open_ids[0]}: '
                     f'{item_name} — {first["warehouse"]} '
                     f'(остаток ниже порога на {stock_gap} {first.get("unit") or "ед."})')
         elif first.get('below_critical_stock') is True:
@@ -519,6 +591,12 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         reason=('Движения, остатки и критический порог — из CRM; '
                 f'в текущей выборке закупочных позиций: {observed_purchases}. '
                 'Согласованное количество новой закупки не рассчитывалось.')
+        if plan['quantities_complete']:
+            reason+=f' Подтверждено по заявкам (заказано минус отменено): {plan["planned_quantities"]["confirmed"]} {first.get("unit") or "ед."}. Это план, не факт остатка поставки.'
+        if plan['remaining_reason']=='received_quantity_and_exact_receipt_link_missing':
+            reason+=' Неполученное количество неизвестно: нет количества фактического получения по строке закупки.'
+        elif not plan['quantities_complete']:
+            reason+=' Закупочный контекст неполный или содержит некорректные данные.'
         expected='Проверенное решение по выбранному товару и складу с учётом имеющихся документов и ограничений данных.'
         criterion='Товар, склад, исходные движения и остатки указаны; неизвестное количество не заменено нулём; закупка не создана.'
         movement_ids=set(first['source_movement_ids'])
@@ -548,6 +626,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                     'order_line_ids':list(first.get('order_line_ids') or []),
                     'purchase_line_ids':list(first.get('purchase_line_ids') or []),
                     'purchase_document_ids':list(first.get('purchase_document_ids') or []),
+                    'purchase_plan':plan,
                     'purchase_quantity':None,'approval_status':'not_requested',
                     'execution_status':'not_started','can_execute':False}})
         previous=[dict(x) for x in (working.get('priorities') or [])

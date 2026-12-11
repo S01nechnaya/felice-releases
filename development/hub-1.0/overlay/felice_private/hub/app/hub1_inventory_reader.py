@@ -70,7 +70,8 @@ def attach(readers):
             'provenance':{'kind':'crm_native','table':'app_entity_37+app_entity_53'},
             'data':{'status':context['status'],'reason':context['reason'],
                 'order_lines_more':context['order_lines_more'],
-                'purchase_lines_more':context['purchase_lines_more']}})
+                'purchase_lines_more':context['purchase_lines_more'],
+                'purchase_read_complete':context['purchase_read_complete']}})
         output['records']=records
         if any(not period.get('complete_read') for period in native):
             output['status']='partial' if records else output.get('status','error')
