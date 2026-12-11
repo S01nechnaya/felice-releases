@@ -344,6 +344,10 @@ class BaselineIntegrationTests(unittest.TestCase):
                 dict(request,user_id=1,actor_context=actor,current_job_id=11,intent='management_insight'))
             self.assertEqual(management.scope_for_request(followup),scope)
             self.assertTrue(followup['management_followup'])
+            # Mirror the published worker's post-restore task contract binding.
+            original=str(followup.get('original_task_text') or followup.get('original_text') or question)
+            followup['task_contract']=host.agent_contracts.build_contract(original,followup)
+            followup['tool_request_scope']=host.agent_tool_adapters.request_scope(followup)
             with patch.object(reader,'_prefix_matches',side_effect=RuntimeError('test read failure')):
                 body,meta=host.handle(runtime,db.con,question,followup)
             self.assertTrue(meta['inventory_resume_checkpoint_preserved'],meta)
