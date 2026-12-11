@@ -82,10 +82,13 @@ class CrossInventoryTests(unittest.TestCase):
                'external_writes_enabled':False,'evidence_refs':[ref],'basis_step_ids':[]}
             if descriptor is not None:p['hub1_proposal']=descriptor
             return p
-        records=[{'evidence_id':'q1','kind':'search_query','data':{'spend':'50'}},
-                 {'evidence_id':'q2','kind':'search_query','data':{'spend':'10'}}]
-        direct=child('direct',[proposal('first','q1',{'source':'yandex_direct','object_id':'c1'}),
-                               proposal('second','q2',{'source':'yandex_direct','object_id':'c2'})],records)
+        records=[{'evidence_id':'q1','kind':'search_query','data':{'spend':'50','campaign_external_id':'c1'}},
+                 {'evidence_id':'q2','kind':'search_query','data':{'spend':'10','campaign_external_id':'c2'}}]
+        # Reverse source order: actual same-account observed spend is used, not position.
+        descriptor=lambda cid: {'source':'yandex_direct','object_id':cid,
+            'before':{'negative_keywords':[]},'after':{'negative_keywords':['петли']}}
+        direct=child('direct',[proposal('second','q2',descriptor('c2')),
+                               proposal('first','q1',descriptor('c1'))],records)
         avito=child('avito',[proposal('unsupported','absent')],[])
         inventory=child('inventory',[],[])
         _,_,projects=cross._presentation({'avito':avito,'direct':direct,'sales':inventory})
@@ -93,4 +96,41 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertEqual([x['hub1_proposal']['object_id'] for x in projects],['c1','c2'])
         self.assertEqual([x['priority'] for x in projects],[1,2])
         self.assertTrue(all(x['ranking_basis']['economic_effect'] is None for x in projects))
+        self.assertEqual([x['ranking_basis']['observed_query_spend_max'] for x in projects],['50','10'])
+        self.assertTrue(all(x['ranking_basis']['proposed_cost'] is None for x in projects))
+        self.assertTrue(all(x['ranking_basis']['risk_class']=='targeted_exclusion' for x in projects))
         self.assertEqual(cross.requested_warehouses('Сквозной анализ продаж и Авито'),['raduga','yug'])
+
+
+    def test_priority_risk_is_based_on_diff_and_cost_is_not_fabricated(self):
+        import agent_business_cross as cross
+        def score(descriptor, record, code='review'):
+            return cross._rank_candidate({'evidence':{'records':[record]}},
+                {'code':code,'hub1_proposal':descriptor,'evidence_refs':['e']})
+        movement={'evidence_id':'e','kind':'crm_entity30_movement'}
+        base={'source':'inventory','object_id':'27','gap_to_critical_stock':'8'}
+        new_order=score(base,movement)
+        existing=score(dict(base,purchase_document_ids=['52']),movement)
+        self.assertGreater(existing[0],new_order[0])
+        self.assertEqual(existing[1]['risk_class'],'verify_existing_purchase')
+        self.assertIsNone(new_order[1]['proposed_cost'])
+        self.assertEqual(new_order[1]['cost_context'],'unknown')
+        listing={'evidence_id':'e','kind':'listing'}
+        title={'source':'avito','object_id':'a','before':{'title':'Кухня'},'after':{'title':'Кухни'}}
+        title_score=score(title,listing)
+        unsafe_diff=dict(title,after={'title':'Кухни','budget':'1000'})
+        self.assertGreater(title_score[0],score(unsafe_diff,listing)[0])
+        self.assertEqual(title_score[1]['risk_class'],'limited_title_change')
+        self.assertIsNone(title_score[1]['proposed_cost'])
+        query={'evidence_id':'e','kind':'search_query','data':{'spend':'999','campaign_external_id':'foreign'}}
+        direct={'source':'yandex_direct','object_id':'selected','before':{'negative_keywords':[]},
+                'after':{'negative_keywords':['петли']}}
+        mismatched=score(direct,query)
+        self.assertIsNone(mismatched[1]['observed_query_spend_max'])
+        self.assertNotEqual(mismatched[1]['fact'],'observed_search_query_spend')
+        query['data']['campaign_external_id']='selected'
+        valid=score(direct,query)
+        self.assertEqual(valid[1]['observed_query_spend_max'],'999')
+        self.assertEqual(valid[1]['fact'],'observed_search_query_spend')
+        self.assertIsNone(valid[1]['economic_effect'])
+        self.assertGreater(valid[0][0], title_score[0][0])

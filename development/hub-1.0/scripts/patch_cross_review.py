@@ -87,13 +87,21 @@ def _name_in_text(text, domain):''')
             if isinstance(priority.get('hub1_proposal'), dict):
                 candidate['hub1_proposal'] = deepcopy(priority['hub1_proposal'])
             ranked.append((score, domain, position, candidate))
-    ranked.sort(key=lambda item: (-item[0][0], -item[0][1], item[1], item[2]))
+    # Monetary exposure is comparable only within one Direct account (the
+    # cross pin contains one account per source), never against stock units.
+    ranked.sort(key=lambda item: (tuple(-v for v in item[0][:-1]), item[1],
+                                  -item[0][-1], item[2]))
     proposals = []
     for _, _, _, candidate in ranked[:3]:
         candidate['priority'] = len(proposals) + 1
         proposals.append(candidate)
         lines.append('Проект решения %d. %s Основание: %s Критерий: %s' % (
                      candidate['priority'], candidate['action'], candidate['reason'], candidate['result_criterion']))
+        basis = candidate['ranking_basis']
+        lines.append('Риск: ' + basis['risk_note'] + ' Затраты: ' + basis['cost_note'])
+        if basis['observed_query_spend_max'] is not None:
+            lines.append('Наблюдаемый расход по строке запроса (максимум, валюта источника): '
+                         + basis['observed_query_spend_max'] + '. Это не прогноз экономии.')
     if not proposals:
         lines.append('Нет предметных предложений с доступными доказательствами. Ограничения источников приведены выше.')
 ''' + source[end:]
@@ -108,12 +116,53 @@ def _name_in_text(text, domain):''')
         return None
 
 
+def _project_risk_and_cost(project):
+    """Classify the proposed diff, not imagined implementation costs.
+
+    The output describes preparation only; all future writes need a separate
+    review. No field change in the budget is not the same as zero cost.
+    """
+    before, after = project.get('before'), project.get('after')
+    if project.get('source') == 'inventory':
+        if project.get('purchase_document_ids'):
+            return (3, 1, 'verify_existing_purchase',
+                    'Сначала сверить существующую закупку, не создавать новую.',
+                    'Стоимость и остаток обязательства не установлены.')
+        return (0, 0, 'purchase_commitment_unknown',
+                'Количество, срок и условия закупки требуют проверки.',
+                'Цена и объём новой закупки неизвестны.')
+    if isinstance(before, dict) and isinstance(after, dict):
+        if (project.get('source') == 'avito' and set(before) == set(after) == {'title'}
+                and isinstance(before['title'], str) and isinstance(after['title'], str)
+                and before['title'] != after['title']):
+            return (2, 1, 'limited_title_change',
+                    'Изменение только заголовка; влияние на обращения не доказано.',
+                    'Изменение бюджета не предлагается; стоимость применения неизвестна.')
+        if (project.get('source') == 'yandex_direct'
+                and set(before) == set(after) == {'negative_keywords'}
+                and isinstance(before['negative_keywords'], list)
+                and isinstance(after['negative_keywords'], list)
+                and all(isinstance(s, str) for s in before['negative_keywords'] + after['negative_keywords'])
+                and len(after['negative_keywords']) == len(before['negative_keywords']) + 1
+                and after['negative_keywords'][:-1] == before['negative_keywords']
+                and after['negative_keywords'][-1] not in before['negative_keywords']):
+            return (1, 1, 'targeted_exclusion',
+                    'Одна минус-фраза; возможна потеря релевантных запросов.',
+                    'Изменение бюджета не предлагается; эффект и стоимость применения неизвестны.')
+    if not project:
+        return (3, 1, 'diagnostic_only',
+                'Только дополнительная проверка факта.',
+                'Расход на внешнее действие не предлагается.')
+    return (0, 0, 'unassessed_change',
+            'Условия и последствия изменения не оценены.',
+            'Предлагаемые затраты неизвестны.')
+
+
 def _rank_candidate(result, priority):
-    """Rank evidence, not the order of the domains or an invented profit.
-    
-    The category is ordinal; currency, contacts and quantities are not summed.
-    A concrete observed risk outranks a snapshot-based hypothesis. Distinct
-    evidence families, not the number of repeated rows, break category ties.
+    """Ordinal significance, evidence, operational risk and known cost context.
+
+    Quantity, currency and contacts are never summed; observed query spend
+    is only a same-account tiebreaker, not a forecast of savings.
     """
     refs = list(dict.fromkeys(priority.get('evidence_refs') or []))
     evidence = result.get('evidence') or {}
@@ -129,7 +178,9 @@ def _rank_candidate(result, priority):
         and (r.get('coverage') or {}).get('truncated') is not True
         and type(r.get('value')) in (int,float) for r in records)
     spend = [_positive_number((r.get('data') or {}).get('spend')) for r in records
-             if r.get('kind') == 'search_query']
+             if r.get('kind') == 'search_query' and object_project.get('source') == 'yandex_direct'
+             and str((r.get('data') or {}).get('campaign_external_id') or r.get('object_id') or '')
+                 == str(object_project.get('object_id') or '')]
     spend = [s for s in spend if s is not None]
     gap = _positive_number(object_project.get('gap_to_critical_stock'))
     if object_project.get('source') == 'inventory' and gap is not None and any(
@@ -143,12 +194,19 @@ def _rank_candidate(result, priority):
         severity, fact = 1, 'specific_object_evidence'
     else:
         severity, fact = 0, 'scoped_diagnostic_evidence'
-    basis = {'fact': fact, 'evidence_families': sorted(str(f) for f in families),
-             'economic_effect': None,
+    risk, cost_context, risk_class, risk_note, cost_note = _project_risk_and_cost(object_project)
+    basis = {'fact': fact, 'ordinal_significance': severity,
+             'complete_metric_evidence': complete_metric,
+             'evidence_families': sorted(str(f) for f in families),
+             'economic_effect': None, 'proposed_cost': None,
              'observed_query_spend_max': str(max(spend)) if spend else None,
              'pending_checks': list(object_project.get('pending_checks') or []),
-             'execution_risk': 'requires_separate_review'}
-    return (severity, len(families)), basis
+             'execution_risk': 'requires_separate_review',
+             'risk_class': risk_class, 'risk_note': risk_note,
+             'cost_context': 'bounded_diff_or_verification' if cost_context else 'unknown',
+             'cost_note': cost_note}
+    return (severity, int(complete_metric), len(families), risk, cost_context,
+            max(spend) if spend else Decimal(0)), basis
 
 
 def _presentation(run_by_domain):''')
