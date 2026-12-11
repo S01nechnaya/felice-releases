@@ -114,6 +114,46 @@ class Entity30Tests(unittest.TestCase):
             if not p['has_more']:break
             after=p['next_after_id']
         self.assertEqual(seen,list(range(1,8)))
+    def test_multiple_pages_preserve_units_for_more_than_200_products(self):
+        for i in range(1,205):
+            self.db.con.execute('INSERT INTO app_entity_27 VALUES(?,?,?,?,?,?,?,?,?,?)',
+                (1000+i,'Товар '+str(i),'SKU-'+str(i),108,'шт','5','18','7','25','26'))
+            self.db.movement(i,prod=str(1000+i))
+        p=n.read_entity30_movements(self.db,scope(),page_limit=100)[0]
+        self.assertTrue(p['complete_read'])
+        self.assertEqual(p['movement_count'],204)
+        self.assertTrue(all(m['unit_resolved'] for m in p['movements']))
+        self.assertEqual(p['customer_issue_quantity'],'408')
+
+    def test_exact_page_and_small_query_cap_preserve_completion(self):
+        # Limit only movement queries: the warehouse lookup requires a
+        # separate complete result, not a three-row truncated catalogue.
+        for i in range(1,7):self.db.movement(i)
+        query=self.db.query
+        def bounded(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_movement_page':limit=min(3,limit)
+            return query(sql,args,limit,label)
+        self.db.query=bounded
+        p=n.read_entity30_movements(self.db,scope(),page_limit=3)[0]
+        self.assertEqual([m['movement_id'] for m in p['movements']],list(range(1,7)))
+        self.assertTrue(p['complete_read'])
+        self.assertFalse(p['has_more'])
+
+    def test_failed_following_query_preserves_prefix_and_cursor(self):
+        for i in range(1,8):self.db.movement(i)
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_movement_page' and args[-1]>0:
+                raise RuntimeError('isolated read failure')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        p=n.read_entity30_movements(self.db,scope(),page_limit=2)[0]
+        self.assertEqual([m['movement_id'] for m in p['movements']],[1,2])
+        self.assertFalse(p['complete_read'])
+        self.assertTrue(p['has_more'])
+        self.assertEqual(p['next_after_id'],2)
+        self.assertEqual(p['reason'],'crm_movement_read_error')
+
     def test_all_order_links(self):
         self.db.movement(1);self.db.link(1,7)
         self.db.con.execute('INSERT INTO app_related_items_30_36 VALUES (1,42)')

@@ -20,12 +20,14 @@ def attach(readers):
     def wrapped(session,scope):
         # The older sales-line reader is a useful auxiliary view, but never a
         # prerequisite for reading the real CRM warehouse journal.
+        # Give the native journal first use of the existing shared read budget.
+        # UI pages do not determine the analytical range.
+        native=read_entity30_movements(session,scope)
+        # Order/purchase context is optional: never hide an actual movement.
+        context=read_stock_context(session,scope,native)
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
-        native=read_entity30_movements(session,scope,page_limit=100,max_pages=1)
-        # Order/purchase context is optional: never hide an actual movement.
-        context=read_stock_context(session,scope,native)
         output=dict(baseline)
         output['hub1_native_entity30']=native
         output['hub1_native_stock_context']=context
@@ -45,6 +47,7 @@ def attach(readers):
                 'data':{'status':period.get('status'),'has_more':period.get('has_more'),
                     'next_after_id':period.get('next_after_id'),
                     'complete_read':period.get('complete_read'),
+                    'reason':period.get('reason'),'paging':period.get('paging'),
                     'warnings':list(period.get('warnings') or [])}})
         for kind,table,items in (
                 ('crm_order_line','app_entity_37',context.get('orders') or []),
@@ -65,6 +68,11 @@ def attach(readers):
                 'order_lines_more':context['order_lines_more'],
                 'purchase_lines_more':context['purchase_lines_more']}})
         output['records']=records
+        if any(not period.get('complete_read') for period in native):
+            output['status']='partial' if records else output.get('status','error')
+            output['limitations']=list(output.get('limitations') or [])+[
+                'История движений CRM прочитана не полностью; итоги относятся к полученным строкам, прогноз полного периода не рассчитан.']
+            output['truncated']=bool(output.get('truncated') or any(p.get('has_more') for p in native))
         output['native_movement_page_count']=len(native)
         output['read_only']=True
         return output

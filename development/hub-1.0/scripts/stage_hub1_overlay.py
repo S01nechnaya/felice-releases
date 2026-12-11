@@ -163,6 +163,16 @@ def stage(target: Path) -> dict:
     text=management.read_text(encoding='utf-8')
     if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
         raise RuntimeError('Published management reader import changed')
+    # The native inventory reader and forecast already support 366 inclusive
+    # days. Keep the published 93-day bound for other domains.
+    period_guard = "if start > end or (end - start).days > 92:"
+    period_error = "Периоды должны иметь точные даты и длину не более 93 дней."
+    if text.count(period_guard) != 1 or text.count(period_error) != 1:
+        raise RuntimeError('Published management period guard changed')
+    text = text.replace(period_guard,
+        "if start > end or (end - start).days > (365 if domain == 'inventory' else 92):",1)
+    text = text.replace("'" + period_error + "'",
+        "('Периоды склада должны иметь точные даты и длину не более 366 дней.' if domain == 'inventory' else '" + period_error + "')",1)
     # Extend the actual 0.9.84 scope normalizer rather than relying on a fixture-only
     # field. A continuation token is data scope, not an authority grant.
     cursor_anchor = "positive_only=raw.get('positive_only') is True)\n    return scope"

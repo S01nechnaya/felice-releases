@@ -111,11 +111,11 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('case_revision',php)
         self.assertIn("$mcFormFields('management_decision')",php)
 
-    def _run_native_inventory_management(self, db):
+    def _run_native_inventory_management(self, db, *, end='2026-10-12', budget=None):
         """Use the production dispatcher, SQL readers, validator and renderer."""
         import agent_management as management
         request={'domain':'inventory','source':'inventory','warehouses':['ЮГ','Радуга'],
-                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}],
+                 'periods':[{'from':'2026-09-01','to':end}],
                  'no_state_save':True}
         actor={'user_id':1,'is_admin':True,'permissions':{}}
         scope=management.scope_for_request(request)
@@ -123,7 +123,7 @@ class BaselineIntegrationTests(unittest.TestCase):
         result=management.run_management(db.con,request,
             'Покажи движения товаров и прогноз по складам за 1 сентября — 12 октября 2026 года.',
             actor,{},context={'no_state_save':True,
-                'budget':{'max_rows':2000,'max_queries':45,'per_query_rows':400}})
+                'budget':budget or {'max_rows':2000,'max_queries':45,'per_query_rows':400}})
         self.assertEqual(db.con.total_changes,changes)
         self.assertEqual(result['validation_errors'],[])
         self.assertEqual(management.validate_execution(result,scope,actor['user_id']),[])
@@ -160,6 +160,37 @@ class BaselineIntegrationTests(unittest.TestCase):
         changed['strategy_review']['hub1_inventory_history']['rows'][0]['quantity']='999'
         self.assertIn('strategy_review_evidence_mismatch',management.validate_execution(
             changed,changed['execution']['request_scope'],1))
+
+    def test_native_management_reads_full_long_period_beyond_ui_pages(self):
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_readers as readers
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(101):
+            day=(date(2026,9,1)+timedelta(days=i)).isoformat()
+            for j in range(3):db.movement(i*3+j+1,qty='2',day=day)
+        db.movement(304,'6','',qty='9',frm='101',dest='102',day='2026-12-10')
+        db.movement(305,qty='999',day='2026-12-11')
+        result=self._run_native_inventory_management(db,end='2026-12-10',
+            budget={'max_rows':6000,'max_queries':70,'per_query_rows':400})
+        review=result['strategy_review']
+        signal=next(s for s in review['hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')
+        self.assertTrue(signal['read_complete'])
+        self.assertEqual(signal['sale_issue_units_observed'],'606')
+        self.assertEqual(signal['transfer_out_units'],'9')
+        self.assertEqual(signal['forecast']['expected_14d'],'84.00')
+        self.assertEqual(signal['forecast']['expected_30d'],'180.00')
+        self.assertEqual(signal['forecast']['backtest']['absolute_error'],'0.00')
+        self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],304)
+        history=review['hub1_inventory_history']
+        self.assertEqual(history['source_rows_in_response'],304)
+        self.assertEqual(history['shown_rows'],220)
+        self.assertEqual(history['display_next_after_id'],220)
+        self.assertFalse(history['has_more_in_source'])
+        with self.assertRaises(readers.ReadFailure):
+            management.scope_for_request({'domain':'avito','account_id':1,'account_external_id':'123',
+                'periods':[{'from':'2026-09-01','to':'2026-12-10'}]})
 
     def test_native_management_bad_quantity_or_unit_blocks_only_affected_series(self):
         from datetime import date,timedelta

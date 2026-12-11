@@ -26,7 +26,7 @@ EARLIEST = '2026-09-01'
 # Existing CRM configuration (CFG_APP_TIMEZONE), from the known CRM schema.
 DEFAULT_TZ = 'Asia/Yekaterinburg'
 MAX_PER_PAGE = 250
-MAX_PAGES = 10
+MAX_PAGES = 80  # Existing ReadSession hard ceiling on query count; not a UI limit.
 MOVEMENT_NAMES = {'4':'Поступление','5':'Списание','6':'Перемещение',
                   '7':'Ревизия','145':'Резервирование'}
 OPERATION_NAMES = {'150':'Продажа','153':'Поступление от поставщика',
@@ -175,10 +175,18 @@ def _read_choice_names(session,ids:list[str],list_id:int)->dict[str,str]:
 
 
 def _product_details(session,movements,warnings):
-    ids=sorted({_str(m['product_id']) for m in movements if m.get('product_id')})
-    if not ids:return
-    if len(ids)>200:
-        warnings.add('product_lookup_batch_limit');return
+    # Batch by distinct products, not number of movement rows.
+    groups={}
+    for movement in movements:
+        pid=_str(movement.get('product_id'))
+        if pid:groups.setdefault(pid,[]).append(movement)
+    ids=sorted(groups)
+    for offset in range(0,len(ids),200):
+        batch=ids[offset:offset+200]
+        _product_details_batch(session,[m for pid in batch for m in groups[pid]],batch,warnings)
+
+
+def _product_details_batch(session,movements,ids,warnings):
     try:
         cols=session.columns(PRODUCTS)
         if not {'id','field_235','field_236','field_246'}<=cols:return
@@ -221,8 +229,8 @@ def _related(session,movements,warnings):
     for key,(table,movement_col,related_col) in RELATIONSHIPS.items():
         try:
             if not {movement_col,related_col}<=session.columns(table):continue
-            for offset in range(0,len(ids),80):
-                part=ids[offset:offset+80];marks=','.join(['%s']*len(part))
+            for offset in range(0,len(ids),200):
+                part=ids[offset:offset+200];marks=','.join(['%s']*len(part))
                 rows,cut=session.query('SELECT '+movement_col+','+related_col+' FROM `'+table+'` '
                     'WHERE '+movement_col+' IN ('+marks+') ORDER BY '+movement_col+','+related_col,
                     part,limit=1200,label='crm_native_related_'+key)
@@ -244,12 +252,25 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
     if objects:where+=' AND field_264 IN ('+','.join(['%s']*len(objects))+')'
     where+=' AND id>%s'
     params=[start,end]+native_ids+native_ids+objects
-    records=[];warnings=set();last=after;has_more=False
+    records=[];warnings=set();last=after;has_more=False;stop_reason=None
     for _ in range(max_pages):
-        rows,cut=session.query('SELECT id,field_264,field_265,field_266,field_267,field_270,field_271,'
-            'field_277,field_906,field_711 FROM `app_entity_30` WHERE '+where+' ORDER BY id',
-            params+[last],limit=page_limit+1,label='crm_native_movement_page')
-        if not rows:break
+        try:
+            rows,cut=session.query('SELECT id,field_264,field_265,field_266,field_267,field_270,field_271,'
+                'field_277,field_906,field_711 FROM `app_entity_30` WHERE '+where+' ORDER BY id',
+                params+[last],limit=page_limit+1,label='crm_native_movement_page')
+        except Exception as exc:
+            if not records:raise
+            # A real budget/timeout or query failure must not discard prior pages,
+            # and must never certify the unread suffix as zero.
+            code=getattr(exc,'code',None)
+            stop_reason=code if code in ('row_budget_exhausted','query_budget_exhausted',
+                'deadline_exhausted','statement_timeout','saved_read_failed','saved_schema_unavailable') else 'crm_movement_read_error'
+            warnings.add(stop_reason)
+            has_more=True
+            break
+        if not rows:
+            has_more=bool(cut)
+            break
         # Query returns one extra row solely to determine the continuation marker.
         has_more=len(rows)>page_limit or cut
         for row in rows[:page_limit]:
@@ -284,11 +305,13 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
             if qty is None:warnings.add('source_quantity_non_numeric')
             records.append(item)
         if not has_more:break
+    if has_more and stop_reason is None:
+        stop_reason='movement_page_budget_reached'
     _product_details(session,records,warnings)
     _related(session,records,warnings)
     for m in records:m['document_ids']=list(m['invoice_ids'])
     sales=sum((Decimal(m['quantity']) for m in records if m['demand_counted']),Decimal(0))
-    return _status('partial' if has_more or after else 'ok','crm_movements',period=period,
+    return _status('partial' if has_more or after else 'ok',stop_reason or 'crm_movements',period=period,
         movements=records,movement_count=len(records),
         counts_by_physical_type={code:sum(m['physical_type_code']==code for m in records)
                                  for code in sorted(MOVEMENT_NAMES)},

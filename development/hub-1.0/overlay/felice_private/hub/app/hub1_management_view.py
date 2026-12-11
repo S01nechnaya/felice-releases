@@ -77,6 +77,10 @@ def stock_history(result: dict) -> dict | None:
         'rows': visible,
         'shown_rows': len(visible), 'source_rows_in_response': len(movements),
         'limited_on_screen': len(movements) > len(visible),
+        # Continue from the last displayed ID, not the last analysed ID;
+        # otherwise the saved-but-hidden rows would be skipped by the CRM pager.
+        'display_next_after_id': (visible[-1]['movement_id']
+            if len(periods)==1 and visible and len(movements)>len(visible) else None),
         'pages': pages,
         'has_more_in_source': any(p['has_more'] for p in pages),
         'after_id': scope.get('entity30_after_id') if type(scope.get('entity30_after_id')) is int else 0,

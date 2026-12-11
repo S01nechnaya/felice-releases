@@ -15,6 +15,12 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
             $hub1NextCursor=$p['next_after_id'];break;
         }
     }
+    // A compact card may hide already analysed rows. Start the read-only
+    // continuation immediately after the displayed rows, without a gap.
+    $hub1DisplayCursor=$hub1History['display_next_after_id']??null;
+    if(is_int($hub1DisplayCursor)&&$hub1DisplayCursor>0){
+        $hub1NextCursor=$hub1DisplayCursor;
+    }
     $hub1Job=(int)($jobId??0);
     $hub1ScopeHash=(string)($hub1History['scope_hash']??'');
     $hub1CanFetch=(!empty($canAsk)&&$hub1Job>0&&is_string($csrf??null)&&$csrf!==''&&
@@ -88,13 +94,13 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
 <p class="text-muted">В CRM есть следующая порция движений после ID <?php
     $next=0;foreach((array)($hub1History['pages']??[]) as $p){if(!empty($p['has_more'])&&is_int($p['next_after_id']??null)){$next=$p['next_after_id'];break;}}
     echo $next;?>. Текущая карточка показывает только загруженную порцию.</p>
+<?php endif;?>
 <?php if($hub1CanFetch):?>
 <div class="felice-management-buttons" style="margin:10px 0">
 <button type="button" class="btn btn-default btn-sm" data-hub1-load="1">Загрузить следующие 50 движений из CRM</button>
 <span class="text-muted" role="status" aria-live="polite" data-hub1-status="1"></span>
 </div>
-<?php elseif(!empty($hub1History['has_more_in_source'])):?><p class="text-muted">Для продолжения истории выберите один период и откройте исходный вопрос с правами доступа к Аналитику продаж.</p><?php endif;?>
-<?php endif;?>
+<?php elseif(!empty($hub1History['has_more_in_source'])||!empty($hub1History['limited_on_screen'])):?><p class="text-muted">Для продолжения истории выберите один период и откройте исходный вопрос с правами доступа к Аналитику продаж.</p><?php endif;?>
 <p class="text-muted">Данные взяты из существующих складских записей CRM. Просмотр не изменяет товары, заказы и закупки.</p>
 </details>
 </section>

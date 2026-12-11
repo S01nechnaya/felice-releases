@@ -24,7 +24,7 @@ if (!function_exists('felice_hub1_history_scope')) {
             if(!$x||$x->format('Y-m-d')!==$period[$name])throw new DomainException('Неверная дата периода.');
         }
         if($period['from']<'2026-09-01'||$period['from']>$period['to']||
-            (new DateTimeImmutable($period['from']))->diff(new DateTimeImmutable($period['to']))->days>92){
+            (new DateTimeImmutable($period['from']))->diff(new DateTimeImmutable($period['to']))->days>365){
             throw new DomainException('Выбранный период недопустим.');
         }
         $warehouses=$history['warehouse_filter']??null;
