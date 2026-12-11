@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:felice:backup-snapshot:v1",
+  "title": "FELICE backup/migration snapshot manifest v1 (metadata only, no secrets)",
+  "description": "DESIGN CONTRACT ONLY. No backup snapshots are created by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "snapshot_id",
+    "created_at",
+    "backup_type",
+    "source",
+    "site",
+    "consistency",
+    "artifacts",
+    "storage",
+    "status"
+  ],
+  "properties": {
+    "schema": {
+      "const": "felice-snapshot/v1"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server_ref",
+        "adapter"
+      ],
+      "properties": {
+        "server_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "adapter": {
+          "enum": [
+            "legacy-ssh",
+            "felice-panel"
+          ]
+        },
+        "site_ref": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "application"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "format": "hostname",
+          "maxLength": 253
+        },
+        "application": {
+          "enum": [
+            "opencart",
+            "joomla",
+            "rukovoditel",
+            "static",
+            "other",
+            "unknown"
+          ]
+        },
+        "environment": {
+          "enum": [
+            "test",
+            "production"
+          ]
+        }
+      }
+    },
+    "consistency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "db_consistency",
+        "captured_at"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "coordinated",
+            "filesystem-snapshot",
+            "application-paused",
+            "unverified"
+          ]
+        },
+        "db_consistency": {
+          "enum": [
+            "transaction-snapshot",
+            "physical-prepared",
+            "write-locked",
+            "no-database",
+            "unverified"
+          ]
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "binlog_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "object_ref",
+          "bytes",
+          "sha256",
+          "encrypted"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "public-files",
+              "private-files",
+              "database-logical",
+              "database-physical",
+              "database-binlog",
+              "site-config",
+              "cron-plan"
+            ]
+          },
+          "object_ref": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_./-]{1,240}$",
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$))"
+            }
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "encrypted": {
+            "const": true
+          }
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "repository_ref",
+        "crypto",
+        "key_ref"
+      ],
+      "properties": {
+        "backend": {
+          "enum": [
+            "private-local",
+            "remote-felice",
+            "s3-compatible"
+          ]
+        },
+        "repository_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "crypto": {
+          "enum": [
+            "aes-256-gcm",
+            "xchacha20-poly1305"
+          ]
+        },
+        "key_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        }
+      }
+    },
+    "parent_snapshot_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "creating",
+        "complete",
+        "verified",
+        "restore-tested",
+        "incomplete",
+        "invalid"
+      ]
+    },
+    "backup_type": {
+      "enum": [
+        "full",
+        "incremental",
+        "database-log-only"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "complete",
+              "verified",
+              "restore-tested"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "consistency": {
+            "properties": {
+              "mode": {
+                "not": {
+                  "const": "unverified"
+                }
+              },
+              "db_consistency": {
+                "not": {
+                  "const": "unverified"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backup_type": {
+            "enum": [
+              "incremental",
+              "database-log-only"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_snapshot_id"
+        ]
+      }
+    }
+  ]
+}
