@@ -4,6 +4,7 @@ The service exists only inside this CI job. The fixture never connects to
 a configured CRM or an advertising API. Unlike SQLite, this exercises
 MariaDB's statement-local timeout, collation, bound parameters and transactions.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ import agent_management_readers as readers
 import agent_management_cases as cases
 import hub1_entity30_reader as native
 import hub1_inventory_resume as resume
+import unified_agent as worker
 
 
 class MariaDBInventoryLifecycle(unittest.TestCase):
@@ -56,7 +58,10 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         CREATE TABLE app_related_items_30_36 (entity_30_items_id INTEGER, entity_36_items_id INTEGER);
         CREATE TABLE app_related_items_30_37 (entity_30_items_id INTEGER, entity_37_items_id INTEGER);
         CREATE TABLE hub_agent_jobs (id BIGINT PRIMARY KEY, created_by INTEGER,
-            job_type VARCHAR(80), status VARCHAR(32), payload_json LONGTEXT);
+            job_type VARCHAR(80), status VARCHAR(32), payload_json LONGTEXT,
+            result_text LONGTEXT, error_text TEXT, started_at DATETIME, finished_at DATETIME);
+        CREATE TABLE hub_agent_state (state_key VARCHAR(190) PRIMARY KEY, value_json LONGTEXT,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
         CREATE TABLE hub_agent_strategy_memory (id BIGINT AUTO_INCREMENT PRIMARY KEY,
             domain VARCHAR(64), scope_key VARCHAR(190), campaign_key VARCHAR(190),
             memory_type VARCHAR(80), title VARCHAR(512), hypothesis TEXT,
@@ -69,7 +74,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         CREATE TABLE hub_agent_action_log (id BIGINT AUTO_INCREMENT PRIMARY KEY,
             action_type VARCHAR(80), domain VARCHAR(64), scope_key VARCHAR(190),
             actor_user_id INTEGER, autonomy_level INTEGER, status VARCHAR(32),
-            reason_text TEXT, evidence_json LONGTEXT, payload_json LONGTEXT, result_json LONGTEXT);
+            reason_text TEXT, evidence_json LONGTEXT, payload_json LONGTEXT, result_json LONGTEXT,
+            executed_at DATETIME);
         """
         for statement in ddl.split(';'):
             if statement.strip():
@@ -107,7 +113,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         return self.one(self.con, 'SELECT * FROM hub_agent_jobs WHERE id=%s', (jid,))
 
     def start_job(self, jid):
-        self.execute("INSERT INTO hub_agent_jobs VALUES (%s,1,'user_request','running','{}')", (jid,))
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','running','{}')", (jid,))
         def checkpoint(snapshot):
             payload = json.dumps({'management_run':snapshot}, ensure_ascii=False, default=str)
             # Same ownership/status guard as the existing worker checkpoint.
@@ -127,6 +133,28 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         request['task_contract'] = host.agent_contracts.build_contract(original, request)
         request['tool_request_scope'] = host.agent_tool_adapters.request_scope(request)
         return request
+
+    def run_queued_followup(self, jid, cid, owner=1):
+        # The queued payload is the ordinary owned-card follow-up, not a
+        # synthetic management_run, chosen job ID or submitted inventory scope.
+        payload = {'text':'Продолжи расчёт', 'case_id':cid,
+                   'actor_context':dict(self.actor, user_id=owner)}
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) "
+                     "VALUES (%s,%s,'user_request','pending',%s)",
+                     (jid,owner,json.dumps(payload,ensure_ascii=False)))
+        # Isolate only the legacy free-text classifier and unrelated service
+        # catalog. The real wrapper resolves the owned case, pins the scope,
+        # builds the contract, checks permissions, dispatches, validates and
+        # persists the actual answer. No external transport or action is allowed.
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            self.assertEqual(worker.process_jobs(self.con),1)
+        return self.job(jid)
 
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
@@ -156,33 +184,53 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         with self.assertRaises(cases.CaseAccessError):
             cases.load_case(self.con,cid,2)
 
-        runtime = {'one':self.one}
-        bad_request = self.followup(cid,11)
-        # Simulate the reader's real prefix failure, not a bypass of the
-        # host validator or persistence. The original job remains retriable.
-        with patch.object(host,'_services',return_value={}), patch.object(native,'_prefix_matches',side_effect=RuntimeError('test read interruption')):
-            body, meta = host.handle(runtime,self.con,'Продолжи расчёт',bad_request,checkpoint=self.start_job(11))
-        bad = self.finish_job(11)
+        # Run the published worker, not a duplicate implementation of its
+        # checkpoint callback. The first retry fails at the reader boundary.
+        with patch.object(native,'_prefix_matches',side_effect=RuntimeError('test read interruption')):
+            failed_job = self.run_queued_followup(11,cid)
+        self.assertEqual(failed_job['status'],'done',failed_job['error_text'])
+        bad_payload = json.loads(failed_job['payload_json'])
+        self.assertEqual(bad_payload['answer_text'],failed_job['result_text'])
+        self.assertEqual(bad_payload['answer_sha256'],hashlib.sha256(failed_job['result_text'].encode()).hexdigest())
+        self.assertTrue(bad_payload['answer_validation']['publishable'])
+        self.assertEqual(management.scope_for_request(bad_payload['understanding']),self.scope)
+        meta = bad_payload['answer_meta']
+        bad = bad_payload['management_run']
         self.assertEqual(management.validate_execution(bad,self.scope,1),[])
         self.assertTrue(meta['inventory_resume_checkpoint_preserved'])
         self.assertFalse(meta.get('analysis_record_saved',False))
         self.assertEqual(cases.load_case(self.con,cid,1),old)
-        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_action_log')['n'],audit_count)
+        # Only the normal worker's result audit may be appended, never a case update.
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_action_log')['n'],audit_count+1)
+        self.assertEqual(self.one(self.con,"SELECT action_type FROM hub_agent_action_log ORDER BY id DESC LIMIT 1")['action_type'],'management_cycle_result')
         self.assertEqual(json.loads(self.job(10)['payload_json'])['management_run'],stored)
         self.assertFalse(any(r.get('kind')=='crm_entity30_movement' for r in bad['evidence']['records']))
 
         # Second retry actually uses MariaDB prefix SQL and transactional case
         # storage. The existing host may keep or create a card according to its
         # proposal identity rules; either way the new completed job is retained.
-        good_request = self.followup(cid,12)
-        with patch.object(host,'_services',return_value={}):
-            body, meta = host.handle(runtime,self.con,'Продолжи расчёт',good_request,checkpoint=self.start_job(12))
-        good = self.finish_job(12)
+        wrong_owner = self.run_queued_followup(12,cid,owner=2)
+        self.assertEqual(wrong_owner['status'],'error')
+        self.assertFalse(wrong_owner['result_text'])
+        self.assertNotIn('management_run',json.loads(wrong_owner['payload_json']))
+        self.assertEqual(cases.load_case(self.con,cid,1),old)
+
+        completed = self.run_queued_followup(13,cid)
+        self.assertEqual(completed['status'],'done',completed['error_text'])
+        completed_payload = json.loads(completed['payload_json'])
+        self.assertTrue(completed_payload['answer_validation']['publishable'])
+        self.assertEqual(completed['result_text'],completed_payload['answer_text'])
+        self.assertEqual(completed_payload['answer_sha256'],hashlib.sha256(completed['result_text'].encode()).hexdigest())
+        self.assertEqual(management.scope_for_request(completed_payload['understanding']),self.scope)
+        meta = completed_payload['answer_meta']
+        self.assertFalse(meta.get('external_write_performed'))
+        self.assertFalse(meta.get('new_api_requests'))
+        good = completed_payload['management_run']
         self.assertEqual(management.validate_execution(good,self.scope,1),[])
         self.assertTrue(meta['analysis_record_saved'])
         self.assertFalse(meta.get('inventory_resume_checkpoint_preserved',False))
         new = cases.load_case(self.con,meta['management_case_id'],1)
-        self.assertEqual(new['outcome']['latest_analysis']['analysis_job_id'],12)
+        self.assertEqual(new['outcome']['latest_analysis']['analysis_job_id'],13)
         marker = next(r['data'] for r in good['evidence']['records'] if r.get('kind')=='crm_entity30_page')
         self.assertEqual(marker['resumed_verified_rows'],42)
         self.assertEqual(marker['resume_job_id'],10)
