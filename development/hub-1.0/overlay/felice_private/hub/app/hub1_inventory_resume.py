@@ -96,3 +96,39 @@ def attach_to_session(session,scope,actor_id,services):
     if (isinstance(prior,dict) and prior.get('owner')==actor_id and prior.get('scope')==scope
             and scope.get('domain')=='inventory' and not scope.get('entity30_after_id')):
         session._hub1_inventory_resume=prior['periods']
+
+
+def preserve_checkpoint_on_failed_resume(prior, result):
+    """Do not overwrite a usable owned checkpoint with an unsuccessful retry.
+
+    The current answer still reports current evidence, never the old unverified
+    rows. All previously saved periods must have a usable new movement marker
+    before the normal case persistence path may refresh the checkpoint.
+    A fully read empty period is valid (the underlying rows may have changed).
+    """
+    if not prior:
+        return False
+    records = (result.get('evidence') or {}).get('records') or []
+    for bounds in prior['periods']:
+        period = {'from': bounds[0], 'to': bounds[1]}
+        matching = [r for r in records if r.get('kind') == 'crm_entity30_page'
+                    and r.get('period') == period
+                    and r.get('source') == 'inventory'
+                    and (r.get('provenance') or {}).get('table') == 'app_entity_30']
+        if len(matching) != 1:
+            return True
+        marker = matching[0].get('data') or {}
+        if marker.get('status') == 'ok' and marker.get('complete_read') is True:
+            continue
+        if marker.get('status') != 'partial' or marker.get('has_more') is not True:
+            return True
+        paging = marker.get('paging') or {}
+        if (paging.get('after_id') != 0 or type(paging.get('last_id')) is not int
+                or paging['last_id'] <= 0 or paging.get('next_after_id') != paging['last_id']):
+            return True
+        if not any(r.get('kind') == 'crm_entity30_movement' and r.get('period') == period
+                   and r.get('source') == 'inventory'
+                   and (r.get('data') or {}).get('movement_id') == paging['last_id']
+                   for r in records):
+            return True
+    return False

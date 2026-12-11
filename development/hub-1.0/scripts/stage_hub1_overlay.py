@@ -235,12 +235,22 @@ def stage(target: Path) -> dict:
     if host_code.count(host_anchor)!=1:
         raise RuntimeError('Published management host continuation anchor changed')
     host_code=host_code.replace(host_anchor, """        services = _services(runtime, con, text, u, actor)
-        from hub1_inventory_resume import load_owned_resume
+        from hub1_inventory_resume import load_owned_resume, preserve_checkpoint_on_failed_resume
         resume = load_owned_resume(runtime, con, text, u, case, actor, expected_scope, agent_management.validate_execution)
         if resume is not None:
             services['hub1_inventory_resume'] = resume
         result = agent_management.run_management(con, u, text, actor, services,
                                                  context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)""",1)
+    case_save_anchor = "        elif execution.get('steps') and any(s.get('status') in ('ok', 'empty', 'partial') for s in execution['steps']):"
+    if host_code.count(case_save_anchor) != 1:
+        raise RuntimeError('Published management host case persistence anchor changed')
+    host_code = host_code.replace(case_save_anchor, """        elif resume is not None and preserve_checkpoint_on_failed_resume(resume, result):
+            # Keep the owned original for the next retry. This response contains
+            # only new verified evidence and is still saved in question history.
+            meta.update(management_case_id=case_id, management_case_revision=case['revision'],
+                        inventory_resume_checkpoint_preserved=True)
+            body += '\\nИсходная карточка и сохранённая точка чтения не изменены: повторная проверка не дала пригодного продолжения.'
+""" + case_save_anchor, 1)
     host.write_text(host_code,encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')

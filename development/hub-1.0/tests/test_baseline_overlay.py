@@ -304,6 +304,67 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(signal['forecast']['expected_30d'],'60.00')
         self.assertEqual(signal['stock_quantity'],'18')
 
+    def test_failed_owned_resume_keeps_card_and_can_retry(self):
+        import json
+        from copy import deepcopy
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_host as host
+        import hub1_entity30_reader as reader
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(42):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        request={'domain':'inventory','source':'inventory','skill':'inventory','platform':'inventory',
+                 'warehouses':['ЮГ'],'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        def no_catalog(session,movements,warnings):
+            warnings.add('product_lookup_not_available')
+        with patch.object(reader,'_product_details',side_effect=no_catalog):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{})
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        case={'id':7,'revision':1,'baseline':{'scope':scope,'analysis_job_id':10,'read_policy':{'mode':'saved_only'}},
+              'action':{'proposal':first['proposal']}}
+        initial=deepcopy(case)
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        def owned(con,cid,owner):
+            self.assertEqual((cid,owner),(7,1))
+            return deepcopy(case)
+        runtime={'one':one}
+        question='Продолжи расчёт'
+        with patch.object(host.cases,'load_case',side_effect=owned), patch.object(host,'_services',return_value={}), patch.object(host.cases,'save_analysis',return_value={'id':7,'revision':2}) as save:
+            followup=host.resume_owned_case(db.con,{'case_id':7},1,question,actor,
+                dict(request,user_id=1,actor_context=actor,current_job_id=11,intent='management_insight'))
+            self.assertEqual(management.scope_for_request(followup),scope)
+            self.assertTrue(followup['management_followup'])
+            with patch.object(reader,'_prefix_matches',side_effect=RuntimeError('test read failure')):
+                body,meta=host.handle(runtime,db.con,question,followup)
+            self.assertTrue(meta['inventory_resume_checkpoint_preserved'],meta)
+            self.assertEqual((meta['management_case_id'],meta['management_case_revision']),(7,1))
+            self.assertFalse(meta.get('analysis_record_saved',False))
+            self.assertFalse(meta['internal_write_performed'])
+            self.assertIn('Исходная карточка',body)
+            self.assertFalse(any(r.get('kind')=='crm_entity30_movement' for r in meta['management_evidence']['records']))
+            save.assert_not_called()
+            self.assertEqual(case,initial)
+            body,meta=host.handle(runtime,db.con,question,dict(followup,current_job_id=12))
+            self.assertFalse(meta.get('inventory_resume_checkpoint_preserved',False))
+            save.assert_called_once()
+            result=save.call_args.args[3]
+            self.assertEqual(management.validate_execution(result,scope,1),[])
+            signal=result['strategy_review']['hub1_native_product_warehouse_signals'][0]
+            self.assertEqual(signal['forecast']['expected_14d'],'28.00')
+            self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+            self.assertEqual(next(r['data']['resume_job_id'] for r in result['evidence']['records']
+                if r.get('kind')=='crm_entity30_page'),10)
+
     def test_native_management_bad_quantity_or_unit_blocks_only_affected_series(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession

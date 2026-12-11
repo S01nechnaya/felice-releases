@@ -292,7 +292,9 @@ def _prefix_matches(session, records, where, params, last):
                 if raw[col] is None:
                     conditions.append(col+' IS NULL')
                 else:
-                    conditions.append(col+'=%s'); values.append(raw[col])
+                    # CRM text columns may have case-insensitive, PAD SPACE collations.
+                    # Compare exact returned values, not SQL collation equivalence.
+                    conditions.append('HEX(CAST('+col+' AS CHAR))=HEX(CAST(%s AS CHAR))'); values.append(raw[col])
             cases.append('WHEN %s THEN CASE WHEN '+' AND '.join(conditions)+' THEN 1 ELSE 0 END')
         upper=batch[-1]['movement_id']
         sql=('SELECT COUNT(*) AS row_count, COALESCE(SUM(CASE id '+' '.join(cases)+
