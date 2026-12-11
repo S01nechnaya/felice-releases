@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.7.8-pilot",
-    "sha256": "cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.7.8-pilot-linux-amd64",
-    "notes": "Резервные снимки v1: AES-256-GCM, SHA-256, контроль манифеста, тестовое восстановление. Рефакторинг: ускорены страницы, усилена безопасность. Пока только синтетические данные, без настоящего felice.ru и БД."
+    "version": "0.8.0-pilot",
+    "sha256": "9476c2833a2258d0a0c88f833cf8d80c94ff84dee9732ef563f62b7fc028a055",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.8.0-pilot-linux-amd64",
+    "notes": "SSH-перенос OpenCart 3: файлы и приватное хранилище, логический дамп БД, зашифрованный снимок, новая БД и закрытый сайт. Отдельный изолированный HTTPS-просмотр для Test. Повторное восстановление снимка без донора, аварийное извлечение и рефакторинг. Реальные SSH/MariaDB и браузерные проверки пройдены; приёмка на AlmaLinux VM и felice.ru ещё требуется. Stable не меняется."
   },
-  "signature": "oVvjUdcKvbjTdSianVtsMG4WhzXH6HTyGqp0jScUufcEUq1ekjFTA0j/VAc4iJFk5it6znirP/f6KvREgF37Aw=="
+  "signature": "rgwbNCDx6gxNW/6eo56L0ncHigDZLxNjhLsXVTbOUF9hneNuvC+3VIYoWQaiQoUNOQU4NTxsoHR8i+zABrlEDw=="
 }

@@ -3,7 +3,7 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.7.8-pilot, synthetic encrypted snapshot/restore validation and template refactor.
+- [Test channel](test.json) — 0.8.0-pilot, actual SSH donor transfer, encrypted snapshots and closed OpenCart 3 restore.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
@@ -12,7 +12,9 @@ This directory contains signed **binary-only** releases of FELICE Server Panel. 
 - [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — responds with the expected version on the pilot VM; final update status not evidenced by the screenshot.
 - [Binary 0.7.6-pilot](bin/felice-panel-0.7.6-pilot-linux-amd64) — previous Test release and rollback target for 0.7.7.
 - [Binary 0.7.7-pilot](bin/felice-panel-0.7.7-pilot-linux-amd64) — previous Test and rollback target for 0.7.8.
-- [Binary 0.7.8-pilot](bin/felice-panel-0.7.8-pilot-linux-amd64) — signed Test; SHA-256 `cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283`.
+- [Binary 0.7.8-pilot](bin/felice-panel-0.7.8-pilot-linux-amd64) — previous Test; SHA-256 `cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283`.
+
+- [Binary 0.8.0-pilot](bin/felice-panel-0.8.0-pilot-linux-amd64) — current signed Test; first real donor migration adapter.
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 
@@ -89,3 +91,17 @@ The initial 0.7.0-pilot was installed manually, so its recovery archive remains 
 - Full refactor after feature implementation: precompiled templates (dashboard/login/admin), backup page avoids expensive service inventory, static ZIP extension verification no longer allocates a new map for each file; strict private path/symlink/permission checks.
 - Go tests/vet/race, Python signed updater/exporter tests, JSON Schema verification of actual generated manifest and [GitHub verified binary publisher](https://github.com/S01nechnaya/felice-releases/actions/runs/48746743260) passed. The pilot VM installation and user-side acceptance remain pending.
 - [Release notes](docs/RELEASE_078_RU.md) and [QA protocol](docs/QA_078_RU.md). Stable 0.7.0-pilot unchanged. No SSH, site file extraction, database backup, cron or production restore was enabled.
+
+## Test release 0.8.0-pilot (11.12.2026)
+
+- **Test now advertises 0.8.0-pilot; Stable remains 0.7.0-pilot.** This is the first actual SSH donor transfer and OpenCart 3 restore release. [Quick start](docs/START_080_RU.md), [operations](docs/README_080_RU.md), [release notes](docs/RELEASE_080_RU.md), [QA](docs/QA_080_RU.md).
+- Connects with a dedicated panel SSH identity and a manually verified/pinned server host key. Discovers or accepts a site root; reads front/admin configs without executing PHP; captures public files, private storage and a real logical database dump.
+- Streams encrypted full snapshots with authenticated AES-GCM frames, SHA-256 and a HMAC manifest. Durable jobs survive browser closure; completed objects can be reused after interruption. Partial objects restart from the beginning.
+- Restores to new files, a new database and a scoped database user, adapting supported OpenCart paths/credentials. Requires an explicitly selected registered Linux owner. Existing target resources are not overwritten.
+- The first result is a registered **closed site (HTTP 503)**. An explicit test-only preview uses a distinct hostname, one allowed client IP, a separate short-lived TLS certificate and restricted PHP-FPM service. Runtime checks fail closed. No production cutover, DNS, cron or mail activation.
+- Snapshots can be captured without deployment, restored again without the donor, or verified/packed/extracted by the standalone binary. Save the recovery key separately. Full cross-panel snapshot import UI, scheduled/incremental backup and PITR are not included.
+- First adapter: OpenCart 3, mysqli, local donor MySQL/MariaDB, literal configs and ordinary tables. Unsupported database objects, links and generated PHP containing donor absolute paths stop the workflow. OCMOD/VQmod are retained; only the cloned default-store URL settings are adapted for preview. Multistore preview requires a separate plan.
+- Files and SQL are not captured as one atomic application point. A mixed-engine dump requires explicit permission for real READ locks. Production transfer requires a final consistent cutover window and acceptance.
+- Refactor separates SSH, streaming, jobs, restore and recovery; bounds memory/output/UI payloads; avoids unrelated service polling. Shared update/migration admission prevents concurrent replacement; downgrade below 0.8.0 is blocked after migrated sites exist.
+- Final Go tests and race run passed (196 unique leaf cases each), vet and Python regressions passed. Real SSH/MariaDB transfer, scoped import and lock behavior passed; Chromium flows, real config parsers and FastCGI ping passed. **Actual AlmaLinux systemd/SELinux enforcement and the live felice.ru application are not yet accepted.**
+- [Publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48769255784) reconstructed, SHA-256 verified and version-checked the 9,080,984-byte executable. Its downloaded bytes were independently verified. SHA-256: `9476c2833a2258d0a0c88f833cf8d80c94ff84dee9732ef563f62b7fc028a055`. Release payload signed with the existing Ed25519 key.

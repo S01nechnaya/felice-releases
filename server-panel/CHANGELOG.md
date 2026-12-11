@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.8.0-pilot · 11.12.2026
+- Adds real SSH donor discovery, OpenCart 3 files/private-storage transfer and MySQL/MariaDB logical dumps. Strict pinned host keys; PHP configs are parsed as data.
+- Shared encrypted snapshot engine, durable idempotent jobs, scoped target SQL import, explicit site owners and closed (HTTP 503) deployment. Completed snapshots restore without the donor; standalone recovery CLI verifies, packs and extracts files/SQL.
+- Explicit isolated HTTPS preview for a separate test hostname and one client IP; dedicated PHP-FPM, runtime isolation/readiness checks, narrow SELinux rules and descriptor-based file permissions. OCMOD/VQmod retained; default-store URLs adapted; multistore preview refused.
+- Post-development refactor bounds streaming/command/UI memory, avoids unrelated inventory, and prevents updater/migration admission races. Downgrade below 0.8.0 is blocked once migrated sites exist.
+- Final Go/vet/race, Python, actual SSH/MariaDB, Chromium, real parser and FastCGI tests passed. Signed binary was reconstructed and checked by [CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48769255784) and downloaded again for hash/version verification.
+- Test feed updated; Stable unchanged. No live felice.ru migration or AlmaLinux VM acceptance performed. Files/database application consistency, final production cutover, DNS/mail/cron and generic CMS/cross-panel import remain separate work.
+
 ## 0.7.8-pilot · 11.12.2026
 - Adds read-only/fixture-only Backup tab and a root-agent snapshot pipeline for synthetic OpenCart-shaped data with AES-256-GCM, HMAC-SHA-256 and per-artifact SHA-256 checks.
 - Persists encrypted fixture snapshots to a protected local directory; restores only to a short-lived root-private test directory, confirms byte hashes and cleans temporary files. Actual site, database and DNS are unchanged.
