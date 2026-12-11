@@ -171,7 +171,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         # fixture. One source's limitation must not erase the native project.
         jid=20
         text='Сквозной анализ Авито «Фабрика мебели» и склада ЮГ за период 01.09.2026–12.10.2026'
-        self.assertEqual(worker._explicit_date_ranges(text),[(date(2026,9,1),date(2026,10,12))])
+        self.assertEqual(worker._explicit_date_ranges(text),[(date(2026,9,1),date(2026,10,12),'numeric_dates')])
         raw=json.dumps({'text':text,'actor_context':self.actor},ensure_ascii=False)
         self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",(jid,raw))
         with patch.object(worker,'_interpret_question_impl',side_effect=AssertionError('cross route must not use legacy classifier')), \
