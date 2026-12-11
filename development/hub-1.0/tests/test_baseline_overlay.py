@@ -327,6 +327,59 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(signal['forecast']['expected_30d'],'60.00')
         self.assertEqual(signal['stock_quantity'],'18')
 
+    def test_complete_movement_checkpoint_retries_only_missing_opening_balance(self):
+        import json
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_inventory_resume as resume
+        from unittest.mock import patch
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(1000,'4','153','100',frm=None,dest='101',day='2026-08-31')
+        for i in range(42):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        original=readers.ReadSession.query
+        def interrupted(session,sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_opening_balance':raise RuntimeError('fixture budget interruption')
+            return original(session,sql,args,limit=limit,label=label)
+        with patch.object(readers.ReadSession,'query',interrupted):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{})
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        signal=first['strategy_review']['hub1_native_product_warehouse_signals'][0]
+        self.assertTrue(signal['read_complete'])
+        self.assertEqual(signal['forecast']['expected_14d'],'28.00')
+        self.assertEqual(signal['historical_turnover_reason'],'opening_read_unavailable')
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertIsNone(resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,dict(actor,user_id=2),scope,management.validate_execution))
+        # The opening must be freshly aggregated; the selected movement prefix
+        # has not changed, but a pre-period correction has.
+        db.con.execute("UPDATE app_entity_30 SET field_265='120' WHERE id=1000")
+        final=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted})
+        self.assertEqual(management.validate_execution(final,scope,1),[])
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity30_page')
+        self.assertEqual(marker['resumed_verified_rows'],42)
+        signal=final['strategy_review']['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(signal['historical_turnover']['opening_quantity'],'120')
+        self.assertEqual(signal['historical_turnover']['closing_quantity'],'36')
+        self.assertEqual(signal['historical_turnover']['average_daily_closing_quantity'],'77.00')
+        self.assertIsNone(resume._extract(final,scope,11,1))
+
     def test_failed_owned_resume_keeps_card_and_can_retry(self):
         import json
         from copy import deepcopy

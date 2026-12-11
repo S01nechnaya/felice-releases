@@ -99,6 +99,11 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
             stamp = int(datetime.combine(day, datetime.min.time(), ZoneInfo('Asia/Yekaterinburg')).timestamp()) + 3600
             self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (i+1, '27', '2', '120', '5', '101', None, stamp, '150', 'Sku-A' if i==0 else None))
+        # Opening balance is outside the selected history; only its aggregate
+        # should enter the report. An actual MariaDB DECIMAL is returned here.
+        stamp = int(datetime(2026,8,31,11,tzinfo=ZoneInfo('Asia/Yekaterinburg')).timestamp())
+        self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (1000,'27','100.25','120','4',None,'101',stamp,'153',None))
         self.request = {'domain':'inventory','source':'inventory','skill':'inventory','platform':'inventory',
             'warehouses':['ЮГ'],'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
         self.actor = {'user_id':1,'is_admin':True,'permissions':{}}
@@ -369,6 +374,14 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(signal['abc']['cohort_customer_issue_quantity'],'84')
         self.assertEqual(signal['abc']['quantity_share_percent'],'100.00')
         self.assertEqual(signal['stock_coverage_days'],'9.00')
+        from decimal import Decimal
+        turnover=signal['historical_turnover']
+        self.assertEqual(Decimal(turnover['opening_quantity']),Decimal('100.25'))
+        self.assertEqual(Decimal(turnover['closing_quantity']),Decimal('16.25'))
+        self.assertEqual(turnover['average_daily_closing_quantity'],'57.25')
+        self.assertEqual(turnover['turns'],'1.4672')
+        self.assertEqual(turnover['opening_source_movement_count'],1)
+        self.assertEqual(len([r for r in good['evidence']['records'] if r.get('kind')=='crm_entity30_movement']),42)
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),movements_before)
 
         self.assert_saved_cross_review()

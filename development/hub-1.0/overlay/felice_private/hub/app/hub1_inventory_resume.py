@@ -85,7 +85,15 @@ def _extract(prior,scope,job_id,owner):
         # insufficient for product/unit enrichment. Rechecking this complete
         # prefix is cheaper than fetching every movement again.
         missing_enrichment = any(m.get('unit_resolved') is not True for m in rows)
-        needs_retry=needs_retry or incomplete or (complete and missing_enrichment)
+        # A complete movement series may also have exhausted the shared read
+        # budget before the independent opening-balance aggregate. Recheck
+        # the prefix and read that aggregate again rather than trusting a
+        # stale pre-period total. Invalid source data is not a retry signal.
+        opening=page.get('opening_balances')
+        missing_opening=isinstance(opening,list) and any(
+            isinstance(f,dict) and f.get('reason') in ('opening_read_incomplete','opening_read_unavailable')
+            for f in opening)
+        needs_retry=needs_retry or incomplete or (complete and (missing_enrichment or missing_opening))
         result[(period['from'],period['to'])]={'marker':deepcopy(page),'movements':deepcopy(rows),'job_id':job_id}
     return {'scope':deepcopy(scope),'owner':owner,'periods':result} if needs_retry and result else None
 
