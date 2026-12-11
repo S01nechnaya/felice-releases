@@ -117,6 +117,8 @@ def stage(target: Path) -> dict:
         verified.append({'release':key.replace('_','.'),'files':applied})
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
+    from patch_cross_review import patch_cross_review
+    patch_cross_review(app)
     shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
     for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',

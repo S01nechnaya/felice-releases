@@ -123,8 +123,15 @@ def _resolve_warehouses(session,selected:list) -> tuple[dict[str,str],list[str]]
     if cut:raise RuntimeError('entity29_warehouse_page_limit')
     known={_str(r.get('id')):_str(r.get('field_256')) for r in rows if _str(r.get('id'))}
     desired={_key(v) for v in selected}
-    picked=[id for id,name in known.items() if _key(name) in desired or _key(id) in desired]
-    if not picked:raise RuntimeError('requested_warehouse_absent_in_entity29')
+    # Resolve each requested warehouse, not merely any member of the set.
+    # Otherwise one missing warehouse silently certifies a partial scope as complete.
+    picked=set()
+    for wanted in desired:
+        matches=[wid for wid,name in known.items() if _key(wid)==wanted or _key(name)==wanted]
+        if len(matches)!=1:
+            raise RuntimeError('requested_warehouse_absent_or_ambiguous_in_entity29')
+        picked.add(matches[0])
+    picked=sorted(picked)
     if len(picked)>50:raise RuntimeError('too_many_warehouses')
     return known,picked
 

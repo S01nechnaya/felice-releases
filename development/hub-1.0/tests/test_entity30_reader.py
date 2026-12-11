@@ -88,6 +88,24 @@ class Entity30Tests(unittest.TestCase):
         self.assertEqual(n.read_entity30_movements(self.db,scope())[0]['movement_count'],1)
         self.assertEqual(n.read_entity30_movements(self.db,scope(warehouses=['101']))[0]['movement_count'],1)
         self.assertEqual(n.read_entity30_movements(self.db,scope(warehouses=['yug']))[0]['movement_count'],1)
+    def test_all_requested_warehouses_must_resolve_before_complete_read(self):
+        self.db.movement(1)
+        self.db.con.execute("DELETE FROM app_entity_29 WHERE id=102")
+        p=n.read_entity30_movements(self.db,scope())[0]
+        self.assertFalse(p['complete_read'])
+        self.assertEqual(p['movement_count'],0)
+        self.assertEqual(p['status'],'error')
+        single=n.read_entity30_movements(self.db,scope(warehouses=['ЮГ']))[0]
+        self.assertTrue(single['complete_read'])
+        self.assertEqual(single['movement_count'],1)
+
+    def test_ambiguous_warehouse_name_does_not_certify_scope(self):
+        self.db.con.execute("INSERT INTO app_entity_29 VALUES(104,'ЮГ')")
+        self.db.movement(1)
+        p=n.read_entity30_movements(self.db,scope(warehouses=['ЮГ']))[0]
+        self.assertFalse(p['complete_read'])
+        self.assertTrue(n.read_entity30_movements(self.db,scope(warehouses=['101']))[0]['complete_read'])
+
     def test_supplier_and_transfer_not_sale(self):
         for i,k in enumerate([('5','156'),('4','156'),('4','397'),('5','987'),('5','150')],1):
             self.db.movement(i,*k,qty='4',frm='101',dest='101')

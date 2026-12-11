@@ -1,0 +1,96 @@
+"""C4/B6 tests on the exact staged business_cross route and native CRM reads."""
+import os
+from pathlib import Path
+import sys
+import unittest
+from datetime import date, timedelta
+from copy import deepcopy
+from unittest.mock import patch
+
+CANDIDATE = os.environ.get('HUB1_CANDIDATE_DIR')
+if CANDIDATE:
+    sys.path.insert(0, str(Path(CANDIDATE)/'felice_private/hub/app'))
+
+
+@unittest.skipUnless(CANDIDATE, 'Exact published integration is staged by CI')
+class CrossInventoryTests(unittest.TestCase):
+    def test_real_cross_route_reads_native_selected_warehouse_and_preserves_project(self):
+        import agent_business_cross as cross
+        import agent_cross_guard as guard
+        import agent_management_host as host
+        from test_entity30_reader import SQLiteSession
+        db = SQLiteSession()
+        self.addCleanup(db.con.close)
+        db.con.executescript("""
+            CREATE TABLE hub_accounts(id INTEGER PRIMARY KEY,external_id TEXT,name TEXT,source_code TEXT,enabled INTEGER);
+            INSERT INTO hub_accounts VALUES(1,'avito-1','Фабрика мебели','avito',1);
+            UPDATE app_entity_27 SET field_718='2' WHERE id=27;
+        """)
+        for i in range(42):
+            db.movement(i+1, qty='2', day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        db.movement(100, qty='999', frm='102')
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        question='Сквозной анализ Авито «Фабрика мебели» и склада ЮГ'
+        u=cross.prepare(db.con,question,actor,lambda _: [(date(2026,9,1),date(2026,10,12))])
+        self.assertFalse(u['needs_clarification'],u)
+        self.assertEqual(u['cross_pin']['accounts']['sales']['warehouses'],['yug'])
+        self.assertTrue(guard.validate_route(u,actor)['ok'])
+        # The real management dispatcher/validator/SQL runs; only external broker
+        # transport is replaced, and Avito's unavailable data cannot stop inventory.
+        changes=db.con.total_changes
+        with patch.object(host,'_services',return_value={}):
+            answer,meta=cross.handle(None,db.con,question,u,actor)
+        self.assertEqual(db.con.total_changes,changes)
+        guard.validate_publication(u,answer,meta)
+        payload=meta['cross_source_review']
+        card=next(x for x in payload['results'] if x['domain']=='sales')
+        self.assertEqual(card['source'],'inventory')
+        self.assertEqual(card['scope']['warehouses'],['yug'])
+        self.assertTrue(any(x['capability']=='inventory.movements_saved' and x['domain']=='sales'
+                            for x in meta['management_execution']['steps']))
+        self.assertFalse(any(x['capability']=='sales.metrics' for x in meta['management_execution']['steps']))
+        project=next(x for x in payload['proposals'] if x['domain']=='sales' and x.get('hub1_proposal'))
+        self.assertEqual(project['hub1_proposal']['warehouse'],'ЮГ')
+        self.assertEqual(project['hub1_proposal']['forecast']['expected_14d'],'28.00')
+        self.assertEqual(project['ranking_basis']['fact'],'observed_stock_below_critical')
+        self.assertIn('склады: ЮГ',answer)
+        wrong=deepcopy(u)
+        wrong['cross_accounts']['sales']['warehouses']=['raduga']
+        wrong['cross_pin']['accounts']['sales']['warehouses']=['raduga']
+        wrong['cross_pin_sha256']=cross._hash(wrong['cross_pin'])
+        with self.assertRaises(ValueError):
+            guard.validate_route(wrong,actor)
+        changed=deepcopy(meta)
+        altered=next(p for p in changed['cross_source_review']['proposals'] if p.get('hub1_proposal'))
+        altered['hub1_proposal']['warehouse']='Радуга'
+        changed['management_proposal']['priorities']=deepcopy(changed['cross_source_review']['proposals'])
+        changed['cross_source_review']['sha256']=cross._hash({k:v for k,v in changed['cross_source_review'].items() if k!='sha256'})
+        with self.assertRaises(ValueError):
+            guard.validate_publication(u,answer,changed)
+
+    def test_rank_all_grounded_candidates_no_forced_one_per_domain(self):
+        import agent_business_cross as cross
+        def child(domain,priorities,records):
+            return {'status':'partial','execution':{'request_scope':{
+                'domain':domain,'source':{'direct':'yandex_direct','avito':'avito','inventory':'inventory'}[domain],
+                'account_id':1,'account_external_id':'a','periods':[]},
+                'steps':[],'sha256':'a'*64},'evidence':{'records':records},
+                'strategy_review':{'priorities':priorities}}
+        def proposal(code,ref,descriptor=None):
+            p={'code':code,'action':code,'reason':'saved evidence','expected_result':'review',
+               'completion_criteria':'inspect','mode':'draft_only','execution_state':'not_executed',
+               'external_writes_enabled':False,'evidence_refs':[ref],'basis_step_ids':[]}
+            if descriptor is not None:p['hub1_proposal']=descriptor
+            return p
+        records=[{'evidence_id':'q1','kind':'search_query','data':{'spend':'50'}},
+                 {'evidence_id':'q2','kind':'search_query','data':{'spend':'10'}}]
+        direct=child('direct',[proposal('first','q1',{'source':'yandex_direct','object_id':'c1'}),
+                               proposal('second','q2',{'source':'yandex_direct','object_id':'c2'})],records)
+        avito=child('avito',[proposal('unsupported','absent')],[])
+        inventory=child('inventory',[],[])
+        _,_,projects=cross._presentation({'avito':avito,'direct':direct,'sales':inventory})
+        self.assertEqual([x['domain'] for x in projects],['direct','direct'])
+        self.assertEqual([x['hub1_proposal']['object_id'] for x in projects],['c1','c2'])
+        self.assertEqual([x['priority'] for x in projects],[1,2])
+        self.assertTrue(all(x['ranking_basis']['economic_effect'] is None for x in projects))
+        self.assertEqual(cross.requested_warehouses('Сквозной анализ продаж и Авито'),['raduga','yug'])
