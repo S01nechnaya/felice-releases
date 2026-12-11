@@ -146,6 +146,66 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(s['receipt_price_change']['previous']['movement_id'],1)
         self.assertEqual(s['receipt_price_change']['latest']['movement_id'],2)
 
+    def _supplier_fixture(self):
+        self.db.con.executescript("""
+            CREATE TABLE app_entity_31(id INTEGER PRIMARY KEY,field_314 TEXT,field_306 TEXT);
+            INSERT INTO app_entity_31 VALUES(801,'91','101'),(802,'91','101'),
+                (803,'92','101'),(804,'93','102'),(805,'92','102');
+        """)
+        for mid,qty,warehouse in ((1,'8','101'),(2,'5','101'),(3,'7','101'),
+                                  (4,'9','101'),(5,'11','102'),(6,'4','101')):
+            self.db.movement(mid,'4','153',qty,frm=None,dest=warehouse)
+        for mid,invoice in ((1,801),(1,802),(2,803),(3,801),(3,803),(4,804),(5,805)):
+            self.db.link(mid,invoice)
+        self.db.movement(7,'4','397','100',frm=None,dest='101')
+        self.db.link(7,801)
+        return scope()
+
+    def test_supplier_receipts_use_native_links_and_never_duplicate_quantity(self):
+        sc=self._supplier_fixture()
+        report=enhance_inventory(self.old,context(self.db,sc))
+        signals={s['warehouse']:s for s in report['hub1_native_product_warehouse_signals']}
+        rows=signals['ЮГ']['supplier_receipts']
+        known={x['supplier_id']:x for x in rows if x['supplier_id']}
+        self.assertEqual(known['91']['receipt_units_observed'],'8')
+        self.assertEqual(known['91']['source_movement_ids'],[1])
+        self.assertEqual(known['91']['invoice_ids'],['801','802'])
+        self.assertEqual(known['92']['receipt_units_observed'],'5')
+        unknown={x['reason']:x['receipt_units_observed'] for x in rows if not x['supplier_id']}
+        self.assertEqual(unknown,{'invoice_counterparty_conflict':'7',
+            'invoice_warehouse_mismatch':'9','invoice_link_missing':'4'})
+        self.assertFalse(any(x['complete_supplier_breakdown'] for x in rows))
+        self.assertEqual(signals['ЮГ']['receipt_units'],'33')
+        self.assertEqual(signals['ЮГ']['return_units'],'100')
+        self.assertEqual(signals['Радуга']['supplier_receipts'][0]['receipt_units_observed'],'11')
+        self.assertTrue(signals['Радуга']['supplier_receipts'][0]['complete_supplier_breakdown'])
+
+    def test_supplier_missing_invoice_and_bad_quantity_are_not_zero(self):
+        sc=self._supplier_fixture()
+        self.db.con.execute("DELETE FROM app_entity_31 WHERE id=802")
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='invalid' WHERE id=2")
+        report=enhance_inventory(self.old,context(self.db,sc))
+        rows=next(s for s in report['hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')['supplier_receipts']
+        self.assertEqual(next(x for x in rows if x['reason']=='invoice_lookup_incomplete')['receipt_units_observed'],'8')
+        p=next(x for x in rows if x['supplier_id']=='92')
+        self.assertIsNone(p['receipt_units_observed'])
+        self.assertEqual(p['unknown_quantity_or_unit_count'],1)
+        self.assertFalse(p['complete_supplier_breakdown'])
+
+    def test_supplier_link_budget_failure_does_not_infer_counterparty(self):
+        sc=self._supplier_fixture()
+        query=self.db.query
+        def partial(sql,args=(),limit=None,label='saved_read'):
+            rows,cut=query(sql,args,limit,label)
+            return (rows[:1],True) if label=='crm_native_related_invoice_ids' else (rows,cut)
+        self.db.query=partial
+        report=enhance_inventory(self.old,context(self.db,sc))
+        rows=next(s for s in report['hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')['supplier_receipts']
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['reason'],'invoice_links_incomplete')
+        self.assertEqual(rows[0]['receipt_units_observed'],'33')
+        self.assertFalse(rows[0]['complete_supplier_breakdown'])
+
     def _abc_fixture(self):
         # Four SKUs in pieces, one in sets; no mixing of units or sites.
         for pid in (29,30,31,32):
@@ -207,6 +267,9 @@ class ManagementTests(unittest.TestCase):
         self.db.movement(64,'4','153','8',frm=None,dest='101')
         self.db.movement(65,'4','153','8',frm=None,dest='101')
         self.db.con.execute("UPDATE app_entity_30 SET field_266='150' WHERE id=65")
+        self.db.con.executescript("CREATE TABLE app_entity_31(id INTEGER PRIMARY KEY,field_314 TEXT,field_306 TEXT);"
+                                   "INSERT INTO app_entity_31 VALUES(801,'91','101');")
+        self.db.link(64,801)
         sc=scope('2026-09-01','2026-11-02')
         ctx=context(self.db,sc)
         review=attach_review(enhance_inventory(self.old,ctx),ctx)
@@ -219,7 +282,8 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr+result.stdout)
         self.assertFalse(result.stderr,result.stderr)
         for expected in ('<th>ABC</th>','A · 100.00%','X · 9 нед.','9.00','10.00 / 42.00',
-                         '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история'):
+                         '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история',
+                         'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной'):
             self.assertIn(expected,result.stdout)
         self.assertNotIn('<form',result.stdout)
 

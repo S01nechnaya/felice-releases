@@ -158,6 +158,38 @@ def _receipt_price_change(prices):
         'change_percent':str(((b-a)/a*100).quantize(Decimal('0.01')))}
 
 
+def _supplier_receipt_breakdown(rows,complete):
+    """Observed physical receipts; one movement counted once, no monetary totals.
+    A known counterparty does not establish a quantity when the unit is unresolved.
+    """
+    grouped={}
+    for row in rows:
+        supplier=row.get('supplier_id')
+        reason=row.get('supplier_attribution_reason') or (None if supplier else 'invoice_attribution_unavailable')
+        if reason:supplier=None
+        key=(supplier,reason)
+        g=grouped.setdefault(key,{'supplier_id':supplier,'reason':reason,'receipt_units_observed':Decimal(0),
+            'source_movement_ids':[],'invoice_ids':set(),'unknown_quantity_or_unit_count':0,
+            'known_quantity_count':0})
+        g['source_movement_ids'].append(row['movement_id'])
+        g['invoice_ids'].update(row.get('invoice_ids') or [])
+        qty=_decimal(row.get('quantity'))
+        if qty is None or row.get('unit_resolved') is not True:
+            g['unknown_quantity_or_unit_count']+=1
+        else:
+            g['receipt_units_observed']+=qty
+            g['known_quantity_count']+=1
+    fully_attributed=bool(complete and all(g['supplier_id'] and not g['unknown_quantity_or_unit_count']
+                                           for g in grouped.values()))
+    out=[]
+    for g in grouped.values():
+        g['receipt_units_observed']=str(g['receipt_units_observed']) if g['known_quantity_count'] else None
+        g['invoice_ids']=sorted(g['invoice_ids'])
+        g['complete_supplier_breakdown']=fully_attributed
+        out.append(g)
+    return sorted(out,key=lambda g:(g['supplier_id'] is None,g['supplier_id'] or '',g['reason'] or ''))
+
+
 def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     """All product×warehouse aggregates for the fetched page. No artificial top-five source truncation."""
     found,pages=_native_records(records,scope)
@@ -183,7 +215,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
                 'transfer_in_units':Decimal(0),'transfer_out_units':Decimal(0),
                 'receipt_units':Decimal(0),'return_units':Decimal(0),'revision_units':Decimal(0),
                 'other_outflow_units':Decimal(0),'source_movement_ids':[],
-                'supplier_receipt_prices':[],'issue_daily':{},'quality_problems':{},
+                'supplier_receipt_prices':[],'receipt_supplier_rows':[],'issue_daily':{},'quality_problems':{},
                 'critical_stock':row.get('critical_stock'),
                 'stock_quantity':(row.get('current_stock_by_warehouse') or {}).get(warehouse)})
             g['records']+=1
@@ -199,6 +231,8 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             if kind=='other_native_operation':problems.append('movement_kind_unknown')
             for problem in problems:
                 g['quality_problems'].setdefault(problem,[]).append(row['movement_id'])
+            if kind=='supplier_receipt' and dest==warehouse:
+                g['receipt_supplier_rows'].append(row)
             if qty is None:continue
             if kind=='issue_to_customer' and src==warehouse and row.get('demand_counted'):
                 g['sale_issue_units_observed']+=qty
@@ -218,6 +252,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     for g in groups.values():
         complete=any(p['period']==g['period'] and p['complete_read'] for p in coverage)
         prices=sorted(g.pop('supplier_receipt_prices'),key=lambda x:(x.get('day') or '',x['movement_id']))
+        g['supplier_receipts']=_supplier_receipt_breakdown(g.pop('receipt_supplier_rows'),complete)
         daily=g.pop('issue_daily')
         problems=g.pop('quality_problems')
         for k in ('sale_issue_units_observed','receipt_units','return_units','transfer_in_units',

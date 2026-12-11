@@ -247,6 +247,8 @@ def _related(session,movements,warnings):
                     part,limit=1200,label='crm_native_related_'+key)
                 if cut:
                     warnings.add(key+'_more_links_available');continue
+                if key=='invoice_ids':
+                    for mid in part:lookup[mid]['invoice_links_complete']=True
                 for r in rows:
                     try:m=lookup[int(r.get(movement_col))]
                     except (TypeError,ValueError,KeyError):continue
@@ -255,6 +257,55 @@ def _related(session,movements,warnings):
         except Exception:
             warnings.add(key+'_lookup_unavailable')
 
+
+def _receipt_suppliers(session,movements,warnings):
+    """Attribute only supplier receipts via actual movement → invoice → counterparty.
+    Multiple invoices with the same counterparty count the movement once.
+    A missing or conflicting link never turns into a guessed supplier.
+    """
+    receipts=[m for m in movements if m['movement_kind']=='supplier_receipt']
+    if not receipts:return
+    ids=sorted({i for m in receipts if m.get('invoice_links_complete')
+                for i in m['invoice_ids'] if re.fullmatch(r'[1-9][0-9]*',i)})
+    invoices={}
+    if ids:
+        try:
+            if not {'id','field_314','field_306'}<=session.columns('app_entity_31'):
+                raise ValueError('invoice_fields_missing')
+            for offset in range(0,len(ids),200):
+                part=ids[offset:offset+200]
+                rows,cut=session.query('SELECT id,field_314,field_306 FROM `app_entity_31` WHERE id IN ('+
+                    ','.join(['%s']*len(part))+') ORDER BY id',part,limit=len(part)+1,
+                    label='crm_native_receipt_counterparties')
+                if cut:
+                    warnings.add('receipt_invoice_lookup_partial')
+                    continue
+                invoices.update({_str(row['id']):row for row in rows})
+        except Exception:
+            warnings.add('receipt_invoice_lookup_unavailable')
+    for m in receipts:
+        links=m['invoice_ids']
+        m['supplier_id']=None
+        if not m.get('invoice_links_complete'):
+            reason='invoice_links_incomplete'
+        elif not links:
+            reason='invoice_link_missing'
+        elif any(i not in invoices for i in links):
+            reason='invoice_lookup_incomplete'
+        else:
+            rows=[invoices[i] for i in links]
+            parties={_str(row.get('field_314')) for row in rows}
+            if any(_str(row.get('field_306'))!=m['native_to_id'] for row in rows):
+                reason='invoice_warehouse_mismatch'
+            elif any(not re.fullmatch(r'[1-9][0-9]*',p) for p in parties):
+                reason='invoice_counterparty_missing_or_ambiguous'
+            elif len(parties)!=1:
+                reason='invoice_counterparty_conflict'
+            else:
+                m['supplier_id']=next(iter(parties))
+                reason=None
+        m['supplier_attribution_reason']=reason
+        if reason:warnings.add('receipt_supplier_unresolved')
 
 _READ_FAILURES = frozenset(('row_budget_exhausted','query_budget_exhausted',
     'deadline_exhausted','statement_timeout','saved_read_failed','saved_schema_unavailable'))
@@ -311,7 +362,8 @@ def _reset_enrichment(records):
     for m in records:
         m.update(product_name=None,article=_str(m['source_row'].get('field_711')) or None,
                  unit=None,unit_resolved=False,invoice_ids=[],order_ids=[],order_line_ids=[],document_ids=[])
-        for key in ('critical_stock','category_id','subcategory_id','current_stock_by_warehouse'):
+        for key in ('critical_stock','category_id','subcategory_id','current_stock_by_warehouse',
+                    'invoice_links_complete','supplier_id','supplier_attribution_reason'):
             m.pop(key,None)
 
 
@@ -402,6 +454,7 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
         stop_reason='movement_page_budget_reached'
     _product_details(session,records,warnings)
     _related(session,records,warnings)
+    _receipt_suppliers(session,records,warnings)
     for m in records:m['document_ids']=list(m['invoice_ids'])
     sales=sum((Decimal(m['quantity']) for m in records if m['demand_counted']),Decimal(0))
     return _status('partial' if has_more or after else 'ok',stop_reason or 'crm_movements',period=period,

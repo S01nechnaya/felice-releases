@@ -129,6 +129,33 @@ endif;?></td>
 <td><?php echo $hub1Cell($s['xyz']['class']??null);?><?php if(isset($s['xyz']['complete_weeks']))echo ' · '.$hub1Cell($s['xyz']['complete_weeks']).' нед.';?></td>
 <td><?php if(isset($s['receipt_price_change']['change_percent']))echo $hub1Cell($s['receipt_price_change']['change_percent']).'% (№'.$hub1Cell($s['receipt_price_change']['previous']['movement_id']??null).' → №'.$hub1Cell($s['receipt_price_change']['latest']['movement_id']??null).')';else echo '—';?></td></tr>
 <?php endforeach;?></tbody></table></div></details>
+<?php endif;
+$hub1SupplierRows=[];
+foreach($hub1Signals as $s)foreach((array)($s['supplier_receipts']??[]) as $p)
+    if(is_array($p))$hub1SupplierRows[]=[$s,$p];
+if($hub1SupplierRows):?>
+<details class="felice-management-checks">
+<summary>Поступления по поставщикам · <?php echo count($hub1SupplierRows);?></summary>
+<p class="text-muted">Физический приход по связям движения с накладными CRM (30 → 31/314). Поставщик указан по ID контрагента. Неоднозначные и отсутствующие связи показаны отдельно; одна операция не удваивается из-за нескольких накладных.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар</th><th>Склад / период</th><th>Поставщик (ID CRM)</th><th>Приход</th><th>Движения / накладные</th><th>Качество</th></tr></thead><tbody>
+<?php foreach($hub1SupplierRows as [$s,$p]):?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?></td>
+<td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
+<td><?php echo $hub1Cell($p['supplier_id']??'Не установлен');?></td>
+<td><?php echo $hub1Cell($p['receipt_units_observed']??null);?> <?php echo $hub1Cell($s['unit']??null);?></td>
+<td>№<?php echo $hub1Cell(implode(', ',(array)($p['source_movement_ids']??[])));?> / №<?php echo $hub1Cell(implode(', ',(array)($p['invoice_ids']??[])));?></td>
+<td><?php
+$reasons=['invoice_links_incomplete'=>'Связи накладных прочитаны не полностью',
+    'invoice_link_missing'=>'Нет связи с накладной','invoice_lookup_incomplete'=>'Накладная недоступна',
+    'invoice_warehouse_mismatch'=>'Склад накладной не совпадает',
+    'invoice_counterparty_missing_or_ambiguous'=>'Контрагент отсутствует или неоднозначен',
+    'invoice_counterparty_conflict'=>'Разные контрагенты в связанных накладных',
+    'invoice_attribution_unavailable'=>'Связь с контрагентом недоступна'];
+echo $hub1Cell($reasons[$p['reason']??'']??(!empty($p['complete_supplier_breakdown'])?'Полная выбранная история':'Наблюдаемая часть'));
+if(!empty($p['unknown_quantity_or_unit_count']))echo '; неизвестное количество/единица: '.$hub1Cell($p['unknown_quantity_or_unit_count']);
+?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
 <?php endif;if($hub1Groups):?>
 <details class="felice-management-checks">
 <summary>Группы и подгруппы по складам · <?php echo count($hub1Groups);?></summary>
