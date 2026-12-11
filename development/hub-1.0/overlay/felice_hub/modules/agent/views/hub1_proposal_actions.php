@@ -5,7 +5,7 @@
 (function(){
   if(window.feliceHub1ReviewDelegated)return;
   window.feliceHub1ReviewDelegated=true;
-  const labels={approved_for_preparation:'Согласовано · ожидает безопасного исполнения',rejected:'Отклонено',
+  const labels={approved_for_preparation:'Согласовано · ещё не выполнено',rejected:'Отклонено',
     deferred:'Отложено',revision_requested:'Требуется доработка'};
   document.addEventListener('submit',async function(ev){
     const form=ev.target;
@@ -36,14 +36,12 @@
       const card=form.closest('[data-hub1-project-id]');
       const label=card?.querySelector('[data-hub1-decision-label]');
       if(label)label.textContent=labels[body.status];
-      if(body.status==='approved_for_preparation'){
-        const approve=form.querySelector('button[name="hub1_decision"][value="approved_for_preparation"]');
-        if(approve)approve.remove();
-        let note=card?.querySelector('[data-hub1-approved-state]');
-        if(!note&&card){note=document.createElement('p');note.className='text-muted';note.setAttribute('data-hub1-approved-state','');form.before(note);}
-        if(note)note.textContent='Предложение согласовано. Исполнитель пока не подключён; внешних изменений не было.';
-      }
-      if(output)output.textContent=body.status==='approved_for_preparation'?'Согласовано. Следующие технические проверки выполняются внутри ХАБа, когда будет подключён исполнитель.':'Решение сохранено. Никаких внешних действий не выполнено.';
+      const approved=body.status==='approved_for_preparation';
+      const approve=form.querySelector('button[name="hub1_decision"][value="approved_for_preparation"]');
+      if(approve)approve.hidden=approved;
+      const note=card?.querySelector('[data-hub1-approved-state]');
+      if(note)note.hidden=!approved;
+      if(output)output.textContent=approved?'Согласовано. Изменения пока не выполнялись.':'Решение сохранено. Изменения не выполнялись.';
     }catch(err){if(output)output.textContent='Сервер не подтвердил решение. Проверьте карточку перед повтором.';}
     finally{buttons.forEach(x=>x.disabled=false);}
   });

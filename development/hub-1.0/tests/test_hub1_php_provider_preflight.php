@@ -59,6 +59,56 @@ $broken=$plan;$broken['after']['negative_keywords'][2]=str_repeat('a',36);
 check(FeliceHub1ProviderPreflight::readRequest($broken)['state']==='blocked','35-char keyword word max');
 $broken=$plan;$broken['after']['negative_keywords'][2]='a b c d e f g h';
 check(FeliceHub1ProviderPreflight::readRequest($broken)['state']==='blocked','7-word negative keyword max');
+$unicode=$plan;$unicode['before']['negative_keywords']=['УСТАНОВКА','ОКНА'];
+$unicode['after']['negative_keywords']=['установка','окна','Петли для мебели'];
+$unicode['single_added_phrase']='Петли для мебели';
+$caseRead=FeliceHub1ProviderPreflight::inspectGetResponse($unicode,reply(['окна','установка']));
+check($caseRead['state']==='candidate','Unicode comparison does not require mbstring');
+$unicode['after']['negative_keywords']=['УСТАНОВКА','ОКНА','окна'];$unicode['single_added_phrase']='окна';
+check(FeliceHub1ProviderPreflight::readRequest($unicode)['state']==='blocked','Cyrillic case duplicate rejected');
+$malformed=$plan;$malformed['after']['negative_keywords'][2]="broken\xff";
+check(FeliceHub1ProviderPreflight::readRequest($malformed)['state']==='blocked','invalid UTF8 blocked');
+$long=$plan;$phrase=implode(' ',array_fill(0,7,str_repeat('я',35)));
+$long['after']['negative_keywords'][2]=$phrase;$long['single_added_phrase']=$phrase;
+check(FeliceHub1ProviderPreflight::readRequest($long)['state']==='read_request_prepared','valid 7x35 Cyrillic not capped by 200 bytes');
+$extra=$plan;$extra['after']['budget']=100;
+check(FeliceHub1ProviderPreflight::readRequest($extra)['state']==='blocked','mixed fields cannot enter one-change descriptor');
+
+// Current UI starts from one durable proposal decision, without hidden old forms.
+$draft=['schema'=>'felice.hub.proposal_draft.v1','source'=>'yandex_direct',
+    'account_id'=>7,'account_external_id'=>'direct-7','object_id'=>'321789',
+    'before'=>$plan['before'],'after'=>$plan['after'],'evidence_refs'=>['fixture:e1'],
+    'expected_kpi'=>'direct_contacts','can_execute'=>false,'proposal_id'=>'hp1_1234567890abcdef1234'];
+$case=['id'=>88,'can_manage'=>true,'baseline'=>['owner_id'=>3,'analysis_job_id'=>77],
+    'scope'=>['domain'=>'direct','source'=>'yandex_direct','account_id'=>7,'account_external_id'=>'direct-7'],
+    'action'=>['proposal'=>['strategy_review'=>['schema'=>'felice.management.priorities.v1','priorities'=>[
+        ['action'=>'Добавить минус-фразу','rationale'=>'Учебный пример','hub1_proposal'=>$draft]]]]]];
+$projects=felice_hub1_case_projects($case);$project=reset($projects);
+$approved=['status'=>'approved_for_preparation','revision'=>1,'audit_id'=>14,'actor_user_id'=>3,'comment'=>''];
+$newPath=FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$approved,77);
+check($newPath['state']==='read_request_prepared','one decision prepares provider read');
+$descriptor=$newPath['read_descriptor'];
+check($descriptor['schema']==='felice.hub1.provider_read.v1','read-only descriptor has distinct contract');
+check($descriptor['owner_id']===3&&$descriptor['job_id']===77&&$descriptor['case_id']===88,'owner question and case carried');
+check(!array_key_exists('preparation_audit_id',$descriptor)&&!array_key_exists('observation_audit_id',$descriptor),'no fabricated hidden-step audit');
+check($descriptor['approval_audit_id']===14&&$descriptor['approval_revision']===1,'exact durable approval');
+check($newPath['provider_live_read_verified']===false&&$newPath['can_execute']===false,'descriptor grants neither read nor write');
+$inspected=FeliceHub1ProviderPreflight::inspectGetResponse($descriptor,reply(['установка','окна']));
+check($inspected['state']==='candidate'&&$inspected['ready_for_final_review']===false,'new descriptor shares pure format gate');
+foreach(['rejected','deferred','revision_requested','not_requested'] as $state){
+    $revoked=$approved;$revoked['status']=$state;
+    check(FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$revoked,77)['state']==='blocked','revoked '.$state);
+}
+$foreign=$approved;$foreign['actor_user_id']=4;
+check(FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$foreign,77)['state']==='blocked','foreign approval actor');
+$tampered=$project;$tampered['object_id']='321790';
+check(FeliceHub1ProviderPreflight::approvedProjectRequest($case,$tampered,$approved,77)['state']==='blocked','project rederived from case');
+$badCase=$case;$badCase['scope']['account_external_id']='foreign';
+check(FeliceHub1ProviderPreflight::approvedProjectRequest($badCase,$project,$approved,77)['state']==='blocked','foreign account in original case');
+$noManage=$case;$noManage['can_manage']=false;
+check(FeliceHub1ProviderPreflight::approvedProjectRequest($noManage,$project,$approved,77)['state']==='blocked','no manage rights');
+$missing=$descriptor;unset($missing['owner_id']);
+check(FeliceHub1ProviderPreflight::readRequest($missing)['state']==='blocked','incomplete owner descriptor blocked');
 $src=file_get_contents(__DIR__.'/../overlay/felice_hub/classes/hub_v100/provider_preflight.php');
 check(!str_contains($src,'curl_exec')&&!str_contains($src,'file_get_contents(')&&!str_contains($src,'->request('),'no network or arbitrary transport');
 $ui=file_get_contents(__DIR__.'/../overlay/felice_hub/modules/agent/views/hub1_project_cards.php');

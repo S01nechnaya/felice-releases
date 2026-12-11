@@ -1,6 +1,7 @@
 <?php
 /** FELICE HUB 1.0 separate project review; never a legacy case decision. */
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/provider_preflight.php';
 try {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_POST['agent_action']??'')!=='hub1_proposal_decision')
         throw new FeliceHub1ProposalError('Недопустимый запрос.',400);
@@ -39,6 +40,13 @@ try {
     if(!is_array($project))throw new FeliceHub1ProposalError('Проект с таким ID не найден.',404);
     $journal=new FeliceHub1ProposalJournal();
     $saved=$journal->decide($uid,$case,$jobId,$project,$hash,(int)$rawRevision,$decision,$comment);
+    // Prepare the narrow read contract directly from the durable decision. This
+    // does not queue or perform live IO and never widens the original read policy.
+    $readCheck=null;
+    if($saved['status']==='approved_for_preparation'&&$project['source']==='yandex_direct'){
+        $read=FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$saved,$jobId);
+        $readCheck=['state'=>$read['state'],'reason'=>$read['reason'],'live_read_performed'=>false];
+    }
     if(!headers_sent()){
         header('Content-Type: application/json; charset=UTF-8');
         header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');
@@ -47,6 +55,7 @@ try {
     $_SESSION['felice_agent086_csrf']=bin2hex(random_bytes(24));
     echo json_encode(['schema'=>'felice.hub1.proposal.review_response.v1','ok'=>true,
         'proposal_id'=>$proposalId,'revision'=>$saved['revision'],'status'=>$saved['status'],
+        'provider_read_check'=>$readCheck,
         'external_writes_performed'=>false,'execution_status'=>'not_started',
         'csrf'=>$_SESSION['felice_agent086_csrf']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 }catch(FeliceHub1ProposalError $e){

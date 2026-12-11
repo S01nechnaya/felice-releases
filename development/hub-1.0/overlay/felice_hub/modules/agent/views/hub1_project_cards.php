@@ -3,7 +3,7 @@
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
 $hub1Projects=felice_hub1_case_projects((array)($mc??[]));
 if($hub1Projects):
-    $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано · ожидает безопасного исполнения','rejected'=>'Отклонено',
+    $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано · ещё не выполнено','rejected'=>'Отклонено',
         'deferred'=>'Отложено','revision_requested'=>'Требуется доработка'];
     $hub1SourceLabels=['avito'=>'Авито','yandex_direct'=>'Яндекс Директ','inventory'=>'Аналитик продаж'];
     $hub1Journal=null;$hub1JournalError=false;
@@ -17,10 +17,12 @@ if($hub1Projects):
 .felice-hub1-project-kv pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;background:#f8fafc;border:1px solid #e8ebef;padding:8px;font-size:12px}
 .felice-hub1-project-form .btn{margin:2px 6px 2px 0}
 .felice-hub1-project-form textarea{max-width:680px}
+.felice-hub1-project-card [hidden]{display:none!important}
+.felice-hub1-project-form button[hidden],.felice-hub1-project-card [data-hub1-approved-state][hidden]{display:none!important}
 </style>
 <section class="felice-hub1-projects" aria-label="Отдельные предложения FELICE Agent">
 <h4>Предложения FELICE Agent</h4>
-<p class="text-muted">Одно предложение — одно решение руководителя. Система хранит точные параметры и выполняет проверки внутри. Пока безопасный исполнитель не подключён, никаких внешних изменений не происходит. Другие кнопки «Принять / Отклонить» в этой карточке относятся к прежнему техническому поручению.</p>
+<p class="text-muted">Здесь можно согласовать предложение или изменить решение. Решение сохраняется в истории; само изменение пока не выполняется.</p>
 <?php foreach($hub1Projects as $hub1Id=>$hub1Project):
     $hub1State=null;
     if($hub1Journal!==null){
@@ -45,7 +47,7 @@ if($hub1Projects):
   <div class="felice-hub1-project-head">
     <div><small><?php echo felice080_e($hub1SourceLabels[$hub1Project['source']]??$hub1Project['source']); ?> · Объект <?php echo felice080_e($hub1Project['object_id']); ?></small>
     <div><strong><?php echo felice080_e($hub1Project['title']); ?></strong></div>
-    <small>Проект <?php echo felice080_e($hub1Id); ?> · версия <?php echo felice080_e(substr($hub1Project['payload_hash'],0,12)); ?></small></div>
+    <details><summary>Сведения о предложении</summary><small>Проект <?php echo felice080_e($hub1Id); ?> · версия <?php echo felice080_e(substr($hub1Project['payload_hash'],0,12)); ?></small></details></div>
     <span class="label label-default" data-hub1-decision-label><?php echo felice080_e($hub1StatusText); ?></span>
   </div>
   <?php if($hub1Project['rationale']!==''):?><p><?php echo nl2br(felice080_e($hub1Project['rationale']));?></p><?php endif;?>
@@ -54,7 +56,7 @@ if($hub1Projects):
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
-  <?php if($hub1Status==='approved_for_preparation'):?><p class="text-muted" data-hub1-approved-state><strong>Предложение согласовано.</strong> Дальнейшие технические этапы скрыты от пользователя. Исполнитель пока не подключён, поэтому объявление, кампания или склад остаются без изменений.</p><?php endif;?>
+  <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Исполнитель пока не подключён; изменения не выполнялись.</p>
   <?php if($hub1Reviewable):?>
   <form method="post" action="<?php echo felice080_e($tabUrl('questions')); ?>" class="felice-hub1-project-form" data-hub1-review-form>
     <input type="hidden" name="agent_action" value="hub1_proposal_decision">
@@ -71,7 +73,7 @@ if($hub1Projects):
       </label>
     </details>
     <div style="margin-top:8px">
-      <?php if($hub1Status!=='approved_for_preparation'):?><button class="btn btn-primary btn-sm" type="submit" name="hub1_decision" value="approved_for_preparation">Согласовать предложение</button><?php endif;?>
+      <button class="btn btn-primary btn-sm" type="submit" name="hub1_decision" value="approved_for_preparation"<?php if($hub1Status==='approved_for_preparation'):?> hidden<?php endif;?>>Согласовать предложение</button>
       <button class="btn btn-default btn-sm" type="submit" name="hub1_decision" value="revision_requested">Доработать</button>
       <button class="btn btn-default btn-sm" type="submit" name="hub1_decision" value="deferred">Отложить</button>
       <button class="btn btn-default btn-sm" type="submit" name="hub1_decision" value="rejected">Отклонить</button>

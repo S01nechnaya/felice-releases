@@ -121,8 +121,19 @@ def stage(target: Path) -> dict:
     for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py',
-                 'hub1_stock_context.py'):
+                 'hub1_stock_context.py','hub1_direct_live_reader.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
+    # Register a bounded capability on the existing worker. Registration performs
+    # no IO and does not change management's saved-only dispatcher or collectors.
+    worker=app/'unified_agent.py'
+    worker_code=worker.read_text(encoding='utf-8')
+    worker_anchor="if __name__=='__main__':main()"
+    if worker_code.count(worker_anchor)!=1 or 'hub1_direct_live_reader' in worker_code:
+        raise RuntimeError('Published worker entry changed; no blind capability injection')
+    worker_code=worker_code.replace(worker_anchor,
+        "import hub1_direct_live_reader as _hub1_direct_live_reader\n"
+        "_hub1_direct_live_reader.attach(globals())\n\n"+worker_anchor,1)
+    worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
     management=app/'agent_management.py'
     text=management.read_text(encoding='utf-8')
@@ -233,7 +244,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
-                               'agent_evidence.py','hub1_direct_reader.py',
+                               'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','unified_agent.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
                                'hub1_stock_context.py','hub1_management_view.py',
