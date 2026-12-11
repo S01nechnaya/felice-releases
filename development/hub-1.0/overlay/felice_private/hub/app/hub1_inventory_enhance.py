@@ -31,7 +31,9 @@ def _native_records(records,scope):
         if r.get('account_id')!=scope.get('account_id') or r.get('dataset')!=scope.get('dataset'):continue
         if r.get('period') not in (scope.get('periods') or []):continue
         if r.get('kind')=='crm_entity30_page':
-            pages.append(r.get('data') or {});continue
+            if (r.get('provenance') or {}).get('table')=='app_entity_30' and isinstance(r.get('data'),dict):
+                pages.append(dict(r['data'], period=r['period']))
+            continue
         if r.get('kind')!='crm_entity30_movement':continue
         if (r.get('provenance') or {}).get('table')!='app_entity_30':continue
         d=r.get('data')
@@ -44,18 +46,43 @@ def _native_records(records,scope):
     return found,pages
 
 
+def _period_coverage(scope,pages):
+    """Each selected period must have its own native completion marker."""
+    coverage=[]
+    for period in scope.get('periods') or []:
+        markers=[p for p in pages if p.get('period')==period]
+        marker=markers[0] if len(markers)==1 else {}
+        complete=(len(markers)==1 and marker.get('complete_read') is True
+                  and marker.get('has_more') is False and marker.get('status')=='ok'
+                  and not scope.get('entity30_after_id'))
+        coverage.append({'period':period,'complete_read':complete,
+            'has_more':any(p.get('has_more') is True for p in markers),
+            'next_after_id':marker.get('next_after_id'),
+            'reason':marker.get('reason') if len(markers)==1 else
+                ('movement_period_marker_missing' if not markers else 'movement_period_marker_ambiguous')})
+    return coverage
+
+
 def native_movement_summary(records,scope):
     rows,pages=_native_records(records,scope)
-    if not rows:return None
+    if not rows and not pages:return None
+    coverage=_period_coverage(scope,pages)
     by_type={code:sum(str(d.get('physical_type_code'))==code for d,_ in rows)
              for code in ('4','5','6','7','145')}
+    by_period=[]
+    for entry in coverage:
+        selected=[d for d,p in rows if p==entry['period']]
+        by_period.append(dict(entry,movement_count_observed=len(selected),
+            by_physical_type={code:sum(str(d.get('physical_type_code'))==code for d in selected)
+                              for code in by_type},
+            sale_issue_count=sum(d.get('demand_counted') is True for d in selected)))
     return {'source':'app_entity_30','movement_count_observed':len(rows),
             'movement_ids':[d['movement_id'] for d,_ in rows],
-            'by_physical_type':by_type,
+            'by_physical_type':by_type,'by_period':by_period,
             'sale_issue_count':sum(d.get('demand_counted') is True for d,_ in rows),
-            'has_more':any(p.get('has_more') for p in pages),
-            'next_after_id':next((p.get('next_after_id') for p in pages if p.get('has_more')),None),
-            'complete_selected_period':bool(pages and all(p.get('complete_read') for p in pages)),
+            'has_more':any(p['has_more'] for p in coverage),
+            'next_after_id':next((p['next_after_id'] for p in coverage if p['has_more']),None),
+            'complete_selected_period':bool(coverage and all(p['complete_read'] for p in coverage)),
             'read_only':True,'can_execute':False,'purchase_quantity':None}
 
 
@@ -85,7 +112,7 @@ def _forecast(daily:dict,period:dict):
 def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     """All product×warehouse aggregates for the fetched page. No artificial top-five source truncation."""
     found,pages=_native_records(records,scope)
-    complete=bool(pages and all(p.get('complete_read') for p in pages))
+    coverage=_period_coverage(scope,pages)
     allowed={str(x).casefold() for x in scope.get('warehouses') or []}
     allowed|={'юг' for x in scope.get('warehouses') or [] if str(x).casefold()=='yug'}
     allowed|={'радуга' for x in scope.get('warehouses') or [] if str(x).casefold()=='raduga'}
@@ -94,7 +121,11 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
         pid=str(row.get('product_id') or '').strip()
         if not pid:continue
         src=row.get('warehouse_from');dest=row.get('warehouse_to')
-        for warehouse in {w for w in (src,dest) if w and str(w).casefold() in allowed}:
+        # Use the actual warehouse label and its native ID, keeping only selected sides.
+        selected={label for label,wid in ((src,row.get('native_from_id')),(dest,row.get('native_to_id')))
+                  if label and (str(label).casefold() in allowed or
+                                (wid is not None and str(wid).casefold() in allowed))}
+        for warehouse in sorted(selected):
             key=(pid,warehouse,period['from'],period['to'])
             g=groups.setdefault(key,{'product_id':pid,'product_name':row.get('product_name'),
                 'article':row.get('article'),'unit':row.get('unit'),'warehouse':warehouse,
@@ -135,6 +166,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             elif kind in ('other_outflow','transformation_out') and src==warehouse:g['other_outflow_units']+=qty
     out=[]
     for g in groups.values():
+        complete=any(p['period']==g['period'] and p['complete_read'] for p in coverage)
         prices=sorted(g.pop('supplier_receipt_prices'),key=lambda x:(x.get('day') or '',x['movement_id']))
         daily=g.pop('issue_daily')
         problems=g.pop('quality_problems')
@@ -271,8 +303,17 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     lead=(f'Склад — движения CRM: {summary["movement_count_observed"]}; '
           f'приход {t["4"]}, расход {t["5"]}, перемещения {t["6"]}, '
           f'ревизия {t["7"]}.')
+    if len(summary['by_period'])>1:
+        lead='Склад — движения CRM по периодам: '+ '; '.join(
+            f"{p['period']['from']} — {p['period']['to']}: {p['movement_count_observed']}"
+            +(' (прочитано полностью)' if p['complete_read'] else ' (полученная часть)')
+            for p in summary['by_period'])+'.'
+    if not summary['complete_selected_period']:
+        lead+=' История прочитана не полностью; число относится только к полученным строкам, не к полному периоду.'
+    elif not summary['movement_count_observed']:
+        lead+=' За выбранный период движений нет.'
     if summary['has_more']:
-        lead+=' Есть следующая страница движений.'
+        lead+=' Есть продолжение чтения движений.'
     if orders or purchases:
         lead+=f' Документы текущей выборки: строки заказов {len(orders)}, позиции закупок {len(purchases)}.'
     working['headline']=lead

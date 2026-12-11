@@ -111,11 +111,11 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('case_revision',php)
         self.assertIn("$mcFormFields('management_decision')",php)
 
-    def _run_native_inventory_management(self, db, *, end='2026-10-12', budget=None):
+    def _run_native_inventory_management(self, db, *, end='2026-10-12', budget=None, periods=None):
         """Use the production dispatcher, SQL readers, validator and renderer."""
         import agent_management as management
         request={'domain':'inventory','source':'inventory','warehouses':['ЮГ','Радуга'],
-                 'periods':[{'from':'2026-09-01','to':end}],
+                 'periods':periods or [{'from':'2026-09-01','to':end}],
                  'no_state_save':True}
         actor={'user_id':1,'is_admin':True,'permissions':{}}
         scope=management.scope_for_request(request)
@@ -160,6 +160,22 @@ class BaselineIntegrationTests(unittest.TestCase):
         changed['strategy_review']['hub1_inventory_history']['rows'][0]['quantity']='999'
         self.assertIn('strategy_review_evidence_mismatch',management.validate_execution(
             changed,changed['execution']['request_scope'],1))
+
+    def test_native_management_two_periods_are_independently_covered(self):
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(84):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        periods=[{'from':'2026-09-01','to':'2026-10-12'},
+                 {'from':'2026-10-13','to':'2026-11-23'}]
+        result=self._run_native_inventory_management(db,periods=periods)
+        review=result['strategy_review']
+        summary=review['hub1_native_entity30_summary']
+        self.assertTrue(summary['complete_selected_period'])
+        self.assertEqual(sorted(p['movement_count_observed'] for p in summary['by_period']),[42,42])
+        self.assertEqual(sorted(s['forecast']['expected_14d'] for s in review['hub1_native_product_warehouse_signals']),['28.00','28.00'])
+        self.assertIn('по периодам',result['answer'])
 
     def test_native_management_reads_full_long_period_beyond_ui_pages(self):
         from datetime import date,timedelta
