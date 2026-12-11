@@ -1,6 +1,7 @@
 <?php
 /** Independent Agent project cards. DO NOT use legacy management_decision. */
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
 $hub1Projects=felice_hub1_case_projects((array)($mc??[]));
 if($hub1Projects):
     $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано · ещё не выполнено','rejected'=>'Отклонено',
@@ -8,6 +9,8 @@ if($hub1Projects):
     $hub1SourceLabels=['avito'=>'Авито','yandex_direct'=>'Яндекс Директ','inventory'=>'Аналитик продаж'];
     $hub1Journal=null;$hub1JournalError=false;
     try{$hub1Journal=new FeliceHub1ProposalJournal();}catch(Throwable $e){$hub1JournalError=true;}
+    $hub1ReadJournal=null;
+    try{$hub1ReadJournal=new FeliceHub1ProviderReadJournal();}catch(Throwable $e){}
 ?>
 <style>
 .felice-hub1-projects{margin:15px 0;border-top:1px solid #dce5ed;padding-top:12px}
@@ -30,6 +33,11 @@ if($hub1Projects):
         catch(Throwable $e){$hub1JournalError=true;}
     }
     $hub1Reviewable=is_array($hub1State)&&!$hub1JournalError&&!empty($mc['can_manage']);
+    $hub1ReadView=null;
+    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
+        try{$hub1ReadView=$hub1ReadJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
+        catch(Throwable $e){}
+    }
     $hub1Status=$hub1State['status']??'unavailable';
     $hub1StatusText=$hub1Labels[$hub1Status]??'История решения временно недоступна';
     $hub1Before=json_encode($hub1Project['before'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE);
@@ -52,7 +60,7 @@ if($hub1Projects):
   </div>
   <?php if($hub1Project['rationale']!==''):?><p><?php echo nl2br(felice080_e($hub1Project['rationale']));?></p><?php endif;?>
   <div class="felice-hub1-project-kv">
-   <div><strong>Сейчас</strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
+   <div><strong><?php echo $hub1Project['source']==='yandex_direct'?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
@@ -80,6 +88,7 @@ if($hub1Projects):
     </div>
     <div role="status" aria-live="polite" class="felice-hub1-project-result" style="margin-top:5px"></div>
   </form>
+  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>

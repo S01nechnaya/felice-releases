@@ -65,14 +65,17 @@ async function main() {
   const handlers = [];
   const pending = [];
   const sent = [];
+  const decisionEvents = [];
   const document = {
     addEventListener(event, handler) { assert.equal(event, 'submit'); handlers.push(handler); },
+    dispatchEvent(event) { decisionEvents.push(event); },
     querySelectorAll(selector) {
       assert.equal(selector, 'input[name="felice_agent086_csrf"]');
       return forms.map(item => item.fields.get('felice_agent086_csrf'));
     },
   };
   const sandbox = vm.createContext({ window: {}, document, HTMLFormElement, FormData,
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     async fetch(url, options) {
       sent.push({ url, options });
       assert.equal(options.method, 'POST');
@@ -135,6 +138,9 @@ async function main() {
   }
 
   const beforeFailure = { revision: form.fields.get('hub1_revision').value, csrf: form.fields.get('felice_agent086_csrf').value };
+  const confirmedCount = decisionEvents.length;
+  assert.equal(confirmedCount, revision, 'each confirmed decision notifies the read panel exactly once');
+  assert.ok(decisionEvents.every(event => event.type === 'felice-hub1-proposal-decision' && event.detail.form === form));
   await submit('rejected', { httpOk: false, body: { ok: false, error: 'Версия решения изменилась.' } });
   assertState(true, 'Согласовано · ещё не выполнено');
   assert.equal(form.output.textContent, 'Версия решения изменилась.');
@@ -144,6 +150,7 @@ async function main() {
   await submit('revision_requested', new Error('request interrupted'));
   assertState(true, 'Согласовано · ещё не выполнено');
   assert.deepEqual({ revision: form.fields.get('hub1_revision').value, csrf: form.fields.get('felice_agent086_csrf').value }, beforeFailure);
+  assert.equal(decisionEvents.length, confirmedCount, 'failed decisions cannot invalidate the last confirmed read view');
 
   const requestsBeforeIgnored = sent.length;
   await handlers[0]({ target: {}, submitter: { value: 'approved_for_preparation' }, preventDefault() { throw new Error('unrelated submit intercepted'); } });

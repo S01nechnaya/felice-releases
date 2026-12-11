@@ -42,6 +42,7 @@
       const note=card?.querySelector('[data-hub1-approved-state]');
       if(note)note.hidden=!approved;
       if(output)output.textContent=approved?'Согласовано. Изменения пока не выполнялись.':'Решение сохранено. Изменения не выполнялись.';
+      document.dispatchEvent(new CustomEvent('felice-hub1-proposal-decision',{detail:{form,response:body}}));
     }catch(err){if(output)output.textContent='Сервер не подтвердил решение. Проверьте карточку перед повтором.';}
     finally{buttons.forEach(x=>x.disabled=false);}
   });

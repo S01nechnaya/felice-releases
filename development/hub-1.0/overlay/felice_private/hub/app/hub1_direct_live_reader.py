@@ -25,6 +25,7 @@ SCHEMA = 'felice.hub1.direct_live_read.v1'
 DESCRIPTOR_SCHEMA = 'felice.hub1.provider_read.v1'
 SOURCE = 'yandex_direct'
 CONNECTOR = 'yandex_direct_live_api'
+_DISABLED = frozenset(('disabled', 'paused', 'disconnected', 'archive', 'archived', 'off', 'removed'))
 _POLICY_ERRORS = frozenset((
     'invalid_execution_policy', 'saved_only', 'source_outside_scope',
     'account_outside_scope', 'account_identity_missing', 'operation_not_allowed',
@@ -203,8 +204,10 @@ def _current_context(runtime, con, d):
 def _connection(runtime, con, d):
     rows = runtime['many'](con,
         "SELECT a.id AS account_id,a.external_id AS account_external_id,a.source_code,a.enabled,"
-        "c.source_code AS connection_source,c.connector_type,c.credential_ref,c.settings_json "
+        "a.status AS account_status,s.enabled AS source_enabled,s.status AS source_status,"
+        "c.source_code AS connection_source,c.status AS connection_status,c.connector_type,c.credential_ref,c.settings_json "
         "FROM hub_accounts a JOIN hub_source_connections c ON c.account_id=a.id AND c.source_code=a.source_code "
+        "JOIN hub_sources s ON s.code=a.source_code "
         "WHERE a.id=%s AND a.external_id=%s AND a.source_code='yandex_direct' "
         "AND c.connector_type='yandex_direct_live_api' LIMIT 2", (d['account_id'], d['account_external_id']))
     if not isinstance(rows, (tuple, list)) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -213,6 +216,9 @@ def _connection(runtime, con, d):
     if (row.get('account_id') != d['account_id'] or row.get('account_external_id') != d['account_external_id']
             or row.get('source_code') != SOURCE or row.get('connection_source') != SOURCE
             or row.get('enabled') not in (True, 1, '1') or row.get('connector_type') != CONNECTOR
+            or row.get('source_enabled') not in (True, 1, '1')
+            or any(type(row.get(key)) is not str or row[key].strip().lower() in _DISABLED
+                   for key in ('account_status', 'source_status', 'connection_status'))
             or row.get('credential_ref') != 'hub_yandex/direct_account_' + str(d['account_id']) + '.json'):
         raise _Blocked('account_connection_unavailable')
     settings = _object(row.get('settings_json'), 65536)

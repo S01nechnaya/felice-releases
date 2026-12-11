@@ -131,8 +131,9 @@ class AdapterTests(unittest.TestCase):
           CREATE TABLE hub_agent_strategy_memory(id INTEGER,created_by INTEGER,memory_type TEXT,baseline_json TEXT,action_json TEXT);
           CREATE TABLE hub_agent_jobs(id INTEGER,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT);
           CREATE TABLE hub_agent_action_log(id INTEGER,actor_user_id INTEGER,status TEXT,payload_json TEXT,action_type TEXT,scope_key TEXT);
-          CREATE TABLE hub_accounts(id INTEGER,external_id TEXT,source_code TEXT,enabled INTEGER);
-          CREATE TABLE hub_source_connections(account_id INTEGER,source_code TEXT,connector_type TEXT,credential_ref TEXT,settings_json TEXT);
+          CREATE TABLE hub_accounts(id INTEGER,external_id TEXT,source_code TEXT,enabled INTEGER,status TEXT);
+          CREATE TABLE hub_sources(code TEXT,enabled INTEGER,status TEXT);
+          CREATE TABLE hub_source_connections(account_id INTEGER,source_code TEXT,connector_type TEXT,credential_ref TEXT,settings_json TEXT,status TEXT);
         ''')
         self.con.db.execute('INSERT INTO hub_agent_strategy_memory VALUES(10,3,?,?,?)',
             ('management_case', encoded(self.baseline), encoded(self.action)))
@@ -140,8 +141,9 @@ class AdapterTests(unittest.TestCase):
             (encoded({'answer_meta': {'management_case_id': 10}}),))
         self.con.db.execute('INSERT INTO hub_agent_action_log VALUES(30,3,?,?,?,?)',
             ('recorded', encoded(self.event), 'hub1_proposal_decision', 'hub1_proposal:10:' + self.d['proposal_id']))
-        self.con.db.execute("INSERT INTO hub_accounts VALUES(7,'direct_live_example','yandex_direct',1)")
-        self.con.db.execute('INSERT INTO hub_source_connections VALUES(7,?,?,?,?)',
+        self.con.db.execute("INSERT INTO hub_accounts VALUES(7,'direct_live_example','yandex_direct',1,'configured')")
+        self.con.db.execute("INSERT INTO hub_sources VALUES('yandex_direct',1,'configured')")
+        self.con.db.execute("INSERT INTO hub_source_connections VALUES(7,?,?,?,?,'connected')",
             ('yandex_direct', 'yandex_direct_live_api', 'hub_yandex/direct_account_7.json', encoded({'client_login': ''})))
         self.calls = []
         self.selects = []
@@ -336,6 +338,24 @@ class AdapterTests(unittest.TestCase):
         self.con.db.execute('INSERT INTO hub_source_connections SELECT * FROM hub_source_connections')
         self.assertEqual(self.read()['reason'], 'account_connection_unavailable')
         self.assertEqual(self.calls, [])
+
+    def test_disabled_source_account_or_connection_blocks_before_credentials(self):
+        for table, field, value, reset in (
+                ('hub_sources', 'enabled', 0, 1), ('hub_sources', 'status', 'paused', 'configured'),
+                ('hub_accounts', 'status', 'archived', 'configured'),
+                ('hub_source_connections', 'status', 'disconnected', 'connected')):
+            with self.subTest(table=table, field=field):
+                self.con.db.execute('UPDATE ' + table + ' SET ' + field + '=?', (value,))
+                self.assertEqual(self.read()['reason'], 'account_connection_unavailable')
+                self.con.db.execute('UPDATE ' + table + ' SET ' + field + '=?', (reset,))
+        self.assertEqual((self.calls, self.credentials_read), ([], 0))
+
+    def test_connection_disabled_during_read_discards_evidence(self):
+        self.during_read = lambda: self.con.db.execute("UPDATE hub_source_connections SET status='disabled'")
+        result = self.read()
+        self.assertEqual((result['reason'], result['request_count']), ('approval_or_context_changed_during_read', 1))
+        self.assertIsNone(result['read_evidence'])
+        self.assertIsNone(result['provider_response'])
 
     def test_client_login_binds_credentials_to_settings_not_synthetic_external_id(self):
         self.con.db.execute('UPDATE hub_source_connections SET settings_json=?', (encoded({'client_login': 'agency-client'}),))
