@@ -129,7 +129,10 @@ final class FeliceHub1ProviderPreflight
             ['Id'=>$expected['campaign_id'],'NegativeKeywords'=>['Items'=>$newItems]]]]];
         $result=self::status('candidate','provider_response_matches_before',$request['read_request']);
         $result['update_payload_preview']=$update;
-        $result['ready_for_final_review']=true;
+        // A JSON fixture (even provider-shaped) is never an authenticated live read.
+        // Only a separately authorized transport can upgrade it to final review.
+        $result['candidate_diff_valid']=true;
+        $result['ready_for_final_review']=false;
         $result['requires_fresh_provider_read_at_execution']=true;
         $result['final_admin_confirmation_required']=true;
         return $result;

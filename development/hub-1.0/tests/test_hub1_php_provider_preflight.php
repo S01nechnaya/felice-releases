@@ -22,7 +22,7 @@ check($read['read_request']['json_body']['params']['SelectionCriteria']['Ids']==
 check($read['read_request']['json_body']['params']['FieldNames']===['Id','Type','NegativeKeywords'],'minimum fields');
 check($read['can_execute']===false&&!$read['external_writes_performed'],'no execution');
 $out=FeliceHub1ProviderPreflight::inspectGetResponse($plan,reply(['окна','установка']));
-check($out['state']==='candidate'&&$out['ready_for_final_review']===true,'matching set eligible for review');
+check($out['state']==='candidate'&&$out['candidate_diff_valid']===true&&$out['ready_for_final_review']===false,'shape matches but fixture cannot grant live review');
 check($out['provider_live_read_verified']===false&&$out['execution_authorized']===false,'fixtures do not grant live approval');
 $update=$out['update_payload_preview'];
 check($update['method']==='update','update draft');
