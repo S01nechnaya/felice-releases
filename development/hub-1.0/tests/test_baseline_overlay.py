@@ -103,11 +103,112 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(enhanced['hub1_inventory_history']['rows'][0]['unit'],'шт')
         self.assertFalse(enhanced['hub1_inventory_history']['can_execute'])
         code=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
-        self.assertIn("_hub1_management_view.attach_review(result['strategy_review'], result)",code)
+        self.assertNotIn("_hub1_management_view.attach_review(result['strategy_review'], result)",code)
+        strategy=(Path(CANDIDATE)/'felice_private/hub/app/hub1_strategy_enhance.py').read_text(encoding='utf-8')
+        self.assertIn('return _attach_management_view(summary, result)',strategy)
         php=(Path(CANDIDATE)/'felice_hub/modules/agent/views/management_case.php').read_text(encoding='utf-8')
         self.assertEqual(php.count("require __DIR__.'/hub1_stock_history.php'"),1)
         self.assertIn('case_revision',php)
         self.assertIn("$mcFormFields('management_decision')",php)
+
+    def _run_native_inventory_management(self, db):
+        """Use the production dispatcher, SQL readers, validator and renderer."""
+        import agent_management as management
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ','Радуга'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}],
+                 'no_state_save':True}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        changes=db.con.total_changes
+        result=management.run_management(db.con,request,
+            'Покажи движения товаров и прогноз по складам за 1 сентября — 12 октября 2026 года.',
+            actor,{},context={'no_state_save':True,
+                'budget':{'max_rows':2000,'max_queries':45,'per_query_rows':400}})
+        self.assertEqual(db.con.total_changes,changes)
+        self.assertEqual(result['validation_errors'],[])
+        self.assertEqual(management.validate_execution(result,scope,actor['user_id']),[])
+        self.assertNotEqual(result['status'],'error')
+        self.assertEqual(result['proposal']['strategy_review'],result['strategy_review'])
+        return result
+
+    def test_native_management_renders_project_and_revalidates_history_projection(self):
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(42):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        result=self._run_native_inventory_management(db)
+        review=result['strategy_review']
+        project=review['priorities'][0]
+        self.assertIn(project['reason'],result['answer'])
+        self.assertIn(project['completion_criteria'],result['answer'])
+        self.assertEqual(project['mode'],'draft_only')
+        self.assertEqual(project['execution_state'],'not_executed')
+        self.assertFalse(project['external_writes_enabled'])
+        self.assertTrue(project['evidence_refs'])
+        self.assertTrue(project['basis_step_ids'])
+        self.assertEqual(review['hub1_inventory_history']['shown_rows'],42)
+        signal=review['hub1_native_product_warehouse_signals'][0]
+        self.assertTrue(signal['read_complete'])
+        self.assertTrue(signal['data_quality']['valid_for_forecast'])
+        self.assertEqual(signal['forecast']['expected_14d'],'28.00')
+        self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+        self.assertEqual(signal['forecast']['backtest']['absolute_error'],'0.00')
+        from copy import deepcopy
+        import agent_management as management
+        changed=deepcopy(result)
+        changed['strategy_review']['hub1_inventory_history']['rows'][0]['quantity']='999'
+        self.assertIn('strategy_review_evidence_mismatch',management.validate_execution(
+            changed,changed['execution']['request_scope'],1))
+
+    def test_native_management_bad_quantity_or_unit_blocks_only_affected_series(self):
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        cases=[('missing',None,'quantity_unknown'),('nan','NaN','quantity_unknown'),
+               ('infinity','Infinity','quantity_unknown'),('invalid','не число','quantity_unknown'),
+               ('unit','2','unit_unknown')]
+        for name,quantity,reason in cases:
+            with self.subTest(name=name):
+                db=SQLiteSession();self.addCleanup(db.con.close)
+                db.movement(1,qty=quantity,prod='27',frm='101')
+                if reason=='unit_unknown':
+                    db.con.execute('UPDATE app_entity_27 SET field_246=999,field_399=NULL WHERE id=27')
+                for i in range(42):
+                    day=(date(2026,9,1)+timedelta(days=i)).isoformat()
+                    db.movement(i+2,qty='2',day=day,prod='28',frm='101')
+                    db.movement(i+44,qty='2',day=day,prod='27',frm='102')
+                result=self._run_native_inventory_management(db)
+                review=result['strategy_review']
+                signals={(s['product_id'],s['warehouse']):s
+                         for s in review['hub1_native_product_warehouse_signals']}
+                affected=signals['27','ЮГ']
+                self.assertTrue(affected['read_complete'])
+                self.assertFalse(affected['data_quality']['valid_for_forecast'])
+                self.assertIn(reason,affected['forecast_unavailable_reasons'])
+                self.assertEqual(affected['data_quality']['movement_ids_by_reason'][reason],[1])
+                self.assertIsNone(affected['forecast'])
+                self.assertIn('SKU-27, склад ЮГ: прогноз не рассчитан',result['answer'])
+                self.assertIn('единица измерения' if reason=='unit_unknown' else
+                              'неизвестное или некорректное количество',result['answer'])
+                valid=signals['28','ЮГ']
+                self.assertTrue(valid['data_quality']['valid_for_forecast'])
+                self.assertEqual(valid['forecast']['expected_14d'],'28.00')
+                self.assertEqual(valid['forecast']['expected_30d'],'60.00')
+                self.assertEqual(valid['forecast']['backtest']['absolute_error'],'0.00')
+                if reason=='quantity_unknown':
+                    self.assertEqual(signals['27','Радуга']['forecast']['expected_14d'],'28.00')
+                else:
+                    self.assertIsNone(signals['27','Радуга']['forecast'])
+                native=[r['data'] for r in result['evidence']['records']
+                        if r.get('kind')=='crm_entity30_movement']
+                self.assertEqual(len(native),85)
+                self.assertEqual({r['movement_id'] for r in native},set(range(1,86)))
+                self.assertEqual(review['hub1_inventory_history']['shown_rows'],85)
+                damaged=next(r for r in native if r['movement_id']==1)
+                if reason=='quantity_unknown':self.assertIsNone(damaged['quantity'])
+                else:
+                    self.assertEqual(damaged['unit'],'999')
+                    self.assertFalse(damaged['unit_resolved'])
 
     def test_native_movement_reader_accepts_actual_baseline_normalized_scope_and_cursor(self):
         import agent_management as management
@@ -271,15 +372,15 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertTrue((root/'classes/hub_v100/proposal_review.php').is_file())
         ui=(root/'modules/agent/views/index.php').read_text(encoding='utf-8')
         self.assertEqual(ui.count("require __DIR__.'/hub1_proposal_actions.php';"),1)
-        # Published validator requires a verbatim build_priorities(result); UI
-        # additions must be made *after* its validation, never before.
+        # Published validator requires a verbatim build_priorities(result).
+        # The canonical builder now includes UI data; no later mutation may
+        # invalidate the saved result when the host revalidates it.
         original="result['strategy_review'] = agent_management_priorities.build_priorities(result)"
         validate="result['validation_errors'] = validate_execution(result, scope, actor_id)"
         enrich="result['strategy_review'] = _hub1_management_view.attach_review(result['strategy_review'], result)"
         self.assertEqual(agent.count(original),1)
-        self.assertEqual(agent.count(enrich),1)
+        self.assertEqual(agent.count(enrich),0)
         self.assertLess(agent.index(original),agent.index(validate))
-        self.assertLess(agent.index(validate),agent.index(enrich))
         self.assertIn("result['proposal']['strategy_review'] = deepcopy(result['strategy_review'])",agent)
         endpoint=(root/'modules/agent/actions/hub1_proposal_decision.php').read_text(encoding='utf-8')
         for item in ('FeliceHubManagementV0979','FeliceHub09661QuestionHistory','felice_hub1_case_projects',"$actor['is_admin']",'hash_equals'):

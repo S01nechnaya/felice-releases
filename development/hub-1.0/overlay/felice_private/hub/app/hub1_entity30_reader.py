@@ -197,7 +197,12 @@ def _product_details(session,movements,warnings):
             m['product_name']=_str(r.get('field_235')) or None
             m['article']=m['article'] or _str(r.get('field_236')) or None
             code=_str(r.get('field_246'))
-            m['unit']=units.get(code) or _str(r.get('field_399')) or code or None
+            label=units.get(code) or _str(r.get('field_399'))
+            # Keep an unresolved native code visible, but do not treat that ID
+            # as a known unit for a quantitative forecast.
+            m['unit']=label or code or None
+            m['unit_resolved']=bool(label and not label.isdecimal())
+            if not m['unit_resolved']:warnings.add('source_unit_unresolved')
             m['critical_stock']=_str(r.get('field_248')) or None
             m['category_id']=_str(r.get('field_233')) or None
             m['subcategory_id']=_str(r.get('field_237')) or None
@@ -262,7 +267,8 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
                 'product_name':None,'article':_str(row.get('field_711')) or None,
                 'quantity':str(abs(qty)) if qty is not None else None,
                 'source_quantity':_str(row.get('field_265')),
-                'unit':None,'accounting_unit_price':str(price) if price is not None else None,
+                'unit':None,'unit_resolved':False,
+                'accounting_unit_price':str(price) if price is not None else None,
                 'movement_date':day,'date_display':datetime.strptime(day,'%Y-%m-%d').strftime('%d.%m.%Y') if day else None,
                 'native_date_value':row.get('field_277'),
                 'physical_type_code':typ,'physical_type_name':MOVEMENT_NAMES.get(typ,typ),

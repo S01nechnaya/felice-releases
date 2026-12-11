@@ -37,3 +37,111 @@ $sr=['hub1_inventory_history'=>['schema'=>'unknown','rows'=>$rows]];
 ob_start();require $file;$none=ob_get_clean();
 must($none==='','unrecognized history schema must not render');
 echo "History PHP rendering: OK (47 movement rows, 3 display pages, read-only, XSS escaped)\n";
+
+// Render the real staged management/project views with only the DB boundary
+// replaced. The isolated copy cannot read production credentials or connect.
+class Hub1RenderDb {
+    function prepare($sql){
+        must(str_starts_with($sql,'SELECT id,actor_user_id,payload_json FROM hub_agent_action_log'),
+            'render must only read the proposal journal');
+        return new Hub1RenderStmt();
+    }
+    function close(){}
+}
+class Hub1RenderStmt {
+    function bind_param(string $types,&...$args){return true;}
+    function execute(){return true;}
+    function get_result(){return new class {
+        function fetch_assoc():?array{return null;}
+        function free(){}
+    };}
+    function close(){}
+}
+function renderManagementCase(string $file,array $case):string {
+    $managementCase=$case;$managementExecution=[];$jobId=987;$csrf='fixture-csrf';
+    $tabUrl=static fn($tab)=>'/agent?tab='.rawurlencode($tab);
+    ob_start();require $file;return ob_get_clean();
+}
+function managementActionLocations(string $html):array {
+    $details=[];$actions=[];
+    preg_match_all('/<\/?details\b[^>]*>|<(?:input|div)\b[^>]*>/u',$html,$matches);
+    foreach($matches[0] as $tag){
+        if(str_starts_with($tag,'</details')){must(count($details)>0,'balanced details close');array_pop($details);}
+        elseif(str_starts_with($tag,'<details')){
+            $legacy=preg_match('/\bclass="[^"]*\bfelice-management-legacy\b/u',$tag)===1;
+            if($legacy)must(!preg_match('/\bopen(?:\s|=|>)/u',$tag),'legacy details must start collapsed');
+            $details[]=$legacy;
+        }elseif(str_contains($tag,'name="agent_action"')&&preg_match('/\bvalue="([^"]+)"/u',$tag,$m)){
+            $actions[$m[1]][]=in_array(true,$details,true);
+        }elseif(str_contains($tag,'class="felice-management-message"')){
+            must(!in_array(true,$details,true),'action feedback must remain visible after card refresh');
+        }
+    }
+    must($details===[],'balanced details output');return $actions;
+}
+$renderRoot=sys_get_temp_dir().'/hub1-management-render-'.bin2hex(random_bytes(6));
+$renderFiles=[
+    'modules/agent/views/management_case.php','modules/agent/views/hub1_project_cards.php',
+    'modules/agent/views/hub1_stock_history.php','classes/hub_v100/proposal_review.php',
+    'classes/hub_v100/provider_preflight.php','classes/hub_v100/provider_read.php',
+    'classes/hub_v100/direct_execution.php','classes/hub_v100/direct_effect.php',
+];
+try{
+    foreach($renderFiles as $relative){
+        $target=$renderRoot.'/felice_hub/'.$relative;
+        if(!is_dir(dirname($target)))must(mkdir(dirname($target),0700,true),'create isolated render directory');
+        must(copy($root.'/felice_hub/'.$relative,$target),'copy real staged renderer');
+    }
+    mkdir($renderRoot.'/felice_hub/classes/hub_v080',0700,true);
+    file_put_contents($renderRoot.'/felice_hub/classes/hub_v080/db.php',
+        '<?php final class FeliceHub080Db {public static function connect(){return new Hub1RenderDb();}}');
+    $proposal=['schema'=>'felice.hub.proposal_draft.v1','source'=>'avito','account_id'=>7,
+        'account_external_id'=>'avito7','object_id'=>'123','before'=>['title'=>'Кухня на заказ'],
+        'after'=>['title'=>'Кухни на заказ'],'evidence_refs'=>['mgmt:evidence1'],
+        'expected_kpi'=>'account_contacts','can_execute'=>false,'proposal_id'=>'hp1_1234567890abcdef1234'];
+    $case=['id'=>88,'revision'=>2,'status'=>'accepted','can_manage'=>true,
+        'scope'=>['domain'=>'avito','source'=>'avito','account_id'=>7,'account_external_id'=>'avito7'],
+        'action'=>['decision'=>['comment'=>'Ранее согласовано <script>history</script>'],
+            'proposal'=>['action'=>'Сохранённое общее поручение','action_type'=>'business_change',
+                'verification_mode'=>'business_metrics','strategy_review'=>[
+                    'schema'=>'felice.management.priorities.v1','headline'=>'Проверенные данные',
+                    'priorities'=>[['action'=>'Уточнить заголовок','reason'=>'По данным объявления','hub1_proposal'=>$proposal]]]]]];
+    $managementView=$renderRoot.'/felice_hub/modules/agent/views/management_case.php';
+    $rendered=renderManagementCase($managementView,$case);$locations=managementActionLocations($rendered);
+    must(($locations['hub1_proposal_decision']??[])===[false],'object approval must remain the primary form');
+    foreach(['management_decision','management_manual_complete','management_recheck'] as $action)
+        must(($locations[$action]??[])===[true],'prior case action must remain inside collapsed history: '.$action);
+    must(substr_count($rendered,'class="felice-management-legacy"')===1,'one legacy history section');
+    must(str_contains($rendered,'Статус поручения: Принято'),'prior decision status retained');
+    must(str_contains($rendered,'&lt;script&gt;history&lt;/script&gt;'),'prior comment retained and escaped');
+    $primary=explode('<details class="felice-management-legacy">',$rendered,2)[0];
+    must(!str_contains($primary,'>Принято</span>'),'prior decision must not appear to approve the object');
+    must(!str_contains($primary,'Кнопки решения относятся к поручению ниже.'),'no competing primary instruction');
+
+    $legacy=$case;unset($legacy['action']['proposal']['strategy_review']['priorities'][0]['hub1_proposal']);
+    $invalid=$case;$invalid['scope']['account_external_id']='foreign';
+    foreach(['legacy'=>$legacy,'invalid object'=>$invalid] as $label=>$fixture){
+        $rendered=renderManagementCase($managementView,$fixture);$locations=managementActionLocations($rendered);
+        must(!str_contains($rendered,'class="felice-management-legacy"'),$label.' must retain its ordinary workflow');
+        must(!isset($locations['hub1_proposal_decision']),$label.' must not gain an object approval');
+        foreach(['management_decision','management_manual_complete','management_recheck'] as $action)
+            must(($locations[$action]??[])===[false],$label.' must keep its case action: '.$action);
+    }
+    $completed=$case;$completed['status']='manual_completed';
+    $completed['action']['manual_execution']=['occurred_on'=>'2026-12-10','comment'=>'Выполнили вручную'];
+    $rendered=renderManagementCase($managementView,$completed);$locations=managementActionLocations($rendered);
+    must(($locations['management_recheck']??[])===[true],'completed case can still be checked in history');
+    must(!isset($locations['management_decision'])&&!isset($locations['management_manual_complete']),
+        'completed case must retain its original action restrictions');
+    must(str_contains($rendered,'10 декабря 2026')&&str_contains($rendered,'Выполнили вручную'),'manual history retained');
+    $readonly=$case;$readonly['can_manage']=false;
+    $locations=managementActionLocations(renderManagementCase($managementView,$readonly));
+    must($locations===[],'read-only case must gain no actions');
+    echo "Management PHP rendering: OK (one primary approval, legacy/invalid fallback, prior history, unchanged rights)\n";
+}finally{
+    if(is_dir($renderRoot)){
+        $iterator=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($renderRoot,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+        foreach($iterator as $entry){if($entry->isDir())rmdir($entry->getPathname());else unlink($entry->getPathname());}
+        rmdir($renderRoot);
+    }
+}

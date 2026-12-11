@@ -9,6 +9,13 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+QUALITY_REASONS = {
+    'quantity_unknown': 'неизвестное или некорректное количество',
+    'unit_unknown': 'не установлена единица измерения',
+    'movement_date_unknown': 'не установлена дата движения',
+    'movement_kind_unknown': 'не распознан вид движения',
+}
+
 
 def _decimal(value):
     if value is None or isinstance(value,bool):return None
@@ -95,7 +102,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
                 'transfer_in_units':Decimal(0),'transfer_out_units':Decimal(0),
                 'receipt_units':Decimal(0),'return_units':Decimal(0),'revision_units':Decimal(0),
                 'other_outflow_units':Decimal(0),'source_movement_ids':[],
-                'supplier_receipt_prices':[],'issue_daily':{},
+                'supplier_receipt_prices':[],'issue_daily':{},'quality_problems':{},
                 'critical_stock':row.get('critical_stock'),
                 'stock_quantity':(row.get('current_stock_by_warehouse') or {}).get(warehouse)})
             g['records']+=1
@@ -104,6 +111,13 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             if not g['unit'] and row.get('unit'):g['unit']=row['unit']
             if not g['product_name'] and row.get('product_name'):g['product_name']=row['product_name']
             qty=_decimal(row.get('quantity'));kind=row.get('movement_kind')
+            problems=[]
+            if qty is None:problems.append('quantity_unknown')
+            if row.get('unit_resolved') is not True:problems.append('unit_unknown')
+            if not row.get('movement_date'):problems.append('movement_date_unknown')
+            if kind=='other_native_operation':problems.append('movement_kind_unknown')
+            for problem in problems:
+                g['quality_problems'].setdefault(problem,[]).append(row['movement_id'])
             if qty is None:continue
             if kind=='issue_to_customer' and src==warehouse and row.get('demand_counted'):
                 g['sale_issue_units_observed']+=qty
@@ -123,12 +137,23 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     for g in groups.values():
         prices=sorted(g.pop('supplier_receipt_prices'),key=lambda x:(x.get('day') or '',x['movement_id']))
         daily=g.pop('issue_daily')
+        problems=g.pop('quality_problems')
         for k in ('sale_issue_units_observed','receipt_units','return_units','transfer_in_units',
                   'transfer_out_units','revision_units','other_outflow_units'):
             g[k]=str(g[k])
         g['recent_supplier_receipt_price']=prices[-1] if prices else None
         g['previous_supplier_receipt_price']=prices[-2] if len(prices)>1 else None
-        g['forecast']=_forecast(daily,g['period']) if complete else None
+        # Reading all rows and knowing every quantity/unit are different facts.
+        # A bad row blocks only its product and warehouse, never adjacent goods.
+        g['read_complete']=complete
+        g['data_quality']={'valid_for_forecast':not problems,
+            'reasons':sorted(problems),
+            'movement_ids_by_reason':{k:sorted(set(v)) for k,v in sorted(problems.items())}}
+        g['forecast']=_forecast(daily,g['period']) if complete and not problems else None
+        g['forecast_unavailable_reasons']=sorted(problems)
+        if not complete:g['forecast_unavailable_reasons'].append('movement_read_incomplete')
+        elif not problems and g['forecast'] is None:
+            g['forecast_unavailable_reasons'].append('forecast_history_not_sufficient')
         g['page_only']=not complete
         g['purchase_quantity']=None
         g['can_execute']=False
@@ -191,7 +216,7 @@ def _with_crm_documents(signals,orders,purchases):
     return signals
 
 
-def enhance_inventory(built:dict,result:dict)->dict:
+def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     scope=(result.get('execution') or {}).get('request_scope') or {}
     if scope.get('domain')!='inventory' or scope.get('source')!='inventory':return built
     records=(result.get('evidence') or {}).get('records') or []
@@ -203,6 +228,26 @@ def enhance_inventory(built:dict,result:dict)->dict:
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
+    quality_limits=[]
+    for signal in signals:
+        quality=signal['data_quality']
+        if quality['valid_for_forecast']:continue
+        reasons=[]
+        for code in quality['reasons']:
+            ids=quality['movement_ids_by_reason'][code]
+            shown=', '.join(str(x) for x in ids[:8])
+            if len(ids)>8:shown+=f' и ещё {len(ids)-8}'
+            reasons.append(f'{QUALITY_REASONS[code]} (движения №{shown})')
+        label=signal.get('article') or signal.get('product_name') or signal['product_id']
+        quality_limits.append(f'Товар {label}, склад {signal["warehouse"]}: прогноз не рассчитан — '+
+                              '; '.join(reasons)+'.')
+    if quality_limits:
+        # Every affected series retains its exact reasons above; keep the answer
+        # compact while making a data-quality failure visible before old limits.
+        explanation=' '.join(quality_limits[:5])
+        if len(quality_limits)>5:
+            explanation+=f' Ещё сочетаний товар/склад с ограничением: {len(quality_limits)-5}.'
+        working['limitations']=[explanation]+list(working.get('limitations') or [])
     working['hub1_native_order_purchase_context']={
         'source_tables':['app_entity_37','app_entity_52','app_entity_53'],
         'order_lines_on_page':len(orders),'purchase_lines_on_page':len(purchases),
@@ -249,11 +294,28 @@ def enhance_inventory(built:dict,result:dict)->dict:
                     f'(остаток ниже порога на {stock_gap} {first.get("unit") or "ед."})')
         else:
             action=f'Проверить спрос и остатки: {item_name} — {first["warehouse"]}'
-        draft={'code':'hub1_crm30_stock_review','priority':1,'status':'draft',
-               'action':action,
-               'rationale':('Движения, остатки и критический порог — из CRM; '
-                            f'в текущей выборке закупочных позиций: {observed_purchases}. ' 
-                            'Согласованное количество новой закупки не рассчитывалось.'),
+        reason=('Движения, остатки и критический порог — из CRM; '
+                f'в текущей выборке закупочных позиций: {observed_purchases}. '
+                'Согласованное количество новой закупки не рассчитывалось.')
+        expected='Проверенное решение по выбранному товару и складу с учётом имеющихся документов и ограничений данных.'
+        criterion='Товар, склад, исходные движения и остатки указаны; неизвестное количество не заменено нулём; закупка не создана.'
+        movement_ids=set(first['source_movement_ids'])
+        evidence_refs=[r['evidence_id'] for r in records if isinstance(r,dict)
+            and r.get('kind')=='crm_entity30_movement' and r.get('source')=='inventory'
+            and r.get('account_id')==scope.get('account_id') and r.get('dataset')==scope.get('dataset')
+            and (r.get('data') or {}).get('movement_id') in movement_ids and r.get('evidence_id')]
+        step_ids=[s['id'] for s in (result.get('execution') or {}).get('steps',[])
+            if s.get('capability')=='inventory.movements_saved' and s.get('finished_at') and s.get('id')]
+        if draft is not None:
+            project=draft('hub1_crm30_stock_review',action,reason,expected,criterion,evidence_refs,step_ids)
+        else:
+            project={'code':'hub1_crm30_stock_review','action':action,'reason':reason,
+                'expected_result':expected,'completion_criteria':criterion,
+                'evidence_refs':list(dict.fromkeys(evidence_refs))[:12],
+                'basis_step_ids':list(dict.fromkeys(step_ids)),
+                'mode':'draft_only','execution_state':'not_executed','external_writes_enabled':False,
+                'requires_confirmation_for_external_actions':True}
+        project.update({'priority':1,'status':'draft','rationale':reason,
                'hub1_proposal':{'schema':'felice.hub.stock_advisory.v2',
                     'source':'inventory','object_id':first['product_id'],
                     'warehouse':first['warehouse'],'unit':first.get('unit'),
@@ -265,11 +327,11 @@ def enhance_inventory(built:dict,result:dict)->dict:
                     'purchase_line_ids':list(first.get('purchase_line_ids') or []),
                     'purchase_document_ids':list(first.get('purchase_document_ids') or []),
                     'purchase_quantity':None,'approval_status':'not_requested',
-                    'execution_status':'not_started','can_execute':False}}
+                    'execution_status':'not_started','can_execute':False}})
         previous=[dict(x) for x in (working.get('priorities') or [])
                   if isinstance(x,dict) and isinstance(x.get('hub1_proposal'),dict)
                   and x['hub1_proposal'].get('object_id')]
-        working['priorities']=[draft]+previous[:2]
+        working['priorities']=[project]+previous[:2]
         for i,p in enumerate(working['priorities'],1):p['priority']=i
     working['read_only']=True
     working['external_writes_performed']=False

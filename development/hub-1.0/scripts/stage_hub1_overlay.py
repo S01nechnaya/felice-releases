@@ -26,7 +26,6 @@ INJECTION = ('import agent_management_readers as readers\n'
              '_hub1_direct_reader.attach(readers)\n'
              'import hub1_inventory_reader as _hub1_inventory_reader\n'
              '_hub1_inventory_reader.attach(readers)\n'
-             'import hub1_management_view as _hub1_management_view\n'
              'import hub1_approved_experience as _hub1_approved_experience\n')
 
 
@@ -199,17 +198,9 @@ def stage(target: Path) -> dict:
     review_hook = "    result['strategy_review'] = agent_management_priorities.build_priorities(result)"
     if text.count(review_hook) != 1:
         raise RuntimeError('Published management proposal projection changed')
-    # The published validate_priorities() recomputes build_priorities(result) and
-    # requires exact equality. Do NOT mutate strategy_review before validation;
-    # add view-only keys afterwards and then mirror the saved proposal projection.
-    validation_hook = "    result['validation_errors'] = validate_execution(result, scope, actor_id)"
-    if text.count(validation_hook) != 1:
-        raise RuntimeError('Published post-read validation hook changed')
-    final_view = (validation_hook + "\n"
-        + "    result['strategy_review'] = _hub1_management_view.attach_review(result['strategy_review'], result)\n"
-        + "    if isinstance(result['proposal'], dict):\n"
-        + "        result['proposal']['strategy_review'] = deepcopy(result['strategy_review'])")
-    text = text.replace(validation_hook, final_view, 1)
+    # hub1_strategy_enhance includes the history projection in the canonical
+    # builder, so first and repeated validate_execution() compare the same view.
+    # Do not mutate strategy_review after the published validation boundary.
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')
@@ -225,14 +216,40 @@ def build(result, pair, steps, refs, draft):
     baseline = _hub1_legacy_build(result, pair, steps, refs, draft)
     return _hub1_enhance(baseline, result, draft=draft)
 ''',encoding='utf-8')
-    # Keep the existing PHP management card and its legacy decision buttons
-    # unchanged. Add one separate read-only history section.
+    # Keep the legacy case and its actions available. When valid object projects
+    # exist, their cards are the primary decision path; the general case stays
+    # in collapsed history/details instead of a second visible approval chain.
     view=target/'felice_hub/modules/agent/views/management_case.php'
     html=view.read_text(encoding='utf-8')
     anchor = "<?php endif;?>\n<?php if(is_string($mcProposal['action']??null)"
     if html.count(anchor)!=1 or 'hub1_stock_history.php' in html:
         raise RuntimeError('Published management-case PHP view changed')
-    html=html.replace(anchor,"<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n<?php require __DIR__.'/hub1_project_cards.php'; ?>\n<?php if(is_string($mcProposal['action']??null)",1)
+    replacements = [
+        ("$mcStatus=(string)($mc['status']??'proposed');",
+         "$mcStatus=(string)($mc['status']??'proposed');\n"
+         "require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';\n"
+         "$hub1HasProjects=(bool)felice_hub1_case_projects($mc);"),
+        ("echo$mc?'Проверка и решение':'Что проверил Agent';",
+         "echo$hub1HasProjects?'Проверка и предложения':($mc?'Проверка и решение':'Что проверил Agent');"),
+        ('<?php if($mc):?><span class="label label-',
+         '<?php if($mc&&!$hub1HasProjects):?><span class="label label-'),
+        ('Это не команды на изменение рекламы, отправку клиентам или изменение CRM. Кнопки решения относятся к поручению ниже.',
+         '<?php if($hub1HasProjects):?>Выберите решение в карточке конкретного предложения.<?php else:?>'
+         'Это не команды на изменение рекламы, отправку клиентам или изменение CRM. Кнопки решения относятся к поручению ниже.<?php endif;?>'),
+        (anchor, "<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n"
+         "<?php require __DIR__.'/hub1_project_cards.php'; ?>\n"
+         '<?php if($hub1HasProjects):?><details class="felice-management-legacy">'
+         '<summary>История и детали общего поручения</summary>\n'
+         '<p class="text-muted">Статус поручения: <?php echo felice080_e($mcLabels[$mcStatus]??\'Состояние уточняется\');?></p>\n'
+         "<?php endif;?>\n<?php if(is_string($mcProposal['action']??null)"),
+        ('<div class="felice-management-message" role="status" aria-live="polite"></div>\n<?php endif;?>\n</section>',
+         '<?php if($hub1HasProjects):?></details><?php endif;?>\n'
+         '<div class="felice-management-message" role="status" aria-live="polite"></div>\n<?php endif;?>\n</section>'),
+    ]
+    for old, new in replacements:
+        if html.count(old) != 1:
+            raise RuntimeError('Published management-case decision layout changed')
+        html = html.replace(old, new, 1)
     view.write_text(html,encoding='utf-8')
     for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php','hub1_execution_intent.php','hub1_provider_read.php','hub1_direct_execution.php','hub1_direct_effect.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,view.parent/name)

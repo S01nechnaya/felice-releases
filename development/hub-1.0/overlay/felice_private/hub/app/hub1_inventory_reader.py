@@ -44,7 +44,8 @@ def attach(readers):
                 'period':period.get('period'),'provenance':{'table':'app_entity_30'},
                 'data':{'status':period.get('status'),'has_more':period.get('has_more'),
                     'next_after_id':period.get('next_after_id'),
-                    'complete_read':period.get('complete_read')}})
+                    'complete_read':period.get('complete_read'),
+                    'warnings':list(period.get('warnings') or [])}})
         for kind,table,items in (
                 ('crm_order_line','app_entity_37',context.get('orders') or []),
                 ('crm_purchase_line','app_entity_53',context.get('purchases') or [])):
