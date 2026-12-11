@@ -4,7 +4,13 @@ The service exists only inside this CI job. The fixture never connects to
 a configured CRM or an advertising API. Unlike SQLite, this exercises
 MariaDB's statement-local timeout, collation, bound parameters and transactions.
 """
+import base64
 import hashlib
+import html
+import re
+import shutil
+import subprocess
+import tempfile
 import json
 import os
 from pathlib import Path
@@ -57,9 +63,12 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         CREATE TABLE app_related_items_30_31 (entity_30_items_id INTEGER, entity_31_items_id INTEGER);
         CREATE TABLE app_related_items_30_36 (entity_30_items_id INTEGER, entity_36_items_id INTEGER);
         CREATE TABLE app_related_items_30_37 (entity_30_items_id INTEGER, entity_37_items_id INTEGER);
+        CREATE TABLE hub_accounts (id INTEGER PRIMARY KEY,external_id VARCHAR(160),name VARCHAR(255),
+            source_code VARCHAR(40),enabled INTEGER);
         CREATE TABLE hub_agent_jobs (id BIGINT PRIMARY KEY, created_by INTEGER,
             job_type VARCHAR(80), status VARCHAR(32), payload_json LONGTEXT,
-            result_text LONGTEXT, error_text TEXT, started_at DATETIME, finished_at DATETIME);
+            result_text LONGTEXT, error_text TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            started_at DATETIME, finished_at DATETIME);
         CREATE TABLE hub_agent_state (state_key VARCHAR(190) PRIMARY KEY, value_json LONGTEXT,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);
         CREATE TABLE hub_agent_strategy_memory (id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -80,6 +89,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         for statement in ddl.split(';'):
             if statement.strip():
                 self.execute(statement)
+        self.execute("INSERT INTO hub_accounts VALUES (1,'avito-1','Фабрика мебели','avito',1)")
         self.execute("INSERT INTO app_entity_29 VALUES (101,'ЮГ'),(102,'Радуга')")
         self.execute("INSERT INTO app_configuration VALUES ('CFG_APP_TIMEZONE','Asia/Yekaterinburg')")
         self.execute("INSERT INTO app_global_lists_choices VALUES (108,12,'шт')")
@@ -155,6 +165,124 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
              patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
             self.assertEqual(worker.process_jobs(self.con),1)
         return self.job(jid)
+
+    def assert_saved_cross_review(self):
+        # Actual free-text multi-source route, with no advertising data in the
+        # fixture. One source's limitation must not erase the native project.
+        jid=20
+        text='Сквозной анализ Авито «Фабрика мебели» и склада ЮГ за период 01.09.2026–12.10.2026'
+        self.assertEqual(worker._explicit_date_ranges(text),[(date(2026,9,1),date(2026,10,12))])
+        raw=json.dumps({'text':text,'actor_context':self.actor},ensure_ascii=False)
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",(jid,raw))
+        with patch.object(worker,'_interpret_question_impl',side_effect=AssertionError('cross route must not use legacy classifier')), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            self.assertEqual(worker.process_jobs(self.con),1)
+        job=self.job(jid)
+        self.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        self.assertEqual(payload['answer_sha256'],hashlib.sha256(job['result_text'].encode()).hexdigest())
+        self.assertTrue(payload['answer_validation']['publishable'])
+        self.assertIn('cross_proposals_evidence_and_scopes',payload['answer_validation']['checks'])
+        meta=payload['answer_meta']
+        self.assertEqual(meta['handler'],'management_cross_source')
+        self.assertFalse(meta.get('management_case_id'))
+        self.assertFalse(meta['external_write_performed'])
+        review=meta['cross_source_review']
+        project=next(p for p in review['proposals'] if (p.get('hub1_proposal') or {}).get('source')=='inventory')
+        self.assertEqual(project['hub1_proposal']['forecast']['expected_14d'],'28.00')
+        self.assertEqual(project['hub1_proposal']['warehouse'],'ЮГ')
+        self.assertEqual(payload['understanding']['cross_pin']['accounts']['sales']['warehouses'],['yug'])
+        # Use the real PHP history, shared question renderer, POST endpoint and
+        # MariaDB transaction. Change only DB constants in a disposable copy
+        # to connect to the CI service, not to an installed private config.
+        temp=tempfile.TemporaryDirectory(prefix='hub1-cross-review-')
+        self.addCleanup(temp.cleanup)
+        root=Path(temp.name)/'felice_hub'
+        shutil.copytree(Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub',root)
+        config=Path(temp.name)/'fixture.ini'
+        config.write_text('host=127.0.0.1\nport='+os.environ['HUB1_TEST_MARIADB_PORT']+
+            '\nuser=hub1_test\ndatabase=hub1_test\npassword_b64='+base64.b64encode(b'hub1_fixture_only').decode()+'\n')
+        config.chmod(0o600)
+        db=root/'classes/hub_v080/db.php'
+        code=db.read_text()
+        for old,new in (("public const DB = 'dima_hub';","public const DB = 'hub1_test';"),
+                        ("public const CONFIG = '/home/dima/sites/felice_private/config/avito_mariadb.ini';",
+                         f"public const CONFIG = '{config}';")):
+            self.assertEqual(code.count(old),1)
+            code=code.replace(old,new,1)
+        db.write_text(code)
+        script=Path(__file__).with_name('php_cross_review_lifecycle.php')
+        csrf='fixture-csrf'
+        def php(mode,uid=1,admin=True,token=csrf,post=None):
+            data={'job_id':jid,'uid':uid,'admin':admin,'csrf':token,'post':post or {}}
+            result=subprocess.run(['php',str(script),str(root),mode],input=json.dumps(data,ensure_ascii=False),
+                text=True,capture_output=True,timeout=20)
+            self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+            self.assertNotIn('render fallback',result.stderr)
+            return result.stdout
+        page=php('render')
+        self.assertNotIn('fallback-',page)
+        self.assertIn('name="hub1_origin" value="cross_job"',page)
+        self.assertIn('Приоритет',page)
+        self.assertIn('ЮГ',page)
+        self.assertNotIn('name="decision_status"',page)
+        self.assertNotIn('name="agent_action" value="hub1_direct_execute_confirm"',page)
+        self.assertNotIn('name="hub1_origin" value="cross_job"',php('render',admin=False))
+        self.assertEqual(php('render',uid=2),'')
+        forms=re.findall(r'<form[^>]*data-hub1-review-form[^>]*>(.*?)</form>',page,re.S)
+        self.assertGreaterEqual(len(forms),1,page)
+        form=next(f for f in forms if 'value="hs1_' in f)
+        values={name:html.unescape(value) for name,value in re.findall(r'<input[^>]*name="([^"]+)" value="([^"]*)"',form)}
+        self.assertEqual(values['case_id'],str(jid))
+        self.assertEqual(values['job_id'],str(jid))
+        self.assertEqual(values['hub1_revision'],'0')
+        values['hub1_decision']='approved_for_preparation'
+        values['hub1_comment']='Проверить срок поставки'
+        audit_before=self.one(self.con,"SELECT COUNT(*) AS n FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision'")['n']
+        cases_before=self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_strategy_memory')['n']
+        jobs_before=self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_jobs')['n']
+        bad=dict(values,felice_agent086_csrf='wrong')
+        self.assertFalse(json.loads(php('decision',post=bad))['ok'])
+        self.assertFalse(json.loads(php('decision',uid=2,post=values))['ok'])
+        self.assertFalse(json.loads(php('decision',admin=False,post=values))['ok'])
+        self.assertEqual(self.one(self.con,"SELECT COUNT(*) AS n FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision'")['n'],audit_before)
+        first=json.loads(php('decision',post=values))
+        self.assertTrue(first['ok'],first)
+        self.assertEqual(first['revision'],1)
+        self.assertFalse(first['external_writes_performed'])
+        self.assertIsNone(first['provider_read_check'])
+        self.assertIsNone(first['provider_read'])
+        self.assertIsNone(first['provider_execution'])
+        replay=dict(values,felice_agent086_csrf=first['csrf'])
+        same=json.loads(php('decision',token=first['csrf'],post=replay))
+        self.assertTrue(same['ok'],same)
+        self.assertEqual(same['revision'],1)
+        self.assertEqual(self.one(self.con,"SELECT COUNT(*) AS n FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision'")['n'],audit_before+1)
+        page2=php('render',token=same['csrf'])
+        self.assertIn('name="hub1_revision" value="1"',page2)
+        self.assertIn('Предложение согласовано.',page2)
+        rejected=dict(replay,hub1_decision='rejected',hub1_revision='1',felice_agent086_csrf=same['csrf'])
+        second=json.loads(php('decision',token=same['csrf'],post=rejected))
+        self.assertTrue(second['ok'],second)
+        self.assertEqual(second['revision'],2)
+        self.assertIn('Отклонено',php('render',token=second['csrf']))
+        events=self.many("SELECT * FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision' ORDER BY id")
+        self.assertEqual(len(events),audit_before+2)
+        entry=json.loads(events[-1]['payload_json'])
+        evidence=json.loads(events[-1]['evidence_json'])
+        self.assertEqual(entry['origin'],'cross_job')
+        self.assertEqual(entry['job_id'],jid)
+        self.assertFalse(entry['execution_allowed'])
+        self.assertEqual(evidence['cross_origin']['review_sha256'],review['sha256'])
+        self.assertEqual(events[-1]['scope_key'],'hub1_cross_proposal:'+str(jid)+':'+values['hub1_proposal_id'])
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_strategy_memory')['n'],cases_before)
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_jobs')['n'],jobs_before)
+        self.assertEqual(self.job(jid),job)
+        print('Saved cross worker → PHP renderer/POST → MariaDB decision: OK')
 
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
@@ -237,6 +365,9 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         signal = good['strategy_review']['hub1_native_product_warehouse_signals'][0]
         self.assertEqual(signal['forecast']['expected_14d'],'28.00')
         self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+        self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),movements_before)
+
+        self.assert_saved_cross_review()
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),movements_before)
 
         # MariaDB's default case-insensitive PAD SPACE collation considers this
