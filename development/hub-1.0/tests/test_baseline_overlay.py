@@ -293,7 +293,11 @@ class BaselineIntegrationTests(unittest.TestCase):
         ui=(root/'modules/agent/views/index.php').read_text(encoding='utf-8')
         self.assertEqual(act.count("require __DIR__.'/hub1_project_progress.php';"),1)
         self.assertEqual(ui.count("require __DIR__.'/hub1_project_progress_actions.php';"),1)
-        self.assertIn("hub1_project_progress.php",view)
+        # D3 user-facing simplification: one approval only; internal progress
+        # and execution-intent routes remain guarded but are not user prompts.
+        self.assertNotIn("require __DIR__.'/hub1_project_progress.php'",view)
+        self.assertIn('Согласовать предложение',view)
+        self.assertIn('data-hub1-review-form',view)
         self.assertTrue((root/'classes/hub_v100/project_progress.php').is_file())
         for path in ('modules/agent/views/hub1_project_progress.php',
                      'modules/agent/views/hub1_project_progress_actions.php',
@@ -335,6 +339,19 @@ class BaselineIntegrationTests(unittest.TestCase):
                      'modules/agent/views/hub1_execution_intent_actions.php',
                      'modules/agent/actions/hub1_execution_request.php'):
             self.assertTrue((root/name).is_file(),name)
+
+    def test_direct_provider_preflight_is_format_guard_not_executor(self):
+        root=Path(CANDIDATE)/'felice_hub'
+        provider=(root/'classes/hub_v100/provider_preflight.php').read_text(encoding='utf-8')
+        self.assertIn('Campaigns.get',provider)
+        self.assertIn('NegativeKeywords',provider)
+        self.assertIn('avito_title_requires_autoload_workflow',provider)
+        self.assertNotIn('curl_exec',provider)
+        self.assertNotIn('file_get_contents(',provider)
+        self.assertNotIn('execution_authorized=true',provider)
+        project=(root/'modules/agent/views/hub1_project_cards.php').read_text(encoding='utf-8')
+        self.assertIn('Согласовать предложение',project)
+        self.assertNotIn("require __DIR__.'/hub1_project_progress.php'",project)
 
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')

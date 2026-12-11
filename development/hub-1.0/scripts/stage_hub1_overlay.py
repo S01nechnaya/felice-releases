@@ -188,6 +188,7 @@ def build(result, pair, steps, refs, draft):
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/proposal_review.php', proposal_class)
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/project_progress.php', proposal_class.parent/'project_progress.php')
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/execution_intent.php', proposal_class.parent/'execution_intent.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/provider_preflight.php', proposal_class.parent/'provider_preflight.php')
     # Authenticated stock-page POST is an independent read-only module action.
     actions=target/'felice_hub/modules/agent/actions/index.php'
     action_code=actions.read_text(encoding='utf-8')
@@ -243,7 +244,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
                                'hub1_proposal_decision.php','hub1_proposal_actions.php',
                                'project_progress.php','hub1_project_progress.php',
                                'hub1_project_progress_actions.php',
-                               'execution_intent.php','hub1_execution_intent.php','hub1_execution_request.php',
+                               'execution_intent.php','provider_preflight.php','hub1_execution_intent.php','hub1_execution_request.php',
                                'hub1_execution_intent_actions.php'],
             'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
     (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
