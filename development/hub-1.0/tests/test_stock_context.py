@@ -75,13 +75,31 @@ class StockContextTests(unittest.TestCase):
         self.assertEqual(out['orders'][0]['product_id'],'28')
         self.assertEqual(out['purchases'][0]['product_id'],'28')
 
-    def test_purchase_page_limit_is_reported_without_claiming_full_total(self):
+    def test_purchase_page_size_is_not_total_limit(self):
         self.db.con.execute('INSERT INTO app_entity_53 VALUES(204,55,\'27\',\'108\',\'1\',\'0\',\'39\',0)')
         self.db.con.execute('INSERT INTO app_entity_53 VALUES(205,55,\'27\',\'108\',\'1\',\'0\',\'39\',0)')
         out=self.read(limit=2)
-        self.assertEqual(len(out['purchases']),2)
+        self.assertEqual([x['line_id'] for x in out['purchases']],[201,204,205])
+        self.assertFalse(out['purchase_lines_more'])
+        self.assertEqual(out['status'],'ok')
+        self.assertEqual(len([q for q,_,label in self.db.log
+            if label=='crm_native_purchases_for_selected_products']),2)
+
+    def test_purchase_interruption_is_partial_not_zero(self):
+        for i in (204,205):
+            self.db.con.execute('INSERT INTO app_entity_53 VALUES(?,?,?,?,?,?,?,?)',
+                (i,55,'27','108','1','0','39',0))
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_purchases_for_selected_products' and args[-1]>0:
+                raise RuntimeError('read budget exhausted')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        out=self.read(limit=2)
+        self.assertEqual([x['line_id'] for x in out['purchases']],[201,204])
         self.assertTrue(out['purchase_lines_more'])
         self.assertEqual(out['status'],'partial')
+        self.assertIn('purchase_lines_read_error',out['reason'])
 
     def test_existing_movements_survive_missing_document_table(self):
         self.db.con.execute('DROP TABLE app_entity_52')
