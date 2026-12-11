@@ -3,7 +3,7 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.7.7-pilot, explicit managed Linux site owners and isolated migration transfer tests.
+- [Test channel](test.json) — 0.7.8-pilot, synthetic encrypted snapshot/restore validation and template refactor.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
@@ -11,7 +11,8 @@ This directory contains signed **binary-only** releases of FELICE Server Panel. 
 - [Binary 0.7.4-pilot](bin/felice-panel-0.7.4-pilot-linux-amd64) — server panel / service inventory verified by the owner on the pilot VM.
 - [Binary 0.7.5-pilot](bin/felice-panel-0.7.5-pilot-linux-amd64) — responds with the expected version on the pilot VM; final update status not evidenced by the screenshot.
 - [Binary 0.7.6-pilot](bin/felice-panel-0.7.6-pilot-linux-amd64) — previous Test release and rollback target for 0.7.7.
-- [Binary 0.7.7-pilot](bin/felice-panel-0.7.7-pilot-linux-amd64) — signed Test release; SHA-256 `ba29f1d37dfd2dfb70e9c46643270a7a2cf91a973a9ca7374148d76432d308ed`.
+- [Binary 0.7.7-pilot](bin/felice-panel-0.7.7-pilot-linux-amd64) — previous Test and rollback target for 0.7.8.
+- [Binary 0.7.8-pilot](bin/felice-panel-0.7.8-pilot-linux-amd64) — signed Test; SHA-256 `cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283`.
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 
@@ -80,3 +81,11 @@ The initial 0.7.0-pilot was installed manually, so its recovery archive remains 
 - Optional [static pilot exporter](tools/export_static_pilot.py) permits a source-server operator to select public files explicitly. The source server is not accessed by the panel in this release.
 - Source and [Russian release notes](docs/RELEASE_077_RU.md) are kept separately from the public binary repository, including the private Ed25519 signing key and customer data.
 - Local Go tests/vet, Python exporter tests, Python→Go real ZIP acceptance, offline Ed25519 signature verification, deterministic zstd reconstruction and [GitHub publishing CI](https://github.com/S01nechnaya/felice-releases/actions/runs/48508572488) passed. **Pilot VM installation and smoke-test acceptance are pending.**
+
+## Test release 0.7.8-pilot (11.12.2026)
+
+- Adds Backup tab with a working **synthetic-only** encrypted snapshot pipeline, AES-256-GCM objects, HMAC-signed manifest, SHA-256 verification, private on-disk retention and isolated temporary restore verification. It explicitly **does not back up the live felice.ru site or database**.
+- The synthetic `felice-snapshot/v1` manifest is intentionally `incomplete`/`unverified`, not a usable disaster-recovery backup. The root-only test encryption key lives outside the snapshot directory.
+- Full refactor after feature implementation: precompiled templates (dashboard/login/admin), backup page avoids expensive service inventory, static ZIP extension verification no longer allocates a new map for each file; strict private path/symlink/permission checks.
+- Go tests/vet/race, Python signed updater/exporter tests, JSON Schema verification of actual generated manifest and [GitHub verified binary publisher](https://github.com/S01nechnaya/felice-releases/actions/runs/48746743260) passed. The pilot VM installation and user-side acceptance remain pending.
+- [Release notes](docs/RELEASE_078_RU.md) and [QA protocol](docs/QA_078_RU.md). Stable 0.7.0-pilot unchanged. No SSH, site file extraction, database backup, cron or production restore was enabled.

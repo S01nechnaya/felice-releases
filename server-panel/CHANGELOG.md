@@ -1,5 +1,13 @@
 # FELICE Server Panel — release history
 
+## 0.7.8-pilot · 11.12.2026
+- Adds read-only/fixture-only Backup tab and a root-agent snapshot pipeline for synthetic OpenCart-shaped data with AES-256-GCM, HMAC-SHA-256 and per-artifact SHA-256 checks.
+- Persists encrypted fixture snapshots to a protected local directory; restores only to a short-lived root-private test directory, confirms byte hashes and cleans temporary files. Actual site, database and DNS are unchanged.
+- Manifests intentionally use incomplete/unverified consistency to prevent a false production-backup claim. Key material is kept outside the snapshots and never distributed in this repository.
+- Refactor performed after feature development: cached HTML templates, lighter Backup tab, no repeated ZIP-extension map allocation, hardened path validation; original 0.7.7 build matched its published hash.
+- All Go tests, race tests, vet, Python regression suites, actual manifest JSON Schema checks, offline Ed25519 verification, hash-pinned zstd rebuild and GitHub publishing CI passed.
+- Pilot VM installation and UI acceptance remain pending; Stable feed unchanged. Real OpenCart+MariaDB backup/restore and remote migration remain future acceptance stages.
+
 ## 0.7.7-pilot · 10.12.2026
 - Adds administrator-managed Linux hosting users (fsp-* names) grouped by test/production; users created manually with nologin and no home directory.
 - New site creation requires explicit owner/environment selection. No automatic per-site account. Existing sites and owners are untouched.
