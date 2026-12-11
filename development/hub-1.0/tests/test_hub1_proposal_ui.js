@@ -31,8 +31,8 @@ class ProposalForm extends HTMLFormElement {
     this.buttons = ['approved_for_preparation', 'revision_requested', 'deferred', 'rejected'].map(value => new Button(value));
     this.buttons[0].hidden = approved;
     this.output = { textContent: '' };
-    this.label = { textContent: approved ? 'Согласовано · ещё не выполнено' : 'На рассмотрении' };
-    this.note = { hidden: !approved, textContent: 'Предложение согласовано. Исполнитель пока не подключён; изменения не выполнялись.' };
+    this.label = { textContent: approved ? 'Согласовано' : 'На рассмотрении' };
+    this.note = { hidden: !approved, textContent: 'Предложение согласовано. Применение конкретного изменения подтверждается отдельно.' };
     this.card = { querySelector: selector => ({
       '[data-hub1-decision-label]': this.label,
       '[data-hub1-approved-state]': this.note,
@@ -123,18 +123,18 @@ async function main() {
     assert.equal(form.fields.get('hub1_revision').value, String(revision));
     assert.ok(forms.every(item => item.fields.get('felice_agent086_csrf').value === 'rotated-' + revision),
       'CSRF rotation updates every proposal form');
-    assert.equal(secondForm.label.textContent, 'Согласовано · ещё не выполнено', 'another proposal keeps its own decision');
+    assert.equal(secondForm.label.textContent, 'Согласовано', 'another proposal keeps its own decision');
     assert.equal(secondForm.fields.get('hub1_revision').value, '0', 'another proposal keeps its own revision');
     assert.equal(secondForm.buttons[0].hidden, true);
   }
 
   await submit('approved_for_preparation', accepted('approved_for_preparation'));
-  assertState(true, 'Согласовано · ещё не выполнено');
+  assertState(true, 'Согласовано');
   for (const [status, label] of [['rejected', 'Отклонено'], ['deferred', 'Отложено'], ['revision_requested', 'Требуется доработка']]) {
     await submit(status, accepted(status));
     assertState(false, label);
     await submit('approved_for_preparation', accepted('approved_for_preparation'));
-    assertState(true, 'Согласовано · ещё не выполнено');
+    assertState(true, 'Согласовано');
   }
 
   const beforeFailure = { revision: form.fields.get('hub1_revision').value, csrf: form.fields.get('felice_agent086_csrf').value };
@@ -142,13 +142,13 @@ async function main() {
   assert.equal(confirmedCount, revision, 'each confirmed decision notifies the read panel exactly once');
   assert.ok(decisionEvents.every(event => event.type === 'felice-hub1-proposal-decision' && event.detail.form === form));
   await submit('rejected', { httpOk: false, body: { ok: false, error: 'Версия решения изменилась.' } });
-  assertState(true, 'Согласовано · ещё не выполнено');
+  assertState(true, 'Согласовано');
   assert.equal(form.output.textContent, 'Версия решения изменилась.');
   await submit('deferred', { body: { schema: 'felice.hub1.proposal.review_response.v1', ok: true,
     proposal_id: 'hp1_' + '9'.repeat(20), status: 'deferred', revision: 99, csrf: 'wrong-token' } });
-  assertState(true, 'Согласовано · ещё не выполнено');
+  assertState(true, 'Согласовано');
   await submit('revision_requested', new Error('request interrupted'));
-  assertState(true, 'Согласовано · ещё не выполнено');
+  assertState(true, 'Согласовано');
   assert.deepEqual({ revision: form.fields.get('hub1_revision').value, csrf: form.fields.get('felice_agent086_csrf').value }, beforeFailure);
   assert.equal(decisionEvents.length, confirmedCount, 'failed decisions cannot invalidate the last confirmed read view');
 

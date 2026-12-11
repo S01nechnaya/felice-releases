@@ -11,6 +11,7 @@ $hub1ReadCurrent=is_array($hub1Read['current_terms']??null)?$hub1Read['current_t
 $hub1ReadProposed=is_array($hub1Read['proposed_terms']??null)?$hub1Read['proposed_terms']:null;
 $hub1ReadObserved=is_string($hub1Read['observed_at']??null)?$hub1Read['observed_at']:'';
 $hub1ReadAdded=is_string($hub1Read['added_phrase']??null)?$hub1Read['added_phrase']:'';
+$hub1ExecutionComparison=is_array($hub1ExecuteView['current_terms']??null)&&is_array($hub1ExecuteView['target_terms']??null);
 $hub1ReadTime=$hub1ReadObserved;
 if($hub1ReadObserved!==''&&isset($feliceFmtDateTime)&&is_callable($feliceFmtDateTime))
     $hub1ReadTime=(string)$feliceFmtDateTime($hub1ReadObserved);
@@ -39,7 +40,7 @@ if($hub1ReadObserved!==''&&isset($feliceFmtDateTime)&&is_callable($feliceFmtDate
   </form>
   <p class="text-muted" data-hub1-read-observed<?php if($hub1ReadObserved===''):?> hidden<?php endif;?> style="margin-top:7px">Данные получены: <time data-hub1-read-time datetime="<?php echo felice080_e($hub1ReadObserved);?>"><?php echo felice080_e($hub1ReadTime);?></time></p>
   <p data-hub1-read-added<?php if($hub1ReadAdded===''):?> hidden<?php endif;?>>Предложенная минус-фраза: <strong data-hub1-read-phrase><?php echo felice080_e($hub1ReadAdded);?></strong></p>
-  <div class="felice-hub1-project-kv" data-hub1-read-comparison<?php if($hub1ReadCurrent===null):?> hidden<?php endif;?>>
+  <div class="felice-hub1-project-kv" data-hub1-read-comparison<?php if($hub1ReadCurrent===null||$hub1ExecutionComparison):?> hidden<?php endif;?>>
     <div><strong data-hub1-read-current-label><?php echo $hub1ReadState==='stale'?'На момент последней проверки':'В Директе на момент проверки'; ?></strong><pre data-hub1-read-current><?php echo felice080_e($hub1ReadCurrent===null?'':($hub1ReadCurrent?implode("\n",$hub1ReadCurrent):'Минус-фраз нет.')); ?></pre></div>
     <div data-hub1-read-proposed-section<?php if($hub1ReadProposed===null):?> hidden<?php endif;?>><strong>После добавления</strong><pre data-hub1-read-proposed><?php echo felice080_e($hub1ReadProposed===null?'':($hub1ReadProposed?implode("\n",$hub1ReadProposed):'Минус-фраз нет.')); ?></pre></div>
   </div>

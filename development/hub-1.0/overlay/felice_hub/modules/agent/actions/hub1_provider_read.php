@@ -1,6 +1,7 @@
 <?php
 /** One explicit live read or a local-only status lookup. No provider writes. */
 require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
 try{
     $action=$_POST['agent_action']??null;
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||!in_array($action,['hub1_provider_read_request','hub1_provider_read_status'],true))
@@ -31,6 +32,11 @@ try{
         [$case,$project,$approval]=$journal->context($uid,$actor,$jobId,$caseId,$proposalId,$hash,$revision);
         $view=$journal->current($case,$project,$approval,$jobId);
     }
+    $executionView=null;
+    try{
+        [$case,$project,$approval]=$journal->context($uid,$actor,$jobId,$caseId,$proposalId,$hash,$revision);
+        $executionView=(new FeliceHub1DirectExecutionJournal())->current($case,$project,$approval,$jobId);
+    }catch(Throwable $ignored){/* Read queue result remains valid if projection is unavailable. */}
     if(!headers_sent()){
         header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store, private');
         header('X-Content-Type-Options: nosniff');
@@ -38,7 +44,7 @@ try{
     // Keep this token valid so a lost queue response can be recovered by a
     // local status lookup; status never repeats the provider request.
     echo json_encode(['schema'=>'felice.hub1.provider_read.response.v1','ok'=>true,
-        'provider_read'=>$view,'csrf'=>$csrf],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        'provider_read'=>$view,'provider_execution'=>$executionView,'csrf'=>$csrf],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 }catch(FeliceHub1ProposalError $e){
     if(!headers_sent()){
         http_response_code(in_array($e->getCode(),[400,403,404,409],true)?$e->getCode():409);

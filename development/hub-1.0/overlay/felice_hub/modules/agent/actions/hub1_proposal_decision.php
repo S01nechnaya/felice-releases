@@ -3,6 +3,7 @@
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/provider_preflight.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
 try {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_POST['agent_action']??'')!=='hub1_proposal_decision')
         throw new FeliceHub1ProposalError('Недопустимый запрос.',400);
@@ -48,10 +49,12 @@ try {
         $read=FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$saved,$jobId);
         $readCheck=['state'=>$read['state'],'reason'=>$read['reason'],'live_read_performed'=>false];
     }
-    $readView=null;
+    $readView=null;$executionView=null;
     if($project['source']==='yandex_direct'){
         try{$readView=(new FeliceHub1ProviderReadJournal())->current($case,$project,$saved,$jobId);}
         catch(Throwable $ignored){/* The decision is durable even if its read view is unavailable. */}
+        try{$executionView=(new FeliceHub1DirectExecutionJournal())->current($case,$project,$saved,$jobId);}
+        catch(Throwable $ignored){/* Historical execution is never inferred from a proposal decision. */}
     }
     if(!headers_sent()){
         header('Content-Type: application/json; charset=UTF-8');
@@ -63,6 +66,7 @@ try {
         'proposal_id'=>$proposalId,'revision'=>$saved['revision'],'status'=>$saved['status'],
         'provider_read_check'=>$readCheck,
         'provider_read'=>$readView,
+        'provider_execution'=>$executionView,
         'external_writes_performed'=>false,'execution_status'=>'not_started',
         'csrf'=>$_SESSION['felice_agent086_csrf']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 }catch(FeliceHub1ProposalError $e){

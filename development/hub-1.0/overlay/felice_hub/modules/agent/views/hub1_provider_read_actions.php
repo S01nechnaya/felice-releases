@@ -93,6 +93,8 @@
     if(mode==='request'&&(state.uncertain||pending(root.getAttribute('data-hub1-read-state'))||root.getAttribute('data-hub1-read-can-request')!=='1'))return;
     if(manual){state.started=Date.now();state.failures=0;}
     clearTimer(state);state.busy=true;controls(form);form.setAttribute('aria-busy','true');
+    if(mode==='request')document.dispatchEvent(new CustomEvent('felice-hub1-provider-read',{
+      detail:{form,phase:'requesting',response:null}}));
     const epoch=state.epoch,signature=identity(form),data=new FormData(form);
     data.set('agent_action',mode==='request'?'hub1_provider_read_request':'hub1_provider_read_status');
     if(mode==='status')data.delete('hub1_read_consent');
@@ -108,6 +110,7 @@
       if(!response.ok||body?.ok!==true||body.schema!=='felice.hub1.provider_read.response.v1'||!validView(body.provider_read,form,false))
         throw new Error('Unconfirmed provider read state');
       applyView(form,body.provider_read);
+      document.dispatchEvent(new CustomEvent('felice-hub1-provider-read',{detail:{form,phase:'received',response:body}}));
       // These endpoints never rotate CSRF. A late status response must not undo
       // a newer session token returned by a decision on another project card.
     }catch(error){

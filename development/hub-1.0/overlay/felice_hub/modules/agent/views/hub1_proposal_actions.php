@@ -5,7 +5,7 @@
 (function(){
   if(window.feliceHub1ReviewDelegated)return;
   window.feliceHub1ReviewDelegated=true;
-  const labels={approved_for_preparation:'Согласовано · ещё не выполнено',rejected:'Отклонено',
+  const labels={approved_for_preparation:'Согласовано',rejected:'Отклонено',
     deferred:'Отложено',revision_requested:'Требуется доработка'};
   document.addEventListener('submit',async function(ev){
     const form=ev.target;
@@ -41,7 +41,7 @@
       if(approve)approve.hidden=approved;
       const note=card?.querySelector('[data-hub1-approved-state]');
       if(note)note.hidden=!approved;
-      if(output)output.textContent=approved?'Согласовано. Изменения пока не выполнялись.':'Решение сохранено. Изменения не выполнялись.';
+      if(output)output.textContent=approved?'Согласование сохранено. Для применения требуется отдельное подтверждение.':'Решение сохранено.';
       document.dispatchEvent(new CustomEvent('felice-hub1-proposal-decision',{detail:{form,response:body}}));
     }catch(err){if(output)output.textContent='Сервер не подтвердил решение. Проверьте карточку перед повтором.';}
     finally{buttons.forEach(x=>x.disabled=false);}

@@ -117,6 +117,8 @@ function observation(array $f,array $terms,int $ago=0):void{
 }
 function view(array $f):array{return$f[1]->current($f[3],$f[4],$f[5],77);}
 
+if(defined('HUB1_READ_FIXTURES_ONLY')&&HUB1_READ_FIXTURES_ONLY)return;
+
 // Test-only PHP↔worker bridge. Production actions do not accept these objects.
 if(($argv[1]??'')==='--export-fixture'){
     $f=fixture();queue($f);

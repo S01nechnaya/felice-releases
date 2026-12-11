@@ -92,9 +92,11 @@ function harness(initial = view()) {
   const form = new ReadForm(initial), answers = [], sent = [], timers = new Map(), listeners = new Map();
   let now = instant, nextTimer = 1;
   class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  const readEvents = [];
   const secondCsrf = { value: 'current-token' };
   const document = {
     hidden: false,
+    dispatchEvent(event) { readEvents.push(event); },
     addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); },
     querySelectorAll(selector) {
       if (selector === '[data-hub1-read-form]') return [form];
@@ -103,6 +105,7 @@ function harness(initial = view()) {
     },
   };
   const sandbox = vm.createContext({ window: {}, document, HTMLFormElement, FormData, Date: ClockDate,
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, due: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     async fetch(url, options) {
@@ -119,7 +122,7 @@ function harness(initial = view()) {
   vm.runInContext(match[1], sandbox, { filename: sourcePath });
   assert.equal(listeners.get('submit').length, 1, 'double script inclusion is inert');
   async function emit(name, event) { for (const fn of listeners.get(name) || []) await fn(event); await settle(); }
-  return { form, answers, sent, timers, document, secondCsrf, emit,
+  return { form, answers, sent, timers, document, secondCsrf, readEvents, emit,
     commands: () => sent.map(item => item.options.body.get('agent_action')),
     async submit(mode) {
       let prevented = false;
@@ -144,6 +147,8 @@ async function main() {
   assert.equal(flow.sent.length, 0); assert.equal(flow.timers.size, 0); assert.equal(flow.form.node('request').disabled, false);
   flow.answers.push(response(queued())); await flow.submit('request');
   assert.deepEqual(flow.commands(), ['hub1_provider_read_request']);
+  assert.deepEqual(flow.readEvents.map(event => event.detail.phase), ['requesting', 'received']);
+  assert.ok(flow.readEvents.every(event => event.type === 'felice-hub1-provider-read' && event.detail.form === flow.form));
   assert.equal(flow.sent[0].options.body.get('hub1_read_consent'), '1');
   assert.equal(flow.form.field('hub1_last_request_audit_id'), '51');
   assert.equal(flow.form.node('request').disabled, true); assert.equal(flow.timers.size, 1);

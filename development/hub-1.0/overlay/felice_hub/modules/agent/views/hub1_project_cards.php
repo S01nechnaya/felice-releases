@@ -2,15 +2,18 @@
 /** Independent Agent project cards. DO NOT use legacy management_decision. */
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
 $hub1Projects=felice_hub1_case_projects((array)($mc??[]));
 if($hub1Projects):
-    $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано · ещё не выполнено','rejected'=>'Отклонено',
+    $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано','rejected'=>'Отклонено',
         'deferred'=>'Отложено','revision_requested'=>'Требуется доработка'];
     $hub1SourceLabels=['avito'=>'Авито','yandex_direct'=>'Яндекс Директ','inventory'=>'Аналитик продаж'];
     $hub1Journal=null;$hub1JournalError=false;
     try{$hub1Journal=new FeliceHub1ProposalJournal();}catch(Throwable $e){$hub1JournalError=true;}
     $hub1ReadJournal=null;
     try{$hub1ReadJournal=new FeliceHub1ProviderReadJournal();}catch(Throwable $e){}
+    $hub1ExecuteJournal=null;
+    try{$hub1ExecuteJournal=new FeliceHub1DirectExecutionJournal();}catch(Throwable $e){}
 ?>
 <style>
 .felice-hub1-projects{margin:15px 0;border-top:1px solid #dce5ed;padding-top:12px}
@@ -25,7 +28,7 @@ if($hub1Projects):
 </style>
 <section class="felice-hub1-projects" aria-label="Отдельные предложения FELICE Agent">
 <h4>Предложения FELICE Agent</h4>
-<p class="text-muted">Здесь можно согласовать предложение или изменить решение. Решение сохраняется в истории; само изменение пока не выполняется.</p>
+<p class="text-muted">Здесь можно согласовать предложение или изменить решение. История согласования сохраняется в карточке.</p>
 <?php foreach($hub1Projects as $hub1Id=>$hub1Project):
     $hub1State=null;
     if($hub1Journal!==null){
@@ -36,6 +39,11 @@ if($hub1Projects):
     $hub1ReadView=null;
     if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
         try{$hub1ReadView=$hub1ReadJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
+        catch(Throwable $e){}
+    }
+    $hub1ExecuteView=null;
+    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
+        try{$hub1ExecuteView=$hub1ExecuteJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1Status=$hub1State['status']??'unavailable';
@@ -64,7 +72,7 @@ if($hub1Projects):
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
-  <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Исполнитель пока не подключён; изменения не выполнялись.</p>
+  <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Применение конкретного изменения подтверждается отдельно.</p>
   <?php if($hub1Reviewable):?>
   <form method="post" action="<?php echo felice080_e($tabUrl('questions')); ?>" class="felice-hub1-project-form" data-hub1-review-form>
     <input type="hidden" name="agent_action" value="hub1_proposal_decision">
@@ -89,6 +97,7 @@ if($hub1Projects):
     <div role="status" aria-live="polite" class="felice-hub1-project-result" style="margin-top:5px"></div>
   </form>
   <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
+  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>

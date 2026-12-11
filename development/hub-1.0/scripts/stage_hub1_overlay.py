@@ -121,7 +121,7 @@ def stage(target: Path) -> dict:
     for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py',
-                 'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py'):
+                 'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     # Register the bounded reader and explicitly consented queue job. Ordinary
     # management analysis and existing collectors retain their own dispatch.
@@ -134,7 +134,9 @@ def stage(target: Path) -> dict:
         "import hub1_direct_live_reader as _hub1_direct_live_reader\n"
         "_hub1_direct_live_reader.attach(globals())\n"
         "import hub1_direct_read_job as _hub1_direct_read_job\n"
-        "_hub1_direct_read_job.attach(globals())\n\n"+worker_anchor,1)
+        "_hub1_direct_read_job.attach(globals())\n"
+        "import hub1_direct_execute_job as _hub1_direct_execute_job\n"
+        "_hub1_direct_execute_job.attach(globals())\n\n"+worker_anchor,1)
     dispatch_anchor = ("            if j['job_type']!='refresh_analytics':\n"
                        "                try:p=json.loads(j.get('payload_json') or '{}')")
     if worker_code.count(dispatch_anchor) != 1:
@@ -142,6 +144,12 @@ def stage(target: Path) -> dict:
     worker_code = worker_code.replace(dispatch_anchor,
         "            if j['job_type']=='hub1_direct_read':\n"
         "                hub1_process_direct_read_job(con,j)\n"
+        "                continue\n"
+        "            if j['job_type']=='hub1_direct_execute':\n"
+        "                hub1_process_direct_execute_job(con,j)\n"
+        "                continue\n"
+        "            if j['job_type']=='hub1_direct_reconcile':\n"
+        "                hub1_process_direct_reconcile_job(con,j)\n"
         "                continue\n" + dispatch_anchor, 1)
     worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
@@ -202,7 +210,7 @@ def build(result, pair, steps, refs, draft):
         raise RuntimeError('Published management-case PHP view changed')
     html=html.replace(anchor,"<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n<?php require __DIR__.'/hub1_project_cards.php'; ?>\n<?php if(is_string($mcProposal['action']??null)",1)
     view.write_text(html,encoding='utf-8')
-    for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php','hub1_execution_intent.php','hub1_provider_read.php'):
+    for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php','hub1_execution_intent.php','hub1_provider_read.php','hub1_direct_execution.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,view.parent/name)
     proposal_class=target/'felice_hub/classes/hub_v100/proposal_review.php'
     proposal_class.parent.mkdir(parents=True,exist_ok=True)
@@ -211,6 +219,7 @@ def build(result, pair, steps, refs, draft):
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/execution_intent.php', proposal_class.parent/'execution_intent.php')
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/provider_preflight.php', proposal_class.parent/'provider_preflight.php')
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/provider_read.php', proposal_class.parent/'provider_read.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/direct_execution.php', proposal_class.parent/'direct_execution.php')
     shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/cli_read_actor.php', view.parent.parent/'cli_read_actor.php')
     # Authenticated stock-page POST is an independent read-only module action.
     actions=target/'felice_hub/modules/agent/actions/index.php'
@@ -231,6 +240,10 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']?
     require __DIR__.'/hub1_provider_read.php';
     exit;
 }
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile'],true)){
+    require __DIR__.'/hub1_direct_execution.php';
+    exit;
+}
 if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_project_progress'){
     require __DIR__.'/hub1_project_progress.php';
     exit;
@@ -241,7 +254,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
 }
 ''',1)
     actions.write_text(action_code,encoding='utf-8')
-    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php','hub1_proposal_decision.php','hub1_project_progress.php','hub1_execution_request.php','hub1_provider_read.php'):
+    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php','hub1_proposal_decision.php','hub1_project_progress.php','hub1_execution_request.php','hub1_provider_read.php','hub1_direct_execution.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/actions'/name,actions.parent/name)
     ui=target/'felice_hub/modules/agent/views/index.php'
     ui_code=ui.read_text(encoding='utf-8')
@@ -252,16 +265,17 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
         "<?php require __DIR__.'/hub1_stock_navigation.php'; ?>\n"
         "<?php require __DIR__.'/hub1_proposal_actions.php'; ?>\n"
         "<?php require __DIR__.'/hub1_provider_read_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_direct_execution_actions.php'; ?>\n"
         "<?php require __DIR__.'/hub1_project_progress_actions.php'; ?>\n"
         "<?php require __DIR__.'/hub1_execution_intent_actions.php'; ?>\n"+footer_anchor,1)
     ui.write_text(ui_code,encoding='utf-8')
-    for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php','hub1_project_progress_actions.php','hub1_execution_intent_actions.php','hub1_provider_read_actions.php'):
+    for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php','hub1_project_progress_actions.php','hub1_execution_intent_actions.php','hub1_provider_read_actions.php','hub1_direct_execution_actions.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,ui.parent/name)
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
             'patched_modules':['agent_management.py','agent_hub1_strategy.py',
-                               'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','unified_agent.py',
+                               'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py','unified_agent.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
                                'hub1_stock_context.py','hub1_management_view.py',
@@ -272,6 +286,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
                                'hub1_proposal_decision.php','hub1_proposal_actions.php',
                                'provider_read.php','actions/hub1_provider_read.php','views/hub1_provider_read.php',
                                'hub1_provider_read_actions.php','cli_read_actor.php',
+                               'direct_execution.php','actions/hub1_direct_execution.php','views/hub1_direct_execution.php','hub1_direct_execution_actions.php',
                                'project_progress.php','hub1_project_progress.php',
                                'hub1_project_progress_actions.php',
                                'execution_intent.php','provider_preflight.php','hub1_execution_intent.php','hub1_execution_request.php',
