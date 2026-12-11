@@ -33,6 +33,63 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(item['forecast']['backtest']['absolute_error'],'0.00')
         self.assertEqual(item['stock_quantity'],'18')
         self.assertIsNone(x['priorities'][0]['hub1_proposal']['purchase_quantity'])
+    def test_historical_turnover_uses_opening_and_daily_closing_not_current_stock(self):
+        self.db.movement(1,'4','153','100',frm=None,dest='101',day='2026-08-31')
+        self.db.movement(2,'4','153','20',frm=None,dest='101',day='2026-09-01')
+        self.db.movement(3,'5','150','10',day='2026-09-01')
+        self.db.movement(4,'6','','10',frm='101',dest='102',day='2026-09-01')
+        self.db.movement(5,'5','','10',day='2026-09-02')
+        self.db.movement(6,'4','397','5',frm=None,dest='101',day='2026-09-03')
+        self.db.movement(7,'7','','50',frm=None,dest='101',day='2026-09-03')
+        self.db.movement(8,'4','153','1000',frm=None,dest='101',day='2026-10-01')
+        self.db.movement(9,'4','153','50',frm=None,dest='102',day='2026-08-31')
+        self.db.movement(10,'4','','10',frm=None,dest='102',day='2026-09-02')
+        sc=scope('2026-09-01','2026-09-03')
+        report=enhance_inventory(self.old,context(self.db,sc))
+        signals={s['warehouse']:s for s in report['hub1_native_product_warehouse_signals']}
+        t=signals['ЮГ']['historical_turnover']
+        self.assertEqual(t['opening_quantity'],'100')
+        self.assertEqual(t['closing_quantity'],'105')
+        self.assertEqual(t['average_daily_closing_quantity'],'105.00')
+        self.assertEqual(t['turns'],'0.0952')
+        self.assertEqual(t['days_per_turn'],'31.50')
+        self.assertEqual(t['opening_source_movement_count'],1)
+        self.assertEqual(signals['ЮГ']['stock_quantity'],'18')
+        self.assertEqual(signals['Радуга']['historical_turnover']['closing_quantity'],'60')
+        self.assertEqual(signals['Радуга']['historical_turnover']['turns'],'0.0000')
+        self.assertIsNone(signals['Радуга']['historical_turnover']['days_per_turn'])
+        self.assertNotIn(1,report['hub1_native_entity30_summary']['movement_ids'])
+        self.assertNotIn(8,report['hub1_native_entity30_summary']['movement_ids'])
+
+    def test_historical_turnover_rejects_bad_opening_only_for_affected_pair(self):
+        self.db.movement(1,'4','153','bad',frm=None,dest='101',day='2026-08-31')
+        self.db.movement(2,'4','153','30',frm=None,dest='102',day='2026-08-31')
+        self.db.movement(3,'5','150','2',day='2026-09-05')
+        self.db.movement(4,'5','150','2',frm='102',day='2026-09-05')
+        report=enhance_inventory(self.old,context(self.db,scope()))
+        signals={s['warehouse']:s for s in report['hub1_native_product_warehouse_signals']}
+        self.assertIsNone(signals['ЮГ']['historical_turnover'])
+        self.assertEqual(signals['ЮГ']['historical_turnover_reason'],'opening_quantity_or_date_invalid')
+        self.assertIsNotNone(signals['ЮГ']['forecast'])
+        self.assertIsNotNone(signals['Радуга']['historical_turnover'])
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='100',field_277=0 WHERE id=1")
+        signal=next(s for s in enhance_inventory(self.old,context(self.db,scope()))[
+            'hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')
+        self.assertEqual(signal['historical_turnover_reason'],'opening_quantity_or_date_invalid')
+
+    def test_historical_turnover_incomplete_opening_is_not_zero(self):
+        self.db.movement(1,'4','153','100',frm=None,dest='101',day='2026-08-31')
+        self.db.movement(2)
+        query=self.db.query
+        def partial(sql,args=(),limit=None,label='saved_read'):
+            rows,cut=query(sql,args,limit,label)
+            return (rows,True) if label=='crm_native_opening_balance' else (rows,cut)
+        self.db.query=partial
+        signal=enhance_inventory(self.old,context(self.db,scope()))['hub1_native_product_warehouse_signals'][0]
+        self.assertIsNone(signal['historical_turnover'])
+        self.assertEqual(signal['historical_turnover_reason'],'opening_read_incomplete')
+        self.assertIsNotNone(signal['forecast'])
+
     def test_short_period_preserves_recorded_quantity(self):
         self.db.movement(1)
         x=enhance_inventory(self.old,context(self.db,scope()))

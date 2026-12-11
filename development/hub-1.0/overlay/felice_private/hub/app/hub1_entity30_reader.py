@@ -472,6 +472,80 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
                 'next_after_id':last if has_more else None})
 
 
+# CRM formula 27/718,965 -> 30/960,964: type 4 at destination
+# minus type 5 at origin, with the original signed quantity. Types 6/7/145
+# are journal events, not additional terms of this formula.
+# Restrict numeric input before SQL casts; malformed source quantities
+# must not silently become zero. Keep the pattern portable to MariaDB/SQLite.
+BALANCE_NUMBER_PATTERN = r'^[+-]?[0-9]{1,34}([.][0-9]{1,30})?$'
+
+
+def read_opening_balances(session,page):
+    """Opening CRM-formula stock at the start of one complete selected period.
+
+    Read only aggregate balances before the requested period, not pre-period
+    movement details. Restrict to products and resolved warehouses observed in
+    that period. Unknown date or numeric value invalidates that exact pair.
+    """
+    if page.get('complete_read') is not True:return []
+    period=page.get('period') or {}
+    try:
+        lower,_=_bounds((period['from'],period['to']),ZoneInfo(page['timezone']))
+    except (ValueError,KeyError,TypeError):return []
+    names=page.get('warehouse_names') or {}
+    pairs={}
+    for row in page.get('movements') or []:
+        pid=_str(row.get('product_id'))
+        if not pid:continue
+        for wid in (row.get('native_from_id'),row.get('native_to_id')):
+            if wid in names:pairs.setdefault(wid,set()).add(pid)
+    out=[]
+    valid="field_277 > 0 AND TRIM(field_265) REGEXP %s"
+    sql_head=("SELECT field_264 AS product_id,COUNT(*) AS movement_count,"
+              "COUNT(CASE WHEN "+valid+" THEN 1 END) AS valid_count,"
+              "SUM(CASE WHEN "+valid+" THEN CASE WHEN field_267=%s "
+              "THEN CAST(TRIM(field_265) AS DECIMAL(65,30)) "
+              "ELSE -CAST(TRIM(field_265) AS DECIMAL(65,30)) END END) AS quantity "
+              "FROM app_entity_30 WHERE (field_277 < %s OR field_277 IS NULL) "
+              "AND ((field_267=%s AND field_271=%s) OR (field_267=%s AND field_270=%s)) ")
+    for wid,products in sorted(pairs.items()):
+        products=sorted(products)
+        for offset in range(0,len(products),100):
+            batch=products[offset:offset+100]
+            sql=sql_head+"AND field_264 IN ("+','.join(['%s']*len(batch))+") GROUP BY field_264"
+            reason=None;by_product={}
+            try:
+                rows,cut=session.query(sql,[BALANCE_NUMBER_PATTERN,BALANCE_NUMBER_PATTERN,
+                    '4',lower,'4',wid,'5',wid]+batch,limit=len(batch)+1,
+                    label='crm_native_opening_balance')
+                if cut:reason='opening_read_incomplete'
+                for row in rows:
+                    pid=_str(row.get('product_id'))
+                    if pid not in batch or pid in by_product:
+                        reason='opening_rows_ambiguous';break
+                    by_product[pid]=row
+            except Exception:
+                reason='opening_read_unavailable'
+            for pid in batch:
+                fact={'product_id':pid,'warehouse_id':wid,'warehouse':names[wid],
+                      'as_of':period['from'],'opening_quantity':None,
+                      'source_movement_count':None,'reason':reason}
+                if not reason:
+                    row=by_product.get(pid)
+                    if row is None:
+                        fact.update(opening_quantity='0',source_movement_count=0)
+                    else:
+                        try:
+                            n=int(row['movement_count']);v=int(row['valid_count'])
+                            amount=_decimal(row['quantity'])
+                            if n<=0 or n!=v or amount is None:raise ValueError('invalid')
+                            fact.update(opening_quantity=format(amount,'f'),source_movement_count=n)
+                        except (ValueError,TypeError,KeyError,OverflowError):
+                            fact['reason']='opening_quantity_or_date_invalid'
+                out.append(fact)
+    return out
+
+
 def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
                             max_pages:int=MAX_PAGES,resume=None)->list[dict]:
     try:periods,selected,products,after=_scope(scope)

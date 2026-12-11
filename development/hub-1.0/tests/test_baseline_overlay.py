@@ -161,6 +161,29 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('strategy_review_evidence_mismatch',management.validate_execution(
             changed,changed['execution']['request_scope'],1))
 
+    def test_native_management_turnover_survives_validation_and_php_render(self):
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        import json,subprocess
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(1000,'4','153','100',frm=None,dest='101',day='2026-08-31')
+        for i in range(42):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        result=self._run_native_inventory_management(db)
+        review=result['strategy_review']
+        t=review['hub1_native_product_warehouse_signals'][0]['historical_turnover']
+        self.assertEqual(t['average_daily_closing_quantity'],'57.00')
+        self.assertEqual(t['turns'],'1.4737')
+        self.assertEqual(t['closing_quantity'],'16')
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('Историческая оборачиваемость',rendered.stdout)
+        self.assertIn('57.00',rendered.stdout)
+        self.assertIn('1.4737',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+
     def test_native_management_two_periods_are_independently_covered(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession

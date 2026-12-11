@@ -130,6 +130,36 @@ endif;?></td>
 <td><?php if(isset($s['receipt_price_change']['change_percent']))echo $hub1Cell($s['receipt_price_change']['change_percent']).'% (№'.$hub1Cell($s['receipt_price_change']['previous']['movement_id']??null).' → №'.$hub1Cell($s['receipt_price_change']['latest']['movement_id']??null).')';else echo '—';?></td></tr>
 <?php endforeach;?></tbody></table></div></details>
 <?php endif;
+if($hub1Signals):?>
+<details class="felice-management-checks">
+<summary>Историческая оборачиваемость · <?php echo count($hub1Signals);?></summary>
+<p class="text-muted">Физическая оборачиваемость: выдачи клиентам / средний остаток на конец каждого дня выбранного периода. Начальный остаток — агрегат предшествующих движений CRM по формуле 30/960,964 (приход 4 минус расход 5). Перемещение, ревизия и резервирование не прибавляются повторно поверх этой формулы. Это не текущий запас в днях и не денежный оборот.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар</th><th>Склад / период</th><th>Начало</th><th>Конец</th><th>Средний остаток</th><th>Обороты</th><th>Дней на оборот</th><th>Основание / ограничение</th></tr></thead><tbody>
+<?php foreach($hub1Signals as $s):
+$t=(array)($s['historical_turnover']??[]);
+$reasons=['movement_read_incomplete'=>'История движений неполная',
+ 'movement_quantity_unit_or_kind_invalid'=>'Некорректное количество, единица или вид движения',
+ 'opening_balance_missing_or_ambiguous'=>'Начальный остаток не прочитан или неоднозначен',
+ 'opening_read_incomplete'=>'Начальный остаток прочитан не полностью',
+ 'opening_rows_ambiguous'=>'Неоднозначные начальные остатки',
+ 'opening_read_unavailable'=>'Не удалось прочитать начальный остаток',
+ 'opening_quantity_or_date_invalid'=>'Некорректное количество или дата до периода',
+ 'negative_historical_balance'=>'Отрицательный исторический остаток',
+ 'zero_average_historical_balance'=>'Нулевой средний остаток',
+ 'movement_quantity_or_date_invalid_for_balance'=>'Некорректное количество или дата для баланса'];
+?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['unit']??null);?></td>
+<td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
+<td><?php echo $hub1Cell($t['opening_quantity']??null);?></td>
+<td><?php echo $hub1Cell($t['closing_quantity']??null);?></td>
+<td><?php echo $hub1Cell($t['average_daily_closing_quantity']??null);?></td>
+<td><?php echo $hub1Cell($t['turns']??null);?></td>
+<td><?php echo $hub1Cell($t['days_per_turn']??null);?></td>
+<td><?php if($t):?>Дней: <?php echo $hub1Cell($t['days']??null);?>; движений до периода: <?php echo $hub1Cell($t['opening_source_movement_count']??null);?>; выдачи: <?php echo $hub1Cell($t['customer_issue_quantity']??null);?>
+<?php else:echo $hub1Cell($reasons[$s['historical_turnover_reason']??'']??'В сохранённом отчёте нет расчёта');endif;?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
+<?php endif;
 $hub1SupplierRows=[];
 foreach($hub1Signals as $s)foreach((array)($s['supplier_receipts']??[]) as $p)
     if(is_array($p))$hub1SupplierRows[]=[$s,$p];

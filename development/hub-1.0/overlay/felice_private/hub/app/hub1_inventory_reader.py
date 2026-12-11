@@ -6,7 +6,7 @@ No tables, stock documents, purchases or external services are changed.
 """
 from __future__ import annotations
 
-from hub1_entity30_reader import read_entity30_movements
+from hub1_entity30_reader import read_entity30_movements, read_opening_balances
 from hub1_stock_context import read_stock_context
 
 
@@ -26,6 +26,10 @@ def attach(readers):
         native=read_entity30_movements(session,scope,resume=getattr(session,'_hub1_inventory_resume',None))
         # Order/purchase context is optional: never hide an actual movement.
         context=read_stock_context(session,scope,native)
+        # Re-read opening aggregates after any owner-scoped continuation;
+        # never reuse an old opening balance from a saved cursor.
+        for period in native:
+            period['opening_balances']=read_opening_balances(session,period)
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
@@ -50,6 +54,7 @@ def attach(readers):
                     'complete_read':period.get('complete_read'),
                     'reason':period.get('reason'),'paging':period.get('paging'),
                     'warehouse_names':period.get('warehouse_names'),'timezone':period.get('timezone'),
+                    'opening_balances':period.get('opening_balances',[]),
                     'resumed_verified_rows':period.get('resumed_verified_rows',0),
                     'resume_job_id':period.get('resume_job_id'),
                     'warnings':list(period.get('warnings') or [])}})

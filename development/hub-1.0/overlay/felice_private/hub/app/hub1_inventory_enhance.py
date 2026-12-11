@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+import re
+
+from hub1_entity30_reader import BALANCE_NUMBER_PATTERN
 
 QUALITY_REASONS = {
     'quantity_unknown': 'неизвестное или некорректное количество',
@@ -190,6 +193,73 @@ def _supplier_receipt_breakdown(rows,complete):
     return sorted(out,key=lambda g:(g['supplier_id'] is None,g['supplier_id'] or '',g['reason'] or ''))
 
 
+def _historical_turnover(rows,period,warehouse,product_id,pages,complete,problems):
+    """Customer issues divided by the mean daily closing CRM-formula balance.
+
+    The opening is an independently read aggregate, not today's stock and
+    not zero merely because no pre-period movements were returned in the UI.
+    Do not add a type 6/7 journal event on top of its 4/5 stock effects.
+    """
+    out={'historical_turnover':None,'historical_turnover_reason':'movement_read_incomplete'}
+    if not complete:return out
+    if problems:
+        out['historical_turnover_reason']='movement_quantity_unit_or_kind_invalid';return out
+    facts=[f for p in pages if p.get('period')==period
+           for f in (p.get('opening_balances') or []) if isinstance(f,dict)
+           and f.get('product_id')==product_id and f.get('warehouse')==warehouse
+           and f.get('as_of')==period['from']]
+    if len(facts)!=1:
+        out['historical_turnover_reason']='opening_balance_missing_or_ambiguous';return out
+    fact=facts[0]
+    opening=_decimal(fact.get('opening_quantity'))
+    if fact.get('reason') or opening is None:
+        out['historical_turnover_reason']=fact.get('reason') or 'opening_balance_missing_or_ambiguous';return out
+    try:
+        first=date.fromisoformat(period['from']);last=date.fromisoformat(period['to'])
+        days=(last-first).days+1
+        if not 1<=days<=366:raise ValueError('period')
+        delta={};sales=Decimal(0)
+        for row in rows:
+            typ=str(row.get('physical_type_code'))
+            if typ=='4' and row.get('native_to_id')==fact['warehouse_id']:sign=1
+            elif typ=='5' and row.get('native_from_id')==fact['warehouse_id']:sign=-1
+            else:continue
+            raw=str(row.get('source_quantity') or '').strip()
+            if not re.fullmatch(BALANCE_NUMBER_PATTERN,raw):raise ValueError('quantity')
+            qty=Decimal(raw);day=date.fromisoformat(row['movement_date'])
+            if not first<=day<=last:raise ValueError('date')
+            delta[day]=delta.get(day,Decimal(0))+sign*qty
+            if sign==-1 and row.get('demand_counted') is True:
+                if qty<0:raise ValueError('negative customer issue')
+                sales+=qty
+        balance=opening;total=Decimal(0)
+        if balance<0:
+            out['historical_turnover_reason']='negative_historical_balance';return out
+        for i in range(days):
+            balance+=delta.get(first+timedelta(days=i),Decimal(0))
+            if balance<0:
+                out['historical_turnover_reason']='negative_historical_balance';return out
+            total+=balance
+        average=total/Decimal(days)
+        if average<=0:
+            out['historical_turnover_reason']='zero_average_historical_balance';return out
+        formatted=lambda n,places:format(n.quantize(Decimal(places)),'f')
+        out['historical_turnover']={'method':'crm_4_minus_5_daily_closing_customer_issues',
+            'period':period,'days':days,'opening_quantity':format(opening,'f'),
+            'closing_quantity':format(balance,'f'),
+            'average_daily_closing_quantity':formatted(average,'0.01'),
+            'customer_issue_quantity':format(sales,'f'),
+            'turns':formatted(sales/average,'0.0001'),
+            'days_per_turn':formatted(Decimal(days)*average/sales,'0.01') if sales>0 else None,
+            'opening_source_movement_count':fact.get('source_movement_count'),
+            'warehouse_id':fact['warehouse_id'],
+            'source':'app_entity_30','read_only':True}
+        out['historical_turnover_reason']=None
+    except (ValueError,KeyError,TypeError,InvalidOperation,OverflowError):
+        out['historical_turnover_reason']='movement_quantity_or_date_invalid_for_balance'
+    return out
+
+
 def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     """All product×warehouse aggregates for the fetched page. No artificial top-five source truncation."""
     found,pages=_native_records(records,scope)
@@ -216,9 +286,11 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
                 'receipt_units':Decimal(0),'return_units':Decimal(0),'revision_units':Decimal(0),
                 'other_outflow_units':Decimal(0),'source_movement_ids':[],
                 'supplier_receipt_prices':[],'receipt_supplier_rows':[],'issue_daily':{},'quality_problems':{},
+                'balance_rows':[],
                 'critical_stock':row.get('critical_stock'),
                 'stock_quantity':(row.get('current_stock_by_warehouse') or {}).get(warehouse)})
             g['records']+=1
+            g['balance_rows'].append(row)
             g['source_movement_ids'].append(row['movement_id'])
             if not g['article'] and row.get('article'):g['article']=row['article']
             if not g['unit'] and row.get('unit'):g['unit']=row['unit']
@@ -268,6 +340,8 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             'movement_ids_by_reason':{k:sorted(set(v)) for k,v in sorted(problems.items())}}
         g['forecast']=_forecast(daily,g['period']) if complete and not problems else None
         g.update(_stock_demand_indicators(daily,g['period'],g['stock_quantity'],g['forecast']))
+        g.update(_historical_turnover(g.pop('balance_rows'),g['period'],g['warehouse'],
+                                     g['product_id'],pages,complete,problems))
         g['receipt_price_change']=_receipt_price_change(prices) if complete and not problems else None
         g['forecast_unavailable_reasons']=sorted(problems)
         if not complete:g['forecast_unavailable_reasons'].append('movement_read_incomplete')

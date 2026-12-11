@@ -2,7 +2,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
-import sys,sqlite3,unittest
+import sys,sqlite3,unittest,re
 APP=Path(__file__).resolve().parents[1]/'overlay/felice_private/hub/app'
 sys.path.insert(0,str(APP))
 import hub1_entity30_reader as n
@@ -19,6 +19,7 @@ def scope(a='2026-09-01',b='2026-09-30',**kw):
 class SQLiteSession:
     def __init__(self,*,native=True,documents=True,catalog=True,epoch=True,cap=1000):
         self.con=sqlite3.connect(':memory:');self.con.row_factory=sqlite3.Row
+        self.con.create_function('regexp',2,lambda pattern,value: int(value is not None and re.fullmatch(pattern,str(value)) is not None))
         self.log=[];self.cap=cap
         self.con.executescript('''
             CREATE TABLE app_entity_29 (id INTEGER PRIMARY KEY,field_256 TEXT);
