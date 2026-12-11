@@ -23,7 +23,7 @@ class CrossInventoryTests(unittest.TestCase):
         self.addCleanup(db.con.close)
         db.con.executescript("""
             CREATE TABLE hub_accounts(id INTEGER PRIMARY KEY,external_id TEXT,name TEXT,source_code TEXT,enabled INTEGER);
-            INSERT INTO hub_accounts VALUES(1,'avito-1','Фабрика мебели','avito',1);
+            INSERT INTO hub_accounts VALUES(1,'avito-1','фабрика мебели','avito',1);
             UPDATE app_entity_27 SET field_718='2' WHERE id=27;
         """)
         for i in range(42):

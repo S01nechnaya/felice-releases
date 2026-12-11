@@ -117,8 +117,14 @@ def stage(target: Path) -> dict:
         verified.append({'release':key.replace('_','.'),'files':applied})
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
-    from patch_cross_review import patch_cross_review
-    patch_cross_review(app)
+    # Also support test harnesses importing this script by file location.
+    import importlib.util
+    cross_spec=importlib.util.spec_from_file_location('hub1_cross_stage_patch', DEV/'scripts/patch_cross_review.py')
+    if cross_spec is None or cross_spec.loader is None:
+        raise RuntimeError('Cross-source staging patch unavailable')
+    cross_patch=importlib.util.module_from_spec(cross_spec)
+    cross_spec.loader.exec_module(cross_patch)
+    cross_patch.patch_cross_review(app)
     shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
     for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
