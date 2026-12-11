@@ -26,6 +26,8 @@ class StubStmt {
  function execute():bool{
   if(str_contains($this->sql,'SELECT id FROM hub_agent_strategy_memory')){
     $this->rows=($this->args[0]===$this->db->caseId&&$this->args[1]===$this->db->owner)?[['id'=>88]]:[];
+  }elseif(str_contains($this->sql,'SELECT id,created_by,job_type,status,payload_json FROM hub_agent_jobs')){
+    $this->rows=($this->args[0]===$this->db->job['id']&&$this->args[1]===$this->db->job['created_by']&&$this->db->job['status']==='done')?[$this->db->job]:[];
   }elseif(str_contains($this->sql,'SELECT id,actor_user_id,payload_json FROM hub_agent_action_log')){
     $arr=array_values(array_filter($this->db->events,fn($x)=>$x['scope_key']===$this->args[0]));$this->rows=$arr?[end($arr)]:[];
   }elseif(str_contains($this->sql,'INSERT INTO hub_agent_action_log')){
@@ -39,7 +41,7 @@ class StubStmt {
  function get_result(){return new StubResult($this->rows);}function close(){}
 }
 class StubDb {
- public array $events=[];public int $caseId=88,$owner=3;public bool $inTransaction=false;
+ public array $events=[],$job=[];public int $caseId=88,$owner=3;public bool $inTransaction=false;
  function prepare($sql){return new StubStmt($this,$sql);}
  function begin_transaction(){return $this->inTransaction=true;}
  function commit(){$this->inTransaction=false;return true;}
@@ -98,3 +100,60 @@ must(str_contains($endpoint,'FeliceHub09661QuestionHistory'),'question owner val
 must(str_contains($endpoint,'is_admin'),'administrator only');
 must(str_contains($endpoint,'hash_equals'),'CSRF and exact payload');
 print("Separate proposal UI/endpoint guards: OK\n");
+
+// The real cross contract maps to independent cards and the existing journal.
+// An approval in cross history cannot become a single-source case approval.
+function crossJobFixture():array{
+    $jobId=77;$owner=3;$periods=[['from'=>'2026-09-01','to'=>'2026-10-12']];
+    $account=['account_id'=>7,'account_external_id'=>'avito7','account_name'=>'Фабрика мебели'];
+    $scope=['account_id'=>7,'account_external_id'=>'avito7','dataset'=>null,'periods'=>$periods];
+    $stockScope=['account_id'=>0,'account_external_id'=>'','dataset'=>'crm_hardware_materials','periods'=>$periods,'warehouses'=>['yug']];
+    $pin=['schema'=>'felice.business.cross.v1','domains'=>['avito','sales'],
+        'accounts'=>['avito'=>$account,'sales'=>['dataset'=>'crm_hardware_materials','warehouses'=>['yug']]],
+        'periods'=>$periods];
+    $p=ccase()['action']['proposal']['strategy_review']['priorities'][0];
+    $p['hub1_proposal']+=['approval_status'=>'not_requested','execution_status'=>'not_started'];
+    $p+=['priority'=>1,'ranking_status'=>'evidence_priority_v1','domain'=>'avito','mode'=>'draft_only',
+        'execution_state'=>'not_executed','external_writes_enabled'=>false,'scope'=>$scope,
+        'evidence_digest'=>str_repeat('b',64),'source_evidence_refs'=>['mgmt:evidence1']];
+    $p2=$p;$p2['priority']=2;$p2['hub1_proposal']['object_id']='456';
+    $p2['hub1_proposal']['proposal_id']='hp1_abcdef1234567890abcd';
+    $p2['hub1_proposal']['after']=['title'=>'Кухни по размерам'];
+    $cross=['schema'=>'felice.business.cross.v1','scope'=>$pin,'policy'=>'saved_only','new_api_requests'=>0,
+        'external_writes'=>false,'sha256'=>str_repeat('c',64),'proposals'=>[$p,$p2],
+        'results'=>[['domain'=>'avito','source'=>'avito','scope'=>$scope,'evidence_digest'=>str_repeat('b',64)],
+            ['domain'=>'sales','source'=>'inventory','scope'=>$stockScope,'evidence_digest'=>str_repeat('d',64),'status'=>'unavailable']]];
+    $m=['handler'=>'management_cross_source','cross_source_verified'=>true,'cross_source_review'=>$cross,
+        'management_proposal'=>['priorities'=>$cross['proposals']]];
+    foreach(['external_write_performed','crm_write_performed','business_write_performed','internal_write_performed','new_api_requests'] as $k)$m[$k]=false;
+    return ['id'=>$jobId,'created_by'=>$owner,'job_type'=>'user_request','status'=>'done',
+        'understanding'=>['skill'=>'business_cross','cross_pin'=>$pin],'answer_meta'=>$m,
+        'answer_validation'=>['publishable'=>true,'checks'=>['cross_proposals_evidence_and_scopes'],'answer_meta'=>$m]];
+}
+$job=crossJobFixture();$actor=['user_id'=>3,'is_admin'=>true];
+$case=felice_hub1_cross_case($job,$actor);
+must(count($case['projects'])===2,'two ranked same-source cards');
+must(array_values($case['projects'])[1]['priority']===2,'priority preserved');
+$cp=reset($case['projects']);$cp2=array_values($case['projects'])[1];
+must($cp['cross_candidate']===$job['answer_meta']['cross_source_review']['proposals'][0],'exact object payload');
+must($cp['payload_hash']!==$a['payload_hash'],'cross proof bound to hash');
+must(felice_hub1_cross_case($job,['user_id'=>4,'is_admin'=>true])===[],'foreign question denied');
+must(felice_hub1_cross_case($job,['user_id'=>3,'is_admin'=>false])===[],'admin boundary');
+$pending=$job;$pending['status']='running';must(felice_hub1_cross_case($pending,$actor)===[],'unfinished job denied');
+$bad=$job;$bad['answer_meta']['cross_source_review']['proposals'][0]['hub1_proposal']['account_external_id']='foreign';
+must(felice_hub1_cross_case($bad,$actor)===[],'changed answer not validated');
+$db3=new StubDb();$db3->job=$job+['payload_json'=>json_encode($job,JSON_THROW_ON_ERROR)];
+$j3=new FeliceHub1ProposalJournal($db3);
+$approved=$j3->decide(3,$case,77,$cp,$cp['payload_hash'],0,'approved_for_preparation','');
+must($approved['revision']===1&&count($db3->events)===1,'cross approval recorded');
+must($db3->events[0]['scope_key']==='hub1_cross_proposal:77:'.$cp['proposal_id'],'separate cross journal key');
+must($j3->current(77,$cp2,77)['revision']===0,'second object independent');
+must($j3->current(77,$a,77)['revision']===0,'legacy approval not inherited');
+must($j3->decide(3,$case,77,$cp,$cp['payload_hash'],0,'approved_for_preparation','')['revision']===1,'cross idempotency');
+denial(fn()=>$j3->decide(3,$case,77,$cp,$cp['payload_hash'],0,'rejected',''),409);
+$db3->job['payload_json']=json_encode($bad,JSON_THROW_ON_ERROR);
+denial(fn()=>$j3->decide(3,$case,77,$cp,$cp['payload_hash'],1,'rejected',''),409);
+must(count($db3->events)===1,'modified persisted answer cannot record a decision');
+$db3->job['created_by']=4;
+denial(fn()=>$j3->decide(3,$case,77,$cp,$cp['payload_hash'],1,'rejected',''),404);
+echo "Cross proposal cards and journal: OK\n";

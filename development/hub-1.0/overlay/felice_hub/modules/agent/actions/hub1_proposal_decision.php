@@ -33,8 +33,13 @@ try {
     $jobs=$history->byIds($uid,[$jobId]);
     if(!is_array($jobs)||count($jobs)!==1||(int)($jobs[0]['id']??0)!==$jobId||
        ($jobs[0]['status']??'')!=='done')throw new FeliceHub1ProposalError('Исходный вопрос недоступен.',404);
-    $manager=new FeliceHubManagementV0979($uid,$actor);
-    $cases=$manager->forJobs($jobs);$case=$cases[$jobId]??null;
+    $origin=$_POST['hub1_origin']??'case';
+    if($origin==='cross_job'){
+        $case=felice_hub1_cross_case($jobs[0],$actor);
+    }elseif($origin==='case'){
+        $manager=new FeliceHubManagementV0979($uid,$actor);
+        $cases=$manager->forJobs($jobs);$case=$cases[$jobId]??null;
+    }else throw new FeliceHub1ProposalError('Неверный источник проекта.',400);
     if(!is_array($case)||(int)($case['id']??0)!==$caseId||empty($case['can_manage']))
         throw new FeliceHub1ProposalError('Проект недоступен в вашей карточке.',403);
     $projects=felice_hub1_case_projects($case);
@@ -45,12 +50,12 @@ try {
     // Prepare the narrow read contract directly from the durable decision. This
     // does not queue or perform live IO and never widens the original read policy.
     $readCheck=null;
-    if($saved['status']==='approved_for_preparation'&&$project['source']==='yandex_direct'){
+    if($origin==='case'&&$saved['status']==='approved_for_preparation'&&$project['source']==='yandex_direct'){
         $read=FeliceHub1ProviderPreflight::approvedProjectRequest($case,$project,$saved,$jobId);
         $readCheck=['state'=>$read['state'],'reason'=>$read['reason'],'live_read_performed'=>false];
     }
     $readView=null;$executionView=null;
-    if($project['source']==='yandex_direct'){
+    if($origin==='case'&&$project['source']==='yandex_direct'){
         try{$readView=(new FeliceHub1ProviderReadJournal())->current($case,$project,$saved,$jobId);}
         catch(Throwable $ignored){/* The decision is durable even if its read view is unavailable. */}
         try{$executionView=(new FeliceHub1DirectExecutionJournal())->current($case,$project,$saved,$jobId);}

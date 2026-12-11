@@ -54,6 +54,24 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertEqual(project['hub1_proposal']['forecast']['expected_14d'],'28.00')
         self.assertEqual(project['ranking_basis']['fact'],'observed_stock_below_critical')
         self.assertIn('склады: ЮГ',answer)
+        # Pass the actual guard-validated native result (not a hand-built
+        # stock descriptor) through the PHP projection of saved history.
+        import json
+        import subprocess
+        checks=guard.validate_publication(u,answer,meta)
+        job={'id':77,'created_by':1,'job_type':'user_request','status':'done',
+             'understanding':u,'answer_meta':meta,'answer_validation':{
+                 'publishable':True,'checks':list(checks),'answer_meta':meta}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        result=subprocess.run(['php','-r',
+            'require $argv[1]; $j=json_decode(stream_get_contents(STDIN),true,64,JSON_THROW_ON_ERROR); '
+            'echo json_encode(felice_hub1_cross_case($j,["user_id"=>1,"is_admin"=>true]),JSON_THROW_ON_ERROR);',
+            str(php)],input=json.dumps(job,ensure_ascii=False),text=True,capture_output=True,check=True)
+        projected=json.loads(result.stdout)
+        native_card=next(x for x in projected['projects'].values() if x['source']=='inventory')
+        self.assertEqual(native_card['cross_candidate'],project)
+        self.assertEqual(native_card['warehouse'],'ЮГ')
+        self.assertFalse(native_card['can_execute'])
         wrong=deepcopy(u)
         wrong['cross_accounts']['sales']['warehouses']=['raduga']
         wrong['cross_pin']['accounts']['sales']['warehouses']=['raduga']

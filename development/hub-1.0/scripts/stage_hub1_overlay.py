@@ -303,6 +303,26 @@ def build(result, pair, steps, refs, draft):
     view.write_text(html,encoding='utf-8')
     for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php','hub1_execution_intent.php','hub1_provider_read.php','hub1_direct_execution.php','hub1_direct_effect.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,view.parent/name)
+    # Reuse the authenticated normal and polling question renderer. Cross
+    # reviews have no legacy management_case and must never manufacture one.
+    question_view=view.parent/'question_renderer.php'
+    question_code=question_view.read_text(encoding='utf-8')
+    cross_actor_anchor="$managementCases=is_array($felice_agent_management_cases??null)?$felice_agent_management_cases:[];"
+    cross_closure_anchor="$feliceRenderAnswerText,$managementCases):void{"
+    cross_view_anchor="    if((string)($q['status']??'')==='done'&&($managementCase||$managementExecution))require __DIR__.'/management_case.php';"
+    for marker in (cross_actor_anchor,cross_closure_anchor,cross_view_anchor):
+        if question_code.count(marker)!=1:
+            raise RuntimeError('Published cross question renderer anchor changed')
+    question_code=question_code.replace(cross_actor_anchor,cross_actor_anchor+"\n"
+        "require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';\n"
+        "$hub1CrossActor=[];if(isset($access))try{$hub1CrossActor=$access->permissionSnapshot();}catch(Throwable $e){}\n",1)
+    question_code=question_code.replace(cross_closure_anchor,"$feliceRenderAnswerText,$managementCases,$hub1CrossActor):void{",1)
+    question_code=question_code.replace(cross_view_anchor,cross_view_anchor+"\n"
+        "    if(!$managementCase&&$canAsk){\n"
+        "        $hub1CrossCase=felice_hub1_cross_case($q,$hub1CrossActor);\n"
+        "        if($hub1CrossCase){$mc=$hub1CrossCase;require __DIR__.'/hub1_project_cards.php';$mc=[];}\n"
+        "    }\n",1)
+    question_view.write_text(question_code,encoding='utf-8')
     proposal_class=target/'felice_hub/classes/hub_v100/proposal_review.php'
     proposal_class.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/proposal_review.php', proposal_class)
@@ -376,7 +396,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
                                'hub1_stock_context.py','hub1_management_view.py','hub1_approved_experience.py',
-                               'management_case.php','hub1_stock_history.php',
+                               'management_case.php','question_renderer.php','hub1_stock_history.php',
                                'actions/index.php','views/index.php','hub1_stock_page.php',
                                'hub1_stock_page_lib.php','hub1_stock_navigation.php',
                                'proposal_review.php','hub1_project_cards.php',

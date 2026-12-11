@@ -5,6 +5,7 @@ require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/direct_effect.php';
 $hub1Projects=felice_hub1_case_projects((array)($mc??[]));
+$hub1CrossReview=($mc['origin']??null)==='cross_job';
 if($hub1Projects):
     $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано','rejected'=>'Отклонено',
         'deferred'=>'Отложено','revision_requested'=>'Требуется доработка'];
@@ -40,17 +41,17 @@ if($hub1Projects):
     }
     $hub1Reviewable=is_array($hub1State)&&!$hub1JournalError&&!empty($mc['can_manage']);
     $hub1ReadView=null;
-    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
+    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
         try{$hub1ReadView=$hub1ReadJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1ExecuteView=null;
-    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
+    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
         try{$hub1ExecuteView=$hub1ExecuteJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1EffectView=null;
-    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1EffectJournal!==null){
+    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1EffectJournal!==null){
         try{$hub1EffectView=$hub1EffectJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
@@ -70,6 +71,7 @@ if($hub1Projects):
 <div class="felice-hub1-project-card" data-hub1-project-id="<?php echo felice080_e($hub1Id); ?>">
   <div class="felice-hub1-project-head">
     <div><small><?php echo felice080_e($hub1SourceLabels[$hub1Project['source']]??$hub1Project['source']); ?> · Объект <?php echo felice080_e($hub1Project['object_id']); ?></small>
+    <?php if($hub1CrossReview):?><small> · Приоритет <?php echo(int)$hub1Project['priority'];?> · <?php echo felice080_e((string)($hub1Project['warehouse']?:($hub1Project['account_name']?:($hub1Project['cross_scope']['account_external_id']??''))));?></small><?php endif;?>
     <div><strong><?php echo felice080_e($hub1Project['title']); ?></strong></div>
     <details><summary>Сведения о предложении</summary><small>Проект <?php echo felice080_e($hub1Id); ?> · версия <?php echo felice080_e(substr($hub1Project['payload_hash'],0,12)); ?></small></details></div>
     <span class="label label-default" data-hub1-decision-label><?php echo felice080_e($hub1StatusText); ?></span>
@@ -79,6 +81,7 @@ if($hub1Projects):
    <div><strong><?php echo $hub1Project['source']==='yandex_direct'?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
+  <?php if($hub1CrossReview):?><p class="text-muted"><?php echo felice080_e((string)($hub1Project['ranking_basis']['risk_note']??''));?> <?php echo felice080_e((string)($hub1Project['ranking_basis']['cost_note']??''));?></p><?php endif;?>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
   <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Применение конкретного изменения подтверждается отдельно.</p>
   <?php if($hub1Reviewable):?>
@@ -87,6 +90,7 @@ if($hub1Projects):
     <input type="hidden" name="agent_tab" value="questions">
     <input type="hidden" name="job_id" value="<?php echo(int)$jobId;?>">
     <input type="hidden" name="case_id" value="<?php echo(int)$mc['id'];?>">
+    <?php if($hub1CrossReview):?><input type="hidden" name="hub1_origin" value="cross_job"><?php endif;?>
     <input type="hidden" name="hub1_proposal_id" value="<?php echo felice080_e($hub1Id);?>">
     <input type="hidden" name="hub1_payload_hash" value="<?php echo felice080_e($hub1Project['payload_hash']);?>">
     <input type="hidden" name="hub1_revision" value="<?php echo(int)$hub1State['revision'];?>">
@@ -104,9 +108,9 @@ if($hub1Projects):
     </div>
     <div role="status" aria-live="polite" class="felice-hub1-project-result" style="margin-top:5px"></div>
   </form>
-  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
-  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
-  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
+  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
+  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
+  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>
