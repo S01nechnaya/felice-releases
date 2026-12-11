@@ -33,6 +33,16 @@ must(str_contains($output,'data-hub1-load="1"'),'signed server continuation cont
 $hmac=hash_hmac('sha256','77|987|'.str_repeat('a',64).'|47',$_SESSION['felice_hub1_stock_paging_key']);
 must(str_contains($output,$hmac),'server continuation must have cursor signature');
 must(str_contains($output,'data-hub1-job="987"'),'continuation must be case-bound');
+// A full analytical read may still have more rows than the compact UI.
+$sr['hub1_inventory_history']['limited_on_screen']=true;
+$sr['hub1_inventory_history']['has_more_in_source']=false;
+$sr['hub1_inventory_history']['pages']=[['has_more'=>false,'next_after_id'=>null,'complete_read'=>true]];
+$sr['hub1_inventory_history']['display_next_after_id']=47;
+ob_start();require $file;$hiddenOutput=ob_get_clean();
+must(str_contains($hiddenOutput,'data-hub1-cursor="47"'),'display cursor must start immediately after visible rows');
+must(str_contains($hiddenOutput,$hmac),'display cursor must be signed');
+must(str_contains($hiddenOutput,'data-hub1-load="1"'),'hidden saved rows must be reachable');
+must(!str_contains($hiddenOutput,'В CRM есть следующая порция'),'do not claim incomplete analytical read');
 $sr=['hub1_inventory_history'=>['schema'=>'unknown','rows'=>$rows]];
 ob_start();require $file;$none=ob_get_clean();
 must($none==='','unrecognized history schema must not render');

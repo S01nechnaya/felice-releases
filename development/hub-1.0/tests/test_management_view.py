@@ -40,16 +40,34 @@ class ManagementHistoryViewTests(unittest.TestCase):
         self.assertEqual(history['product_filter'],self.sc.get('objects') or [])
 
     def test_page_navigation_keeps_cursor_and_does_not_inflate_counts(self):
-        for i in range(1,110):self.db.movement(i)
+        for i in range(1,261):self.db.movement(i)
         items=self._records()
         v=view.stock_history({'execution':{'request_scope':self.sc,'scope_hash':'a'*64},'evidence':{'records':items}})
-        self.assertEqual(v['source_rows_in_response'],100)
-        self.assertEqual(v['shown_rows'],100)
+        self.assertEqual(v['source_rows_in_response'],260)
+        self.assertEqual(v['shown_rows'],220)
+        self.assertFalse(v['has_more_in_source'])
+        self.assertIsNone(v['pages'][0]['next_after_id'])
+        self.assertTrue(v['pages'][0]['complete_read'])
+        self.assertTrue(v['limited_on_screen'])
+        self.assertEqual(v['display_next_after_id'],220)
+        self.assertEqual([x['movement_id'] for x in v['rows']],list(range(1,221)))
+
+    def test_partial_source_cursor_survives_separate_display_limit(self):
+        for i in range(1,310):self.db.movement(i)
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_movement_page' and args[-1]>0:
+                raise RuntimeError('isolated read failure')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        v=view.stock_history({'execution':{'request_scope':self.sc},'evidence':{'records':self._records()}})
+        self.assertEqual(v['source_rows_in_response'],250)
+        self.assertEqual(v['shown_rows'],220)
         self.assertTrue(v['has_more_in_source'])
-        self.assertEqual(v['pages'][0]['next_after_id'],100)
-        self.assertEqual(v['rows'][0]['movement_id'],1)
-        self.assertEqual(v['rows'][-1]['movement_id'],100)
-        self.assertEqual([x['movement_id'] for x in v['rows']],list(range(1,101)))
+        self.assertFalse(v['pages'][0]['complete_read'])
+        self.assertEqual(v['pages'][0]['next_after_id'],250)
+        self.assertEqual(v['display_next_after_id'],220)
+        self.assertEqual([x['movement_id'] for x in v['rows']],list(range(1,221)))
 
     def test_wrong_dataset_account_and_provenance_never_enter_view(self):
         self.db.movement(1)

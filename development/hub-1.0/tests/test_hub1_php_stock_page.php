@@ -26,6 +26,14 @@ catch(DomainException $e){}
 $bad=$case;$bad['action']['proposal']['strategy_review']['hub1_inventory_history']['periods']=[['from'=>'2025-01-01','to'=>'2025-01-31']];
 try{felice_hub1_history_scope($bad,$uid,$job,100,$good,$csrf);throw new RuntimeException('out-of-scope period accepted');}
 catch(DomainException $e){}
+$long=$case;
+$long['action']['proposal']['strategy_review']['hub1_inventory_history']['periods']=[['from'=>'2026-09-01','to'=>'2026-12-10']];
+$longScope=felice_hub1_history_scope($long,$uid,$job,100,$good,$secret);
+must($longScope['period']['to']==='2026-12-10','inventory history accepts period longer than 93 days');
+$long['action']['proposal']['strategy_review']['hub1_inventory_history']['periods']=[['from'=>'2026-09-01','to'=>'2027-09-02']];
+$blocked=false;
+try{felice_hub1_history_scope($long,$uid,$job,100,$good,$secret);}catch(DomainException $e){$blocked=true;}
+must($blocked,'period longer than 366 days must still be rejected');
 $queries=[];
 $query=static function(string $sql)use(&$queries):array {
     $queries[]=$sql;
