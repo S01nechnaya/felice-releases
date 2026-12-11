@@ -58,12 +58,43 @@ def _result(status='ok',reason='existing_crm_documents',**extra):
             **extra}
 
 
-def read_stock_context(session,scope,native_pages,*,limit=250):
-    """Current order/purchase line facts for products on the selected movement page.
+def _read_document_lines(session,products,warehouse_ids,query_for_batch,id_field,label,limit):
+    """Keyset batches over the existing ReadSession; preserve any observed prefix."""
+    observed=[]
+    seen=set()
+    for offset in range(0,len(products),200):
+        batch=products[offset:offset+200]
+        cursor=0
+        query=query_for_batch(len(batch))
+        for _ in range(80):
+            try:
+                rows,cut=session.query(query,batch+warehouse_ids+[cursor],limit=limit+1,label=label)
+            except Exception:
+                return observed,True,'read_error'
+            if not rows:
+                if cut:return observed,True,'read_budget_exhausted'
+                break
+            for row in rows[:limit]:
+                mid=row.get(id_field)
+                if type(mid) is not int or mid<=cursor or mid in seen:
+                    return observed,True,'cursor_invalid'
+                cursor=mid
+                seen.add(mid)
+                observed.append(row)
+            if len(rows)<=limit and not cut:
+                break
+        else:
+            return observed,True,'page_budget_reached'
+    observed.sort(key=lambda r:r[id_field])
+    return observed,False,None
 
-    This is not a historical-period aggregate and does not infer a future delivery
-    from a request, or an order shipment from its status. The native source rows
-    are visible without needing this optional context.
+
+def read_stock_context(session,scope,native_pages,*,limit=250):
+    """Current document facts for the products in the observed movement history.
+
+    The query limit is a batch size, not a document total. These facts are not
+    a historical-period aggregate or evidence of receipt/issue merely from status.
+    Unread lines are never assumed absent. This remains optional read-only context.
     """
     if (not isinstance(scope,dict) or scope.get('domain')!='inventory' or
         scope.get('source')!='inventory' or not isinstance(native_pages,list)):
@@ -79,10 +110,7 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
     names={_text(wid):_text(label) for p in pages for wid,label in (p.get('warehouse_names') or {}).items()}
     warehouse_ids=sorted(k for k in names if k)
     if not products or not warehouse_ids:return _result('ok','no_selected_products_or_warehouses')
-    if len(products)>500:
-        return _result('partial','product_context_oversized',product_count=len(products))
     # Use exact IDs from native warehouse resolution; never read unrelated stock sites.
-    pmarks=','.join(['%s']*len(products))
     wmarks=','.join(['%s']*len(warehouse_ids))
     result=_result(product_count=len(products),warehouse_count=len(warehouse_ids))
     try:
@@ -94,15 +122,18 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
         if not REQUIRED_ORDER<=session.columns(ORDERS):
             issue.append('order_line_fields_unavailable')
         else:
-            query=('SELECT id,parent_item_id,field_602,field_606,field_604,field_616 FROM `app_entity_37` '
-                   'WHERE field_602 IN ('+pmarks+') AND field_616 IN ('+wmarks+') ORDER BY id')
-            rows,cut=session.query(query,products+warehouse_ids,limit=limit+1,label='crm_native_orders_for_selected_products')
-            result['order_lines_more']=len(rows)>limit or cut
+            def query_for_batch(n):
+                return ('SELECT id,parent_item_id,field_602,field_606,field_604,field_616 FROM `app_entity_37` '
+                    'WHERE field_602 IN ('+','.join(['%s']*n)+') AND field_616 IN ('+wmarks+') AND id>%s ORDER BY id')
+            rows,more,reason=_read_document_lines(session,products,warehouse_ids,
+                query_for_batch,'id','crm_native_orders_for_selected_products',limit)
+            result['order_lines_more']=more
+            if reason:issue.append('order_lines_'+reason)
             result['orders']=[{'line_id':r.get('id'),'order_id':r.get('parent_item_id'),
                   'product_id':_text(r.get('field_602')),'warehouse':names.get(_text(r.get('field_616'))),
                   'warehouse_id':_text(r.get('field_616')),'ordered_quantity':_quantity(r.get('field_606')),
                   'status_code':_text(r.get('field_604')),'status_name':None,
-                  'source_table':ORDERS} for r in rows[:limit]]
+                  'source_table':ORDERS} for r in rows]
     except Exception:
         issue.append('order_lines_read_error')
 
@@ -115,16 +146,20 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
         if not REQUIRED_PURCHASE_LINE<=line_columns or not REQUIRED_PURCHASE<=parent_columns:
             issue.append('purchase_line_fields_unavailable')
         else:
-            query=('SELECT l.id AS line_id,l.parent_item_id,l.field_1083,l.field_1086,l.field_1087,'
-                   'l.field_1088,l.field_1089,l.field_1091,p.field_1063,p.field_1065,p.field_1066 '
-                   'FROM `app_entity_53` l JOIN `app_entity_52` p ON p.id=l.parent_item_id '
-                   'WHERE l.field_1083 IN ('+pmarks+') AND p.field_1063 IN ('+wmarks+') '
-                   'ORDER BY l.id')
-            # Unit is optional in schema; only the underlying product 27/246 is authoritative.
-            if 'field_1086' not in line_columns:
-                query=query.replace('l.field_1086,','')
-            rows,cut=session.query(query,products+warehouse_ids,limit=limit+1,label='crm_native_purchases_for_selected_products')
-            result['purchase_lines_more']=len(rows)>limit or cut
+            def query_for_batch(n):
+                query=('SELECT l.id AS line_id,l.parent_item_id,l.field_1083,l.field_1086,l.field_1087,'
+                    'l.field_1088,l.field_1089,l.field_1091,p.field_1063,p.field_1065,p.field_1066 '
+                    'FROM `app_entity_53` l JOIN `app_entity_52` p ON p.id=l.parent_item_id '
+                    'WHERE l.field_1083 IN ('+','.join(['%s']*n)+') AND p.field_1063 IN ('+wmarks+') '
+                    'AND l.id>%s ORDER BY l.id')
+                # Unit is optional in schema; only the underlying product 27/246 is authoritative.
+                if 'field_1086' not in line_columns:
+                    query=query.replace('l.field_1086,','')
+                return query
+            rows,more,reason=_read_document_lines(session,products,warehouse_ids,
+                query_for_batch,'line_id','crm_native_purchases_for_selected_products',limit)
+            result['purchase_lines_more']=more
+            if reason:issue.append('purchase_lines_'+reason)
             result['purchases']=[{'line_id':r.get('line_id'),'purchase_id':r.get('parent_item_id'),
                   'product_id':_text(r.get('field_1083')),
                   'warehouse':names.get(_text(r.get('field_1063'))),
@@ -135,7 +170,7 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
                   'status_code':_text(r.get('field_1065')),'status_name':None,
                   'expected_receipt_date':_date(r.get('field_1066'),tz),
                   'line_receipt_date':_date(r.get('field_1091'),tz),
-                  'source_table':PURCHASE_LINES} for r in rows[:limit]]
+                  'source_table':PURCHASE_LINES} for r in rows]
     except Exception:
         issue.append('purchase_lines_read_error')
 

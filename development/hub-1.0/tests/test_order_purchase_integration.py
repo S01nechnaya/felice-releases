@@ -84,6 +84,53 @@ class NativeDocumentIntegrationTests(unittest.TestCase):
         self.assertEqual(built['hub1_native_product_warehouse_signals'][0]['warehouse'],'Радуга')
         self.assertFalse(built['hub1_native_product_warehouse_signals'][0]['below_critical_stock'])
 
+    def test_document_batches_read_beyond_250_without_crossing_warehouse(self):
+        for i in range(300):
+            self.db.con.execute('INSERT INTO app_entity_37 VALUES (?,?,?,?,?,?)',
+                (1000+i,55,'27','5',703,'101'))
+            self.db.con.execute('INSERT INTO app_entity_53 VALUES (?,?,?,?,?,?,?,?)',
+                (2000+i,55,'27','108','12','2','189.50',0))
+        data=self.read()['hub1_native_stock_context']
+        self.assertEqual(len(data['orders']),301)
+        self.assertEqual(len(data['purchases']),301)
+        self.assertEqual(len({x['line_id'] for x in data['purchases']}),301)
+        self.assertTrue(all(x['warehouse']=='ЮГ' for x in data['orders']+data['purchases']))
+        self.assertFalse(data['order_lines_more'])
+        self.assertFalse(data['purchase_lines_more'])
+
+    def test_document_query_failure_preserves_prefix_and_independent_purchases(self):
+        for i in range(300):
+            self.db.con.execute('INSERT INTO app_entity_37 VALUES (?,?,?,?,?,?)',
+                (1000+i,55,'27','5',703,'101'))
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_orders_for_selected_products' and args[-1]>0:
+                raise RuntimeError('isolated second-page failure')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        data=self.read()['hub1_native_stock_context']
+        self.assertEqual(len(data['orders']),250)
+        self.assertTrue(data['order_lines_more'])
+        self.assertEqual(data['status'],'partial')
+        self.assertIn('order_lines_read_error',data['reason'])
+        self.assertEqual([x['line_id'] for x in data['purchases']],[201])
+        self.assertFalse(data['purchase_lines_more'])
+
+    def test_over_500_products_keep_native_document_context(self):
+        for i in range(501):
+            pid=str(1000+i)
+            self.db.movement(2+i,prod=pid)
+            self.db.con.execute('INSERT INTO app_entity_37 VALUES (?,?,?,?,?,?)',
+                (1000+i,55,pid,'5',703,'101'))
+            self.db.con.execute('INSERT INTO app_entity_53 VALUES (?,?,?,?,?,?,?,?)',
+                (2000+i,55,pid,'108','12','2','189.50',0))
+        data=self.read()['hub1_native_stock_context']
+        self.assertEqual(data['product_count'],502)
+        self.assertEqual(len(data['orders']),502)
+        self.assertEqual(len(data['purchases']),502)
+        self.assertFalse(data['order_lines_more'])
+        self.assertFalse(data['purchase_lines_more'])
+
     def test_missing_orders_and_purchases_do_not_hide_movement(self):
         self.db.con.execute('DROP TABLE app_entity_52')
         self.db.con.execute('DROP TABLE app_entity_37')
