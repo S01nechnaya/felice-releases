@@ -102,6 +102,38 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
 </div>
 <?php elseif(!empty($hub1History['has_more_in_source'])||!empty($hub1History['limited_on_screen'])):?><p class="text-muted">Для продолжения истории выберите один период и откройте исходный вопрос с правами доступа к Аналитику продаж.</p><?php endif;?>
 <p class="text-muted">Данные взяты из существующих складских записей CRM. Просмотр не изменяет товары, заказы и закупки.</p>
+<?php
+$hub1Signals=array_values(array_filter((array)($sr['hub1_native_product_warehouse_signals']??[]),'is_array'));
+$hub1Groups=array_values(array_filter((array)($sr['hub1_native_group_totals']??[]),'is_array'));
+$hub1Cell=static function($v){return felice080_e(is_scalar($v)?(string)$v:'—');};
+if($hub1Signals):?>
+<details class="felice-management-checks">
+<summary>Расход, прогноз и запас по товарам · <?php echo count($hub1Signals);?></summary>
+<p class="text-muted">Запас в днях и разрыв прогноза относительно текущего остатка без закупок и сроков поставки — не историческая оборачиваемость и не количество заказа. XYZ: вариация недельного расхода, минимум 8 полных недель; X ≤ 10%, Y ≤ 25%, Z &gt; 25%.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар</th><th>Склад / период</th><th>Расход</th><th>Текущий остаток</th><th>Запас, дней</th><th>Разрыв 14 / 30 дн.</th><th>XYZ</th><th>Изменение двух последних известных цен прихода</th></tr></thead><tbody>
+<?php foreach($hub1Signals as $s):?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?></td>
+<td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
+<td><?php echo $hub1Cell($s['sale_issue_units_observed']??null);?> <?php echo $hub1Cell($s['unit']??null);?><?php if(empty($s['read_complete'])||empty($s['data_quality']['valid_for_forecast']))echo ' (наблюдаемая часть)';?></td>
+<td><?php echo $hub1Cell($s['stock_quantity']??null);?></td><td><?php echo $hub1Cell($s['stock_coverage_days']??null);?></td>
+<td><?php echo $hub1Cell($s['forecast_stock_gap_14d']??null);?> / <?php echo $hub1Cell($s['forecast_stock_gap_30d']??null);?></td>
+<td><?php echo $hub1Cell($s['xyz']['class']??null);?><?php if(isset($s['xyz']['complete_weeks']))echo ' · '.$hub1Cell($s['xyz']['complete_weeks']).' нед.';?></td>
+<td><?php if(isset($s['receipt_price_change']['change_percent']))echo $hub1Cell($s['receipt_price_change']['change_percent']).'% (№'.$hub1Cell($s['receipt_price_change']['previous']['movement_id']??null).' → №'.$hub1Cell($s['receipt_price_change']['latest']['movement_id']??null).')';else echo '—';?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
+<?php endif;if($hub1Groups):?>
+<details class="felice-management-checks">
+<summary>Группы и подгруппы по складам · <?php echo count($hub1Groups);?></summary>
+<p class="text-muted">Только товары из выбранной истории движений; единицы измерения не смешиваются. Группы и подгруппы — отдельные разрезы, их не нужно складывать. При неполноте источника, единиц или принадлежности показана лишь наблюдаемая часть.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped"><thead><tr><th>Группа / подгруппа (ID CRM)</th><th>Склад / период</th><th>Ед.</th><th>Расход</th><th>Приход</th><th>Возврат</th><th>Перемещения в / из</th><th>Качество</th></tr></thead><tbody>
+<?php foreach($hub1Groups as $g):?>
+<tr><td><?php echo $hub1Cell($g['category_id']??null);?> / <?php echo $hub1Cell($g['subcategory_id']??null);?></td>
+<td><?php echo $hub1Cell($g['warehouse']??null);?> · <?php echo $hub1Cell($g['period']['from']??null);?> — <?php echo $hub1Cell($g['period']['to']??null);?></td><td><?php echo $hub1Cell($g['unit']??null);?></td>
+<td><?php echo $hub1Cell($g['sale_issue_units_observed']??null);?></td><td><?php echo $hub1Cell($g['receipt_units']??null);?></td><td><?php echo $hub1Cell($g['return_units']??null);?></td>
+<td><?php echo $hub1Cell($g['transfer_in_units']??null);?> / <?php echo $hub1Cell($g['transfer_out_units']??null);?></td>
+<td><?php echo !empty($g['complete_observed_membership'])?'Полная выбранная история':'Наблюдаемая часть';?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
+<?php endif;?>
 </details>
 </section>
 <?php endif;?>

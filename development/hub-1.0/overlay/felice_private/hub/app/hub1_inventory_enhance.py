@@ -109,6 +109,55 @@ def _forecast(daily:dict,period:dict):
     except (ValueError,TypeError,KeyError,InvalidOperation,ZeroDivisionError):return None
 
 
+def _stock_demand_indicators(daily,period,stock,forecast):
+    """Weekly XYZ and current stock coverage, not historical turnover.
+    Zero-demand weeks count; an incomplete trailing week does not.
+    """
+    out={'xyz':None,'xyz_reason':'complete_valid_demand_required',
+         'stock_coverage_days':None,'forecast_stock_gap_14d':None,
+         'forecast_stock_gap_30d':None}
+    if forecast is None:return out
+    first=date.fromisoformat(period['from'])
+    days=forecast['days']
+    rate=sum(daily.values(),Decimal(0))/Decimal(days)
+    stock=_decimal(stock)
+    if stock is not None and stock>=0:
+        if rate>0:
+            out['stock_coverage_days']=str((stock/rate).quantize(Decimal('0.01')))
+        for horizon in (14,30):
+            # Gross gap against current balance, never a purchase quantity.
+            out[f'forecast_stock_gap_{horizon}d']=str(
+                max(Decimal(0),rate*Decimal(horizon)-stock).quantize(Decimal('0.01')))
+    weeks=days//7
+    if weeks<8:
+        out['xyz_reason']='fewer_than_8_complete_weeks'
+        return out
+    weekly=[Decimal(0)]*weeks
+    for day,qty in daily.items():
+        w=(date.fromisoformat(day)-first).days//7
+        if 0<=w<weeks:weekly[w]+=qty
+    mean=sum(weekly,Decimal(0))/Decimal(weeks)
+    if mean<=0:
+        out['xyz_reason']='no_positive_weekly_demand'
+        return out
+    cv=(sum(((x-mean)**2 for x in weekly),Decimal(0))/Decimal(weeks)).sqrt()/mean
+    out['xyz']={'class':'X' if cv<=Decimal('0.10') else ('Y' if cv<=Decimal('0.25') else 'Z'),
+        'weekly_cv':str(cv.quantize(Decimal('0.0001'))),'complete_weeks':weeks,
+        'excluded_tail_days':days%7,'method':'population_cv_weekly_issue_0.10_0.25'}
+    out['xyz_reason']=None
+    return out
+
+
+def _receipt_price_change(prices):
+    """Compare two last priced receipts, not an inferred supplier price."""
+    if len(prices)<2:return None
+    old,new=prices[-2:]
+    a,b=_decimal(old['accounting_unit_price']),_decimal(new['accounting_unit_price'])
+    if a is None or b is None or a<=0 or b<0:return None
+    return {'previous':old,'latest':new,
+        'change_percent':str(((b-a)/a*100).quantize(Decimal('0.01')))}
+
+
 def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
     """All product×warehouse aggregates for the fetched page. No artificial top-five source truncation."""
     found,pages=_native_records(records,scope)
@@ -129,6 +178,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             key=(pid,warehouse,period['from'],period['to'])
             g=groups.setdefault(key,{'product_id':pid,'product_name':row.get('product_name'),
                 'article':row.get('article'),'unit':row.get('unit'),'warehouse':warehouse,
+                'category_id':row.get('category_id'),'subcategory_id':row.get('subcategory_id'),
                 'period':period,'records':0,'sale_issue_units_observed':Decimal(0),
                 'transfer_in_units':Decimal(0),'transfer_out_units':Decimal(0),
                 'receipt_units':Decimal(0),'return_units':Decimal(0),'revision_units':Decimal(0),
@@ -182,6 +232,8 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             'reasons':sorted(problems),
             'movement_ids_by_reason':{k:sorted(set(v)) for k,v in sorted(problems.items())}}
         g['forecast']=_forecast(daily,g['period']) if complete and not problems else None
+        g.update(_stock_demand_indicators(daily,g['period'],g['stock_quantity'],g['forecast']))
+        g['receipt_price_change']=_receipt_price_change(prices) if complete and not problems else None
         g['forecast_unavailable_reasons']=sorted(problems)
         if not complete:g['forecast_unavailable_reasons'].append('movement_read_incomplete')
         elif not problems and g['forecast'] is None:
@@ -193,6 +245,44 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
         out.append(g)
     out.sort(key=lambda x:(x['product_name'] or '',x['product_id'],x['warehouse']))
     return out[:max_signals] if max_signals is not None else out
+
+
+def native_group_totals(signals):
+    """Separate group/subgroup, warehouse, period and unit; never mix units.
+    Membership is from the observed movement history, not a catalog census.
+    Missing membership or invalid rows make that warehouse/period/level partial.
+    """
+    fields=('sale_issue_units_observed','receipt_units','return_units',
+        'transfer_in_units','transfer_out_units','revision_units','other_outflow_units')
+    groups={}; incomplete=set()
+    for s in signals:
+        period=s['period']
+        bucket=(s['warehouse'],period['from'],period['to'])
+        valid=s['data_quality']['valid_for_forecast'] and bool(s['unit'])
+        for level in ('category_id','subcategory_id'):
+            category=s.get('category_id')
+            identity=(category,s.get(level)) if level=='subcategory_id' else (category,)
+            known=all(identity)
+            if not valid or not known or not s['read_complete']:
+                incomplete.add((bucket,level))
+            if not known or not valid:continue
+            key=(bucket,level,identity,s['unit'])
+            g=groups.setdefault(key,{'warehouse':s['warehouse'],'period':period,'level':level,
+                'category_id':category,'subcategory_id':s.get(level) if level=='subcategory_id' else None,
+                'unit':s['unit'],'product_ids':[],'movement_ids':set(),
+                **{f:Decimal(0) for f in fields}})
+            g['product_ids'].append(s['product_id'])
+            g['movement_ids'].update(s['source_movement_ids'])
+            for f in fields:g[f]+=_decimal(s[f])
+    out=[]
+    for (bucket,level,identity,unit),g in groups.items():
+        for f in fields:g[f]=str(g[f])
+        g['movement_ids']=sorted(g['movement_ids'])
+        g['product_ids']=sorted(set(g['product_ids']))
+        g['complete_observed_membership']=(bucket,level) not in incomplete
+        out.append(g)
+    return sorted(out,key=lambda g:(g['warehouse'],g['period']['from'],g['period']['to'],
+        g['level'],g['category_id'] or '',g['subcategory_id'] or '',g['unit']))
 
 
 def _native_orders_and_purchases(records,scope):
@@ -260,6 +350,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
+    working['hub1_native_group_totals']=native_group_totals(signals)
     quality_limits=[]
     for signal in signals:
         quality=signal['data_quality']

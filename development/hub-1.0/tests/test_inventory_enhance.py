@@ -98,4 +98,52 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(signals[0]['warehouse'],'ЮГ')
         self.assertEqual(signals[0]['transfer_out_units'],'15')
 
+    def test_group_and_weekly_xyz_from_native_history(self):
+        from datetime import date,timedelta
+        for i in range(63):
+            self.db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        self.db.movement(64,qty='5',prod='28')
+        sc=scope('2026-09-01','2026-11-02')
+        x=enhance_inventory(self.old,context(self.db,sc))
+        s=next(r for r in x['hub1_native_product_warehouse_signals'] if r['product_id']=='27')
+        self.assertEqual(s['xyz']['class'],'X')
+        self.assertEqual(s['xyz']['complete_weeks'],9)
+        self.assertEqual(s['stock_coverage_days'],'9.00')
+        self.assertEqual(s['forecast_stock_gap_14d'],'10.00')
+        self.assertEqual(s['forecast_stock_gap_30d'],'42.00')
+        self.assertIsNone(s['purchase_quantity'])
+        groups=x['hub1_native_group_totals']
+        self.assertEqual(len(groups),4)
+        self.assertTrue(all(g['sale_issue_units_observed']==('126' if g['unit']=='шт' else '5')
+            and g['complete_observed_membership'] for g in groups))
+        self.db.con.execute("UPDATE app_entity_27 SET field_237=NULL WHERE id=28")
+        y=enhance_inventory(self.old,context(self.db,sc))
+        self.assertEqual(len(y['hub1_native_group_totals']),3)
+        self.assertFalse(next(g for g in y['hub1_native_group_totals']
+            if g['level']=='subcategory_id')['complete_observed_membership'])
+
+    def test_weekly_zero_demand_and_partial_history(self):
+        from datetime import date,timedelta
+        for i in range(0,56,14):
+            self.db.movement(i+1,qty='14',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        sc=scope('2026-09-01','2026-10-26')
+        ctx=context(self.db,sc)
+        s=enhance_inventory(self.old,ctx)['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(s['xyz']['class'],'Z')
+        self.assertEqual(s['xyz']['weekly_cv'],'1.0000')
+        ctx['evidence']['records']=[r for r in ctx['evidence']['records'] if r.get('kind')!='crm_entity30_page']
+        s=enhance_inventory(self.old,ctx)['hub1_native_product_warehouse_signals'][0]
+        self.assertIsNone(s['xyz'])
+        self.assertIsNone(s['stock_coverage_days'])
+        self.assertIsNone(s['forecast_stock_gap_30d'])
+
+    def test_price_change_links_actual_receipts(self):
+        self.db.movement(1,'4','153','8',frm=None,dest='101')
+        self.db.movement(2,'4','153','8',frm=None,dest='101')
+        self.db.con.execute("UPDATE app_entity_30 SET field_266='150' WHERE id=2")
+        s=enhance_inventory(self.old,context(self.db,scope()))['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(s['receipt_price_change']['change_percent'],'25.00')
+        self.assertEqual(s['receipt_price_change']['previous']['movement_id'],1)
+        self.assertEqual(s['receipt_price_change']['latest']['movement_id'],2)
+
 if __name__=='__main__':unittest.main()
