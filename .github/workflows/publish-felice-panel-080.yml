@@ -1,0 +1,70 @@
+name: Publish FELICE Panel 0.8.0 pilot (SSH donor and restore)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server-panel/.transfer/0.8.0/manifest.json'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: felice-panel-publish-080
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - name: Rebuild and verify 0.8.0 pilot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY_VERIFY'
+          import base64, hashlib, json, subprocess
+          from pathlib import Path
+          folder = Path("server-panel/.transfer/0.8.0")
+          manifest = json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+          expected = {'schema': 'felice-panel-zstd-delta/v1', 'from_version': '0.7.8-pilot', 'to_version': '0.8.0-pilot', 'base_sha256': 'cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283', 'target_sha256': '9476c2833a2258d0a0c88f833cf8d80c94ff84dee9732ef563f62b7fc028a055', 'target_size': 9080984, 'delta_sha256': '391f18c4304717e928bf91547ab022c7763cb78c0582e968851797d6b1df1a31', 'delta_size': 922765, 'parts': 31}
+          assert manifest == expected
+          parts = sorted(folder.glob("part_*.b64.txt"))
+          assert [p.name for p in parts] == [f"part_{n:02}.b64.txt" for n in range(expected["parts"])]
+          data = "".join("".join(p.read_text(encoding="ascii").split()) for p in parts)
+          delta = base64.b64decode(data, validate=True)
+          digest = lambda b: hashlib.sha256(b).hexdigest()
+          assert len(delta) == expected["delta_size"]
+          assert digest(delta) == expected["delta_sha256"]
+          base = Path("server-panel/bin/felice-panel-0.7.8-pilot-linux-amd64")
+          target = Path("server-panel/bin/felice-panel-0.8.0-pilot-linux-amd64")
+          assert not target.exists()
+          assert digest(base.read_bytes()) == expected["base_sha256"]
+          patch_file = Path("/tmp/felice-panel-0.8.0.zst")
+          patch_file.write_bytes(delta)
+          subprocess.run(["zstd", "-d", "--patch-from="+str(base), str(patch_file), "-o", str(target)], check=True)
+          assert target.stat().st_size == expected["target_size"]
+          assert digest(target.read_bytes()) == expected["target_sha256"]
+          target.chmod(0o755)
+          assert subprocess.check_output([str(target), "version"], text=True).strip() == expected["to_version"]
+          Path("server-panel/bin/felice-panel-0.8.0-pilot.sha256").write_text(expected["target_sha256"] + "  " + str(target) + "\n")
+          PY_VERIFY
+          sha256sum --check server-panel/bin/felice-panel-0.8.0-pilot.sha256
+          git rm -rf -- server-panel/.transfer/0.8.0/
+          git add -- server-panel/bin/felice-panel-0.8.0-pilot-linux-amd64 server-panel/bin/felice-panel-0.8.0-pilot.sha256
+          git config user.name felice-release-bot
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'server-panel: publish verified 0.8.0-pilot binary [skip ci]'
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git fetch origin main
+            git rebase origin/main
+          done
+          exit 1
