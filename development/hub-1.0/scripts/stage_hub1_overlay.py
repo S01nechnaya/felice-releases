@@ -130,7 +130,7 @@ def stage(target: Path) -> dict:
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py',
                  'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py',
-                 'hub1_approved_experience.py','hub1_direct_effect_job.py'):
+                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     # Register the bounded reader and explicitly consented queue job. Ordinary
     # management analysis and existing collectors retain their own dispatch.
@@ -219,7 +219,29 @@ def stage(target: Path) -> dict:
     # hub1_strategy_enhance includes the history projection in the canonical
     # builder, so first and repeated validate_execution() compare the same view.
     # Do not mutate strategy_review after the published validation boundary.
+    # Reuse an owner-scoped completed job only after current authorization.
+    session_anchor = "    if service_mode:\n        execution['api_policy_enforcement']"
+    if text.count(session_anchor) != 1:
+        raise RuntimeError('Published management session anchor changed')
+    text = text.replace(session_anchor,
+        "    if not service_mode:\n"
+        "        from hub1_inventory_resume import attach_to_session\n"
+        "        attach_to_session(session, scope, actor_id, services)\n"+session_anchor,1)
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
+    host=app/'agent_management_host.py'
+    host_code=host.read_text(encoding='utf-8')
+    host_anchor = """        result = agent_management.run_management(con, u, text, actor, _services(runtime, con, text, u, actor),
+                                                 context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)"""
+    if host_code.count(host_anchor)!=1:
+        raise RuntimeError('Published management host continuation anchor changed')
+    host_code=host_code.replace(host_anchor, """        services = _services(runtime, con, text, u, actor)
+        from hub1_inventory_resume import load_owned_resume
+        resume = load_owned_resume(runtime, con, text, u, case, actor, expected_scope, agent_management.validate_execution)
+        if resume is not None:
+            services['hub1_inventory_resume'] = resume
+        result = agent_management.run_management(con, u, text, actor, services,
+                                                 context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)""",1)
+    host.write_text(host_code,encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')
     if '\ndef build(' not in code or 'hub1_strategy_enhance' in code:

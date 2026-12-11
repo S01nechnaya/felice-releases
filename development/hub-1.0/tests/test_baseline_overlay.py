@@ -208,6 +208,58 @@ class BaselineIntegrationTests(unittest.TestCase):
             management.scope_for_request({'domain':'avito','account_id':1,'account_external_id':'123',
                 'periods':[{'from':'2026-09-01','to':'2026-12-10'}]})
 
+    def test_owned_analytical_continuation_after_real_read_budget(self):
+        import json
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import hub1_inventory_resume as resume
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(101):
+            for j in range(3):db.movement(i*3+j+1,qty='2',
+                day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ','Радуга'],
+                 'periods':[{'from':'2026-09-01','to':'2026-12-10'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        saved=[]
+        first=management.run_management(db.con,request,'Анализ склада',actor,{},
+            context={'budget':{'max_rows':150,'max_queries':30,'per_query_rows':400}},checkpoint=saved.append)
+        self.assertEqual(first['validation_errors'],[])
+        self.assertEqual(saved[-1],first)
+        self.assertFalse(first['strategy_review']['hub1_native_entity30_summary']['complete_selected_period'])
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        runtime={'one':one}
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,
+            dict(actor,user_id=2),scope,management.validate_execution))
+        wrong_scope=dict(scope,warehouses=['yug'])
+        self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,actor,wrong_scope,management.validate_execution))
+        self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',dict(followup,management_operation='recheck'),
+            case,actor,scope,management.validate_execution))
+        resumed=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted},
+            context={'budget':{'max_rows':2000,'max_queries':70,'per_query_rows':400}})
+        self.assertEqual(management.validate_execution(resumed,scope,1),[])
+        review=resumed['strategy_review']
+        self.assertTrue(review['hub1_native_entity30_summary']['complete_selected_period'])
+        self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],303)
+        signal=next(s for s in review['hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')
+        self.assertEqual(signal['forecast']['expected_14d'],'84.00')
+        self.assertEqual(signal['forecast']['expected_30d'],'180.00')
+        marker=next(r['data'] for r in resumed['evidence']['records'] if r.get('kind')=='crm_entity30_page')
+        self.assertGreater(marker['resumed_verified_rows'],0)
+        self.assertEqual(marker['resume_job_id'],10)
+        db.con.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=10")
+        self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,actor,scope,management.validate_execution))
+
     def test_native_management_bad_quantity_or_unit_blocks_only_affected_series(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession

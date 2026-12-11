@@ -8,6 +8,7 @@ code-only development, not an installed release or a writer.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -27,6 +28,9 @@ EARLIEST = '2026-09-01'
 DEFAULT_TZ = 'Asia/Yekaterinburg'
 MAX_PER_PAGE = 250
 MAX_PAGES = 80  # Existing ReadSession hard ceiling on query count; not a UI limit.
+RAW_FIELDS = ('id','field_264','field_265','field_266','field_267','field_270',
+              'field_271','field_277','field_906','field_711')
+PREFIX_CHECK_BATCH = 1000
 MOVEMENT_NAMES = {'4':'Поступление','5':'Списание','6':'Перемещение',
                   '7':'Ревизия','145':'Резервирование'}
 OPERATION_NAMES = {'150':'Продажа','153':'Поступление от поставщика',
@@ -252,7 +256,55 @@ def _related(session,movements,warnings):
             warnings.add(key+'_lookup_unavailable')
 
 
-def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_limit,max_pages):
+def _prefix_matches(session, records, where, params, last):
+    """Recheck every saved raw row and detect inserted/deleted IDs in the range.
+
+    Aggregates return one row per batch. Only internal column names and bound
+    values are used. These queries consume the current session's normal budget.
+    """
+    ids = []
+    for m in records:
+        raw = m.get('source_row')
+        if not isinstance(raw,dict) or set(raw)!=set(RAW_FIELDS):
+            return False
+        mid = raw['id']
+        if type(mid) is not int or mid != m.get('movement_id') or mid <= (ids[-1] if ids else 0):
+            return False
+        ids.append(mid)
+    if not ids or ids[-1] != last:
+        return False
+    lower = 0
+    for offset in range(0,len(records),PREFIX_CHECK_BATCH):
+        batch = records[offset:offset+PREFIX_CHECK_BATCH]
+        cases=[]; values=[]
+        for m in batch:
+            raw=m['source_row']; conditions=[]; values.append(raw['id'])
+            for col in RAW_FIELDS[1:]:
+                if raw[col] is None:
+                    conditions.append(col+' IS NULL')
+                else:
+                    conditions.append(col+'=%s'); values.append(raw[col])
+            cases.append('WHEN %s THEN CASE WHEN '+' AND '.join(conditions)+' THEN 1 ELSE 0 END')
+        upper=batch[-1]['movement_id']
+        sql=('SELECT COUNT(*) AS row_count, COALESCE(SUM(CASE id '+' '.join(cases)+
+             ' ELSE 0 END),0) AS matching_count FROM `app_entity_30` WHERE '+where+' AND id<=%s')
+        rows,_=session.query(sql,values+params+[lower,upper],limit=2,label='crm_native_prefix_recheck')
+        if len(rows)!=1 or int(rows[0]['row_count'])!=len(batch) or int(rows[0]['matching_count'])!=len(batch):
+            return False
+        lower=upper
+    return True
+
+
+def _reset_enrichment(records):
+    # Current stock/catalog/link facts must be read in this session, not copied.
+    for m in records:
+        m.update(product_name=None,article=_str(m['source_row'].get('field_711')) or None,
+                 unit=None,unit_resolved=False,invoice_ids=[],order_ids=[],order_line_ids=[],document_ids=[])
+        for key in ('critical_stock','category_id','subcategory_id','current_stock_by_warehouse'):
+            m.pop(key,None)
+
+
+def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_limit,max_pages,prior=None):
     start,end=_bounds(period,tz)
     marks=','.join(['%s']*len(native_ids))
     where='field_277 >= %s AND field_277 < %s AND (field_270 IN ('+marks+') OR field_271 IN ('+marks+'))'
@@ -260,6 +312,21 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
     where+=' AND id>%s'
     params=[start,end]+native_ids+native_ids+objects
     records=[];warnings=set();last=after;has_more=False;stop_reason=None
+    resumed_count=0; resume_job_id=None
+    if prior and after==0:
+        marker=prior.get('marker') or {}
+        saved=prior.get('movements') or []
+        paging=marker.get('paging') or {}
+        old_last=paging.get('last_id')
+        same_context=(marker.get('warehouse_names')=={id:warehouse_names[id] for id in native_ids}
+                      and marker.get('timezone')==str(tz) and paging.get('after_id')==0
+                      and type(old_last) is int and old_last>0)
+        if same_context and _prefix_matches(session,saved,where,params,old_last):
+            records=deepcopy(saved)
+            _reset_enrichment(records)
+            last=old_last; resumed_count=len(records); resume_job_id=prior.get('job_id')
+        else:
+            warnings.add('saved_prefix_changed_restarted')
     for _ in range(max_pages):
         try:
             rows,cut=session.query('SELECT id,field_264,field_265,field_266,field_267,field_270,field_271,'
@@ -291,6 +358,7 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
             day=_day(row.get('field_277'),tz)
             item={
                 'source_table':MOVEMENTS,'source_id':f'30:{mid}',
+                'source_row':{key:row.get(key) for key in RAW_FIELDS},
                 'movement_id':mid,'product_id':_str(row.get('field_264')),
                 'product_name':None,'article':_str(row.get('field_711')) or None,
                 'quantity':str(abs(qty)) if qty is not None else None,
@@ -328,12 +396,13 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
         next_after_id=last if has_more else None,
         warehouse_names={id:warehouse_names[id] for id in native_ids},
         timezone=str(tz),warnings=sorted(warnings),
+        resumed_verified_rows=resumed_count,resume_job_id=resume_job_id,
         paging={'limit':page_limit,'max_pages':max_pages,'after_id':after,'last_id':last,
                 'next_after_id':last if has_more else None})
 
 
 def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
-                            max_pages:int=MAX_PAGES)->list[dict]:
+                            max_pages:int=MAX_PAGES,resume=None)->list[dict]:
     try:periods,selected,products,after=_scope(scope)
     except (TypeError,ValueError):return [_status('denied','inventory_scope_invalid')]
     if (type(page_limit) is not int or not 1<=page_limit<=MAX_PER_PAGE or
@@ -351,7 +420,8 @@ def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
                 for p in periods]
     output=[]
     for period in periods:
-        try:v=_read_one(session,period,known,ids,products,after,tz,page_limit,max_pages)
+        try:v=_read_one(session,period,known,ids,products,after,tz,page_limit,max_pages,
+                        (resume or {}).get(period) if after==0 else None)
         except Exception:
             v=_status('error','crm_movement_read_error',period=period)
         output.append(v)

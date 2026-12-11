@@ -22,7 +22,8 @@ def attach(readers):
         # prerequisite for reading the real CRM warehouse journal.
         # Give the native journal first use of the existing shared read budget.
         # UI pages do not determine the analytical range.
-        native=read_entity30_movements(session,scope)
+        # Only the management host attaches an owner-validated checkpoint.
+        native=read_entity30_movements(session,scope,resume=getattr(session,'_hub1_inventory_resume',None))
         # Order/purchase context is optional: never hide an actual movement.
         context=read_stock_context(session,scope,native)
         try:baseline=current(session,scope)
@@ -48,6 +49,9 @@ def attach(readers):
                     'next_after_id':period.get('next_after_id'),
                     'complete_read':period.get('complete_read'),
                     'reason':period.get('reason'),'paging':period.get('paging'),
+                    'warehouse_names':period.get('warehouse_names'),'timezone':period.get('timezone'),
+                    'resumed_verified_rows':period.get('resumed_verified_rows',0),
+                    'resume_job_id':period.get('resume_job_id'),
                     'warnings':list(period.get('warnings') or [])}})
         for kind,table,items in (
                 ('crm_order_line','app_entity_37',context.get('orders') or []),

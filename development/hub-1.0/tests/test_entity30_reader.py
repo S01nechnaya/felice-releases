@@ -172,6 +172,38 @@ class Entity30Tests(unittest.TestCase):
         self.assertEqual(p['next_after_id'],2)
         self.assertEqual(p['reason'],'crm_movement_read_error')
 
+    def test_analytical_prefix_is_rechecked_and_merged_not_just_displayed(self):
+        for i in range(1,8):self.db.movement(i,qty='2')
+        first=n.read_entity30_movements(self.db,scope(),page_limit=3,max_pages=1)[0]
+        self.assertEqual(first['next_after_id'],3)
+        prior={('2026-09-01','2026-09-30'):{'marker':first,'movements':first['movements'],'job_id':10}}
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='4' WHERE id=27")
+        full=n.read_entity30_movements(self.db,scope(),page_limit=3,resume=prior)[0]
+        self.assertTrue(full['complete_read'])
+        self.assertEqual(full['resumed_verified_rows'],3)
+        self.assertEqual(full['resume_job_id'],10)
+        self.assertEqual([x['movement_id'] for x in full['movements']],list(range(1,8)))
+        self.assertEqual(full['customer_issue_quantity'],'14')
+        self.assertTrue(all(x['current_stock_by_warehouse']['ЮГ']=='4' for x in full['movements']))
+        self.assertTrue(any(label=='crm_native_prefix_recheck' for _,_,label in self.db.log))
+
+    def test_changed_or_inserted_prefix_is_restarted(self):
+        for i in (2,4,6,8):self.db.movement(i,qty='2')
+        first=n.read_entity30_movements(self.db,scope(),page_limit=2,max_pages=1)[0]
+        prior={('2026-09-01','2026-09-30'):{'marker':first,'movements':first['movements'],'job_id':10}}
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='8' WHERE id=2")
+        changed=n.read_entity30_movements(self.db,scope(),resume=prior)[0]
+        self.assertTrue(changed['complete_read'])
+        self.assertEqual(changed['resumed_verified_rows'],0)
+        self.assertEqual(changed['customer_issue_quantity'],'14')
+        self.assertIn('saved_prefix_changed_restarted',changed['warnings'])
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='2' WHERE id=2")
+        self.db.movement(3,qty='5')
+        inserted=n.read_entity30_movements(self.db,scope(),resume=prior)[0]
+        self.assertTrue(inserted['complete_read'])
+        self.assertEqual(inserted['resumed_verified_rows'],0)
+        self.assertEqual(inserted['customer_issue_quantity'],'13')
+
     def test_all_order_links(self):
         self.db.movement(1);self.db.link(1,7)
         self.db.con.execute('INSERT INTO app_related_items_30_36 VALUES (1,42)')
