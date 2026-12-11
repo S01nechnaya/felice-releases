@@ -60,7 +60,7 @@ def _extract(prior,scope,job_id,owner):
              and r.get('dataset')==scope.get('dataset')
              and (r.get('provenance') or {}).get('table')=='app_entity_30']
     result={}
-    has_partial=False
+    needs_retry=False
     for period in scope['periods']:
         selected=[r for r in records if r.get('period')==period]
         pages=[r['data'] for r in selected if r.get('kind')=='crm_entity30_page']
@@ -81,9 +81,13 @@ def _extract(prior,scope,job_id,owner):
         complete=page.get('status')=='ok' and page.get('has_more') is False and page.get('complete_read') is True
         if not (incomplete or complete):
             continue
-        has_partial=has_partial or incomplete
+        # All movement rows may fit while the remaining session budget is
+        # insufficient for product/unit enrichment. Rechecking this complete
+        # prefix is cheaper than fetching every movement again.
+        missing_enrichment = any(m.get('unit_resolved') is not True for m in rows)
+        needs_retry=needs_retry or incomplete or (complete and missing_enrichment)
         result[(period['from'],period['to'])]={'marker':deepcopy(page),'movements':deepcopy(rows),'job_id':job_id}
-    return {'scope':deepcopy(scope),'owner':owner,'periods':result} if has_partial and result else None
+    return {'scope':deepcopy(scope),'owner':owner,'periods':result} if needs_retry and result else None
 
 
 def attach_to_session(session,scope,actor_id,services):

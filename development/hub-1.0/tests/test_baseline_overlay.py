@@ -260,6 +260,50 @@ class BaselineIntegrationTests(unittest.TestCase):
         db.con.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=10")
         self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,actor,scope,management.validate_execution))
 
+    def test_complete_movement_checkpoint_retries_missing_product_enrichment(self):
+        import json
+        from datetime import date,timedelta
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import hub1_inventory_resume as resume
+        import hub1_entity30_reader as reader
+        from unittest.mock import patch
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        for i in range(42):
+            db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        def no_catalog(session,movements,warnings):
+            warnings.add('product_lookup_not_available')
+        with patch.object(reader,'_product_details',side_effect=no_catalog):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{})
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        review=first['strategy_review']
+        self.assertTrue(review['hub1_native_entity30_summary']['complete_selected_period'])
+        self.assertIsNone(review['hub1_native_product_warehouse_signals'][0]['forecast'])
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        final=management.run_management(db.con,followup,'Продолжи расчёт',actor,
+            {'hub1_inventory_resume':trusted})
+        self.assertEqual(management.validate_execution(final,scope,1),[])
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity30_page')
+        self.assertEqual(marker['resumed_verified_rows'],42)
+        signal=final['strategy_review']['hub1_native_product_warehouse_signals'][0]
+        self.assertEqual(signal['forecast']['expected_14d'],'28.00')
+        self.assertEqual(signal['forecast']['expected_30d'],'60.00')
+        self.assertEqual(signal['stock_quantity'],'18')
+
     def test_native_management_bad_quantity_or_unit_blocks_only_affected_series(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession

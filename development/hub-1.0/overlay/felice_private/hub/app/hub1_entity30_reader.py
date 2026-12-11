@@ -256,6 +256,15 @@ def _related(session,movements,warnings):
             warnings.add(key+'_lookup_unavailable')
 
 
+_READ_FAILURES = frozenset(('row_budget_exhausted','query_budget_exhausted',
+    'deadline_exhausted','statement_timeout','saved_read_failed','saved_schema_unavailable'))
+
+
+def _failure_code(exc, default):
+    code=getattr(exc,'code',None)
+    return code if code in _READ_FAILURES else default
+
+
 def _prefix_matches(session, records, where, params, last):
     """Recheck every saved raw row and detect inserted/deleted IDs in the range.
 
@@ -288,8 +297,8 @@ def _prefix_matches(session, records, where, params, last):
         upper=batch[-1]['movement_id']
         sql=('SELECT COUNT(*) AS row_count, COALESCE(SUM(CASE id '+' '.join(cases)+
              ' ELSE 0 END),0) AS matching_count FROM `app_entity_30` WHERE '+where+' AND id<=%s')
-        rows,_=session.query(sql,values+params+[lower,upper],limit=2,label='crm_native_prefix_recheck')
-        if len(rows)!=1 or int(rows[0]['row_count'])!=len(batch) or int(rows[0]['matching_count'])!=len(batch):
+        rows,cut=session.query(sql,values+params+[lower,upper],limit=2,label='crm_native_prefix_recheck')
+        if cut or len(rows)!=1 or int(rows[0]['row_count'])!=len(batch) or int(rows[0]['matching_count'])!=len(batch):
             return False
         lower=upper
     return True
@@ -321,9 +330,18 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
         same_context=(marker.get('warehouse_names')=={id:warehouse_names[id] for id in native_ids}
                       and marker.get('timezone')==str(tz) and paging.get('after_id')==0
                       and type(old_last) is int and old_last>0)
-        if same_context and _prefix_matches(session,saved,where,params,old_last):
+        # A failed verification is not a changed prefix. Do not retry the same
+        # expensive read within an exhausted session or publish saved rows as fresh.
+        try:
+            verified=same_context and _prefix_matches(session,saved,where,params,old_last)
+        except Exception as exc:
+            return _status('error',_failure_code(exc,'crm_prefix_recheck_failed'),period=period,
+                           warnings=['saved_prefix_recheck_unavailable'])
+        if verified:
             records=deepcopy(saved)
             _reset_enrichment(records)
+            if any(m.get('quantity') is None for m in records):
+                warnings.add('source_quantity_non_numeric')
             last=old_last; resumed_count=len(records); resume_job_id=prior.get('job_id')
         else:
             warnings.add('saved_prefix_changed_restarted')
@@ -336,9 +354,7 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
             if not records:raise
             # A real budget/timeout or query failure must not discard prior pages,
             # and must never certify the unread suffix as zero.
-            code=getattr(exc,'code',None)
-            stop_reason=code if code in ('row_budget_exhausted','query_budget_exhausted',
-                'deadline_exhausted','statement_timeout','saved_read_failed','saved_schema_unavailable') else 'crm_movement_read_error'
+            stop_reason=_failure_code(exc,'crm_movement_read_error')
             warnings.add(stop_reason)
             has_more=True
             break
@@ -422,7 +438,7 @@ def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
     for period in periods:
         try:v=_read_one(session,period,known,ids,products,after,tz,page_limit,max_pages,
                         (resume or {}).get(period) if after==0 else None)
-        except Exception:
-            v=_status('error','crm_movement_read_error',period=period)
+        except Exception as exc:
+            v=_status('error',_failure_code(exc,'crm_movement_read_error'),period=period)
         output.append(v)
     return output

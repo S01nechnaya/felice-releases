@@ -187,6 +187,33 @@ class Entity30Tests(unittest.TestCase):
         self.assertTrue(all(x['current_stock_by_warehouse']['ЮГ']=='4' for x in full['movements']))
         self.assertTrue(any(label=='crm_native_prefix_recheck' for _,_,label in self.db.log))
 
+    def test_prefix_recheck_budget_failure_never_publishes_saved_rows(self):
+        for i in range(1,7):self.db.movement(i)
+        partial=n.read_entity30_movements(self.db,scope(),page_limit=3,max_pages=1)[0]
+        prior={('2026-09-01','2026-09-30'):{'marker':partial,'movements':partial['movements'],'job_id':10}}
+        original=self.db.query
+        class BudgetFailure(RuntimeError):
+            code='query_budget_exhausted'
+        def exhausted(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_prefix_recheck':
+                raise BudgetFailure()
+            if label=='crm_native_movement_page':
+                self.fail('must not restart within an exhausted session')
+            return original(sql,args,limit,label)
+        self.db.query=exhausted
+        failed=n.read_entity30_movements(self.db,scope(),resume=prior)[0]
+        self.assertEqual(failed['status'],'error')
+        self.assertEqual(failed['reason'],'query_budget_exhausted')
+        self.assertIn('saved_prefix_recheck_unavailable',failed['warnings'])
+        self.assertFalse(failed['complete_read'])
+        self.assertEqual(failed['movements'],[])
+        self.assertIsNone(failed['customer_issue_quantity'])
+        self.db.query=original
+        full=n.read_entity30_movements(self.db,scope(),resume=prior)[0]
+        self.assertTrue(full['complete_read'])
+        self.assertEqual(full['resumed_verified_rows'],3)
+        self.assertEqual(full['movement_count'],6)
+
     def test_changed_or_inserted_prefix_is_restarted(self):
         for i in (2,4,6,8):self.db.movement(i,qty='2')
         first=n.read_entity30_movements(self.db,scope(),page_limit=2,max_pages=1)[0]
