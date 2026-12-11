@@ -33,6 +33,7 @@ jobs:
           node development/hub-1.0/tests/test_hub1_proposal_ui.js
           node development/hub-1.0/tests/test_hub1_provider_read_ui.js
           node development/hub-1.0/tests/test_hub1_direct_execution_ui.js
+          node development/hub-1.0/tests/test_hub1_direct_effect_ui.js
       - name: Verify published 0.9.84 source and manifest
         run: python3 development/hub-1.0/scripts/check_084_basis.py
       - name: Stage 0.9.84 source with isolated 1.0 development integration
@@ -83,6 +84,11 @@ jobs:
           php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_execution.php"
           php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_execution_actions.php"
           php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_direct_execution.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_effect_actions.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_direct_effect.php
           python3 - <<'PY'
           from pathlib import Path
           import os,re

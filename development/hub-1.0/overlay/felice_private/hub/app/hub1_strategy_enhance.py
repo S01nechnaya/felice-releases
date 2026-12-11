@@ -55,10 +55,12 @@ def enhance(built: dict, result: dict) -> dict:
 from hub1_proposals import enhance_proposals as _enhance_object_proposals
 from hub1_interim_goals import append_interim_goals as _append_interim_goals
 from hub1_inventory_enhance import enhance_inventory as _enhance_inventory
+from hub1_approved_experience import enhance as _enhance_approved_experience
 _hub1_verified_contacts_enhance = enhance
 
 def enhance(built: dict, result: dict, draft=None) -> dict:
     summary = _hub1_verified_contacts_enhance(built, result)
     summary = _append_interim_goals(summary, result)
     summary = _enhance_inventory(summary, result)
-    return _enhance_object_proposals(summary, result, draft=draft)
+    summary = _enhance_object_proposals(summary, result, draft=draft)
+    return _enhance_approved_experience(summary, result)

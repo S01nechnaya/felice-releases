@@ -275,6 +275,33 @@ final class FeliceHub1DirectExecutionJournal
         $id=$this->write("INSERT INTO hub_agent_jobs(job_type,status,payload_json,created_by,created_at) VALUES(?,'pending',?,?,NOW())",[$type,self::json($payload),$uid],'ssi');
         if($id<1)throw new RuntimeException('Execution job id unavailable');return$id;
     }
+    /** Immutable applied evidence for later saved-data assessment, never a new write grant. */
+    public function appliedBasis(array $case,array $project,array $approval,int $jobId):?array{
+        $view=$this->current($case,$project,$approval,$jobId);
+        if($view['state']!=='applied'||$view['external_writes_performed']!==true)return null;
+        $request=$this->latest('hub1_direct_execute_request',self::scope((int)$case['id'],$project['proposal_id']));
+        if(!$request)return null;
+        $entry=$this->entry($request,$case['baseline']['owner_id']);$plan=$entry['plan'];$d=$plan['descriptor'];
+        if($d['case_id']!==(int)$case['id']||$d['job_id']!==$jobId||$d['proposal_id']!==$project['proposal_id']||
+           $d['payload_hash']!==$project['payload_hash']||$d['object_id']!==$project['object_id']||
+           $d['account_id']!==(int)($case['scope']['account_id']??0)||
+           $d['account_external_id']!==($case['scope']['account_external_id']??null))return null;
+        $job=$this->job($entry['execute_job_id'],$d['owner_id'],'hub1_direct_execute');
+        $payload=self::decode($job['payload_json']);$started=$payload['execution_attempt_started_at']??null;
+        $result=$this->latest('hub1_direct_execute_result','hub1_execute_result:'.$entry['execute_job_id']);
+        $out=$this->outcome($entry['execute_job_id'],(int)$request['id'],$plan);$observed=$out['observed_at']??null;$requested=$entry['requested_at']??null;
+        if($job['status']!=='done'||!$result||!$out||$out['status']!=='applied'||
+           !is_string($started)||strtotime($started)===false||!is_string($observed)||strtotime($observed)===false||
+           !is_string($requested)||strtotime($requested)===false||strtotime($observed)<strtotime($started)||strtotime($requested)>strtotime($started)||
+           !is_array($payload['execution_result']??null)||self::json($payload['execution_result'])!==self::json($out))return null;
+        $check=FeliceHub1ProviderPreflight::inspectGetResponse($d,['result'=>['Campaigns'=>[
+            ['Id'=>$d['object_id'],'Type'=>$plan['campaign_type'],'NegativeKeywords'=>['Items'=>$out['current_terms']??null]]]]]);
+        if(($check['state']??null)!=='already_applied')return null;
+        return['descriptor'=>$d,'plan'=>$plan,'execute_job_id'=>$entry['execute_job_id'],
+            'execution_request_audit_id'=>(int)$request['id'],'execution_result_audit_id'=>(int)$result['id'],
+            'operation_sha256'=>$plan['operation_sha256'],'execution_attempt_started_at'=>$started,
+            'execution_observed_at'=>$observed];
+    }
     private function audit(string $type,string $scope,int $uid,string $message,array $payload):int{
         $id=$this->write("INSERT INTO hub_agent_action_log(action_type,domain,scope_key,actor_user_id,autonomy_level,status,reason_text,evidence_json,payload_json,result_json,executed_at) VALUES(?,'direct',?,?,0,'recorded',?,'{}',?,'{}',NULL)",[$type,$scope,$uid,$message,self::json($payload)],'ssiss');
         if($id<1)throw new RuntimeException('Execution audit id unavailable');return$id;

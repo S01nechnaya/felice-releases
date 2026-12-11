@@ -71,6 +71,7 @@ function executionOutcome(array $f,string $status,bool $attempted,?bool $written
         'result_json'=>json_encode($out)];
 }
 
+if(defined('HUB1_EXECUTION_FIXTURES_ONLY')&&HUB1_EXECUTION_FIXTURES_ONLY)return;
 if(($argv[1]??'')==='--export-fixture'){
     $f=executionFixture();confirmExecution($f);
     echo json_encode(['case'=>$f[0]->case,'jobs'=>array_values($f[0]->jobs),'logs'=>$f[0]->logs],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit;

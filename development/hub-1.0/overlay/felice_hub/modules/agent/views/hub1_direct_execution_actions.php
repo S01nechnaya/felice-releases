@@ -121,6 +121,7 @@
     text(root,'[data-hub1-execute-observed-terms]',list(read.current_terms));
     if(!pending(view.state)&&!pending(read.state))state.started=0;
     controls(form);expire(form);
+    document.dispatchEvent(new CustomEvent('felice-hub1-direct-execution',{detail:{form,provider_execution:view}}));
   }
   function schedule(form){
     const root=section(form),state=local(form),view=state.view;stopTimer(state,'timer');

@@ -49,6 +49,7 @@ class Node {
   removeAttribute(name) { this.attrs.delete(name); }
 }
 class HTMLFormElement extends Node {}
+class CustomEvent { constructor(type,options){this.type=type;this.detail=options.detail;} }
 class ExecutionForm extends HTMLFormElement {
   constructor(initial) {
     super(); this.action = 'https://crm.example.test/agent'; this.isConnected = true;
@@ -98,9 +99,10 @@ function harness(initial = view()) {
   class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
   const document = { hidden: false,
     addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); },
+    dispatchEvent(event) { for(const fn of listeners.get(event.type)||[])fn(event);return true; },
     querySelectorAll(selector) { assert.equal(selector, '[data-hub1-execution-form]'); return [form]; },
   };
-  const context = vm.createContext({ window: {}, document, HTMLFormElement, FormData, Date: ClockDate,
+  const context = vm.createContext({ window: {}, document, HTMLFormElement, CustomEvent, FormData, Date: ClockDate,
     setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, due: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     async fetch(url, options) {

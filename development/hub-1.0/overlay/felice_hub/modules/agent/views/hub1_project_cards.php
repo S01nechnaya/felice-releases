@@ -3,6 +3,7 @@
 require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/provider_read.php';
 require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
+require_once dirname(__DIR__,3).'/classes/hub_v100/direct_effect.php';
 $hub1Projects=felice_hub1_case_projects((array)($mc??[]));
 if($hub1Projects):
     $hub1Labels=['not_requested'=>'На рассмотрении','approved_for_preparation'=>'Согласовано','rejected'=>'Отклонено',
@@ -14,6 +15,8 @@ if($hub1Projects):
     try{$hub1ReadJournal=new FeliceHub1ProviderReadJournal();}catch(Throwable $e){}
     $hub1ExecuteJournal=null;
     try{$hub1ExecuteJournal=new FeliceHub1DirectExecutionJournal();}catch(Throwable $e){}
+    $hub1EffectJournal=null;
+    try{$hub1EffectJournal=new FeliceHub1DirectEffectJournal();}catch(Throwable $e){}
 ?>
 <style>
 .felice-hub1-projects{margin:15px 0;border-top:1px solid #dce5ed;padding-top:12px}
@@ -44,6 +47,11 @@ if($hub1Projects):
     $hub1ExecuteView=null;
     if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
         try{$hub1ExecuteView=$hub1ExecuteJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
+        catch(Throwable $e){}
+    }
+    $hub1EffectView=null;
+    if($hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1EffectJournal!==null){
+        try{$hub1EffectView=$hub1EffectJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1Status=$hub1State['status']??'unavailable';
@@ -98,6 +106,7 @@ if($hub1Projects):
   </form>
   <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
   <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
+  <?php if($hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>
