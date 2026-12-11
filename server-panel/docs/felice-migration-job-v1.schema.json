@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:felice:migration-job:v1",
+  "title": "FELICE migration job descriptor v1 (no secrets)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "job_id",
+    "mode",
+    "source",
+    "destination",
+    "site",
+    "state",
+    "created_at"
+  ],
+  "properties": {
+    "schema": {
+      "const": "felice-migration-job/v1"
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9-]{36}$",
+      "maxLength": 36
+    },
+    "mode": {
+      "enum": [
+        "legacy-ssh-to-panel",
+        "panel-to-panel"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector",
+        "server_ref"
+      ],
+      "properties": {
+        "connector": {
+          "enum": [
+            "legacy-ssh",
+            "felice-panel"
+          ]
+        },
+        "server_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "protocol": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "source_site_id": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "destination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server_ref",
+        "owner",
+        "environment"
+      ],
+      "properties": {
+        "server_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^fsp-[a-z](?:[a-z0-9-]{0,21}[a-z0-9])?$"
+        },
+        "environment": {
+          "enum": [
+            "test",
+            "production"
+          ]
+        },
+        "preview_host": {
+          "type": "string",
+          "maxLength": 253
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "application"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "format": "hostname",
+          "maxLength": 253
+        },
+        "aliases": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "hostname"
+          }
+        },
+        "application": {
+          "enum": [
+            "opencart",
+            "joomla",
+            "rukovoditel",
+            "static",
+            "other",
+            "unknown"
+          ]
+        },
+        "database_refs": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          }
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "draft",
+        "connected",
+        "discovered",
+        "planned",
+        "snapshot_ready",
+        "transferring",
+        "transferred",
+        "staged",
+        "verified",
+        "ready_for_cutover",
+        "cutover",
+        "monitoring",
+        "completed",
+        "paused",
+        "failed",
+        "cancelled",
+        "rollback_required",
+        "rolled_back"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "result"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "result": {
+            "enum": [
+              "pending",
+              "passed",
+              "failed",
+              "skipped"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "snapshot_refs": {
+      "type": "array",
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,80}$"
+      }
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "stage",
+          "message"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stage": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "panel-to-panel"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "properties": {
+              "connector": {
+                "const": "felice-panel"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "legacy-ssh-to-panel"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "properties": {
+              "connector": {
+                "const": "legacy-ssh"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
