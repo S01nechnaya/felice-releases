@@ -121,6 +121,23 @@ if($hub1Projects):
             (int)($hub1Project['after']['comparison_days']??0).' дн. (факт за '.
             ($reference['from']??'').' — '.($reference['to']??'').'). Не новый лимит.';
     }
+    $hub1GeographyReview=$hub1ManualDirect&&
+        is_array($hub1Project['before']['observed_presence_region']??null)&&
+        is_array($hub1Project['before']['comparison_presence_region']??null)&&
+        is_string($hub1Project['after']['presence_region_id_to_review']??null)&&
+        ($hub1Project['after']['manual_review_only']??null)===true;
+    if($hub1GeographyReview){
+        $period=$hub1Project['before']['period']??[];
+        $hub1Before='Фактическое местонахождение за '.($period['from']??'').' — '.($period['to']??'').':';
+        foreach(['observed_presence_region','comparison_presence_region'] as $key){
+            $region=$hub1Project['before'][$key];
+            $hub1Before.="\n".($region['region_name']??'').' (ID '.($region['region_id']??'').'): '.
+                ($region['clicks']??'').' кликов, '.($region['spend']??'').' ₽, '.($region['conversions']??'').' конверсий.';
+        }
+        $hub1Before.="\nНастройки геотаргетинга неизвестны; конверсии не равны обращениям.";
+        $hub1After='Ручная проверка географии: '.($hub1Project['after']['presence_region_name_to_review']??'').
+            ' (ID '.$hub1Project['after']['presence_region_id_to_review'].'). Сверить регионы групп и географию обслуживания; не исключать автоматически.';
+    }
     // Do not hide existing exclusions or describe a replacement/removal as
     // an append. The administrator must see the actual full proposed diff.
     $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&
@@ -154,6 +171,7 @@ if($hub1Projects):
   </div>
   <?php if($hub1StrategyReview):?><p class="text-muted">Не переключать стратегию по этому наблюдению. Сверьте актуальный режим, цели, географию и бюджет; требуется отдельное решение по точной конфигурации.</p><?php endif;?>
   <?php if($hub1BudgetReview):?><p class="text-muted">Ручная оценка расхода, не изменение бюджета. Не считать разницу гарантированной экономией. Сверьте актуальный лимит, полноту данных и риск снижения обращений; требуется отдельное решение.</p><?php endif;?>
+  <?php if($hub1GeographyReview):?><p class="text-muted">Фактическое местонахождение не является настройкой таргетинга. Не исключать регион по этому наблюдению. Изменение требует отдельного решения по точной конфигурации.</p><?php endif;?>
   <?php if($hub1DirectNegatives):?><p class="text-muted">Сверьте актуальный список минус-фраз, смысл запроса и синтаксис Директа. Проект не подтверждает экономию или изменение числа обращений. Применение требует отдельного согласования точного изменения.</p><?php endif;?>
   <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
   <?php if($hub1PromotionQuote):?><p class="text-muted">Ручной проект. Получить актуальную цену, срок и лимит. Ничего не подключается и не оплачивается; отдельное согласование точного действия обязательно.</p><?php endif;?>
