@@ -348,7 +348,9 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertNotIn('management_run',json.loads(wrong_owner['payload_json']))
         self.assertEqual(cases.load_case(self.con,cid,1),old)
 
-        completed = self.run_queued_followup(13,cid)
+        from datetime import timezone
+        with patch.object(resume,'_now_utc',return_value=datetime(2026,10,13,9,tzinfo=timezone.utc)):
+            completed = self.run_queued_followup(13,cid)
         self.assertEqual(completed['status'],'done',completed['error_text'])
         completed_payload = json.loads(completed['payload_json'])
         self.assertTrue(completed_payload['answer_validation']['publishable'])
@@ -399,6 +401,49 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(fresh['resumed_verified_rows'],0)
         self.assertIn('saved_prefix_changed_restarted',fresh['warnings'])
         self.assertEqual(fresh['movements'][0]['source_row']['field_711'],'sku-a ')
+
+        # Forecast 13 is persisted by the real worker, not inserted as a
+        # synthetic forecast JSON. A later analysis sees only subsequently
+        # issued goods and retains the original answer unchanged.
+        issued = completed_payload['answer_meta']['inventory_forecast_history']['forecast']
+        self.assertEqual([r['predicted_quantity'] for r in issued['rows']],['28.00','60.00'])
+        self.assertEqual(issued['rows'][0]['forecast_period'],{'from':'2026-10-14','to':'2026-10-27'})
+        prior_answer=self.job(13)['payload_json']
+        for i in range(30):
+            day=date(2026,10,14)+timedelta(days=i)
+            stamp=int(datetime.combine(day,datetime.min.time(),ZoneInfo('Asia/Yekaterinburg')).timestamp())+3600
+            self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (2000+i,'27','3','120','5','101',None,stamp,'150',None))
+        self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (2100,'27','100','120','6','101','102',stamp,'',None))
+        later_movements=self.many('SELECT * FROM app_entity_30 ORDER BY id')
+        self.request=dict(self.request,periods=[{'from':'2026-10-14','to':'2026-11-12'}])
+        self.scope=management.scope_for_request(self.request)
+        later=management.run_management(self.con,self.request,'Анализ склада',self.actor,{},
+            checkpoint=self.start_job(21))
+        self.assertEqual(management.validate_execution(later,self.scope,1),[])
+        self.finish_job(21)
+        later_case=cases.save_analysis(self.con,1,21,later,{'mode':'saved_only'})
+        with patch.object(resume,'_now_utc',return_value=datetime(2026,11,15,9,tzinfo=timezone.utc)):
+            compared=self.run_queued_followup(22,later_case['id'])
+        self.assertEqual(compared['status'],'done',compared['error_text'])
+        payload=json.loads(compared['payload_json'])
+        self.assertTrue(payload['answer_validation']['publishable'])
+        self.assertEqual(payload['answer_text'],compared['result_text'])
+        self.assertEqual(payload['answer_sha256'],hashlib.sha256(compared['result_text'].encode()).hexdigest())
+        self.assertEqual(management.validate_execution(payload['management_run'],self.scope,1),[])
+        h=payload['answer_meta']['inventory_forecast_history']
+        self.assertEqual(h['history_status'],'compared',h)
+        self.assertEqual(h['comparison']['forecast_job_id'],13)
+        self.assertEqual(h['comparison']['actual_job_id'],22)
+        self.assertEqual([(r['horizon_days'],r['predicted_quantity'],r['actual_quantity'],
+                           r['signed_error_actual_minus_forecast']) for r in h['comparison']['rows']],
+                         [(14,'28.00','42','14.00'),(30,'60.00','90','30.00')])
+        self.assertEqual(h['comparison']['rows'][1]['actual_source_movement_ids'],list(range(2000,2030)))
+        self.assertIn('прогноз 28.00, выдано клиентам 42',compared['result_text'])
+        self.assertEqual(self.job(13)['payload_json'],prior_answer)
+        self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
+
 
 
 if __name__ == '__main__':
