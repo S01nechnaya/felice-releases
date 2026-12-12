@@ -108,11 +108,20 @@ def _extract(prior,scope,job_id,owner):
         if len(pages)!=1 or not isinstance(pages[0],dict):
             continue
         page=pages[0]; rows=page.get('catalog_prefix_rows'); last=page.get('last_catalog_id')
-        if (page.get('movement_complete') is not True or not isinstance(rows,list) or not rows
-                or type(last) is not int or last<=0 or page.get('rows_scanned')!=len(rows)
-                or not isinstance(rows[-1],dict) or rows[-1].get('id')!=last):
+        if (page.get('movement_complete') is not True or not isinstance(rows,list)
+                or type(last) is not int or last<0 or page.get('rows_scanned')!=len(rows)):
             continue
-        incomplete=page.get('catalog_complete') is False and page.get('next_after_id')==last
+        if rows and (not isinstance(rows[-1],dict) or rows[-1].get('id')!=last or last<=0):
+            continue
+        if not rows and last!=0:
+            continue
+        # If the budget expired before the first catalog row, a new owned
+        # read still needs to prioritize the catalog over optional context.
+        incomplete=page.get('catalog_complete') is False and (
+            (last>0 and page.get('next_after_id')==last)
+            or (last==0 and page.get('next_after_id') is None and page.get('reason') in
+                ('catalog_read_budget_exhausted','catalog_read_error','row_budget_exhausted',
+                 'query_budget_exhausted','deadline_exhausted','statement_timeout','saved_read_failed')))
         complete=page.get('catalog_complete') is True and page.get('next_after_id') is None
         if not (complete or incomplete):
             continue

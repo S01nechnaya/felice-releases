@@ -335,6 +335,69 @@ class BaselineIntegrationTests(unittest.TestCase):
         db.con.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=10")
         self.assertIsNone(resume.load_owned_resume(runtime,db.con,'Продолжи расчёт',followup,case,actor,scope,management.validate_execution))
 
+    def test_owned_catalog_continuation_native_dispatch_and_php(self):
+        import json,subprocess
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_inventory_resume as resume
+        from unittest.mock import patch
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        # 202 selected products; a fully read empty journal must still allow
+        # the owner's independent catalog checkpoint to be restored.
+        for i in range(1000,1200):
+            db.con.execute("INSERT INTO app_entity_27 VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (i,'Товар '+str(i),'SKU-'+str(i),108,'шт','5','6','0','25','26'))
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        original=readers.ReadSession.query
+        def interrupted(session,sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_idle_catalog' and args[0]>0:raise RuntimeError('fixture budget interruption')
+            return original(session,sql,args,limit=limit,label=label)
+        budget={'budget':{'max_rows':4000,'max_queries':70,'per_query_rows':400}}
+        with patch.object(readers.ReadSession,'query',interrupted):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{},context=budget)
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        mark=next(r['data'] for r in first['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(mark['movement_complete'])
+        self.assertFalse(mark['catalog_complete'])
+        self.assertEqual(mark['rows_scanned'],200)
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertTrue(trusted['catalog'])
+        self.assertIsNone(resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,dict(actor,user_id=2),scope,management.validate_execution))
+        final=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted},
+            context=budget)
+        self.assertEqual(management.validate_execution(final,scope,1),[])
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['catalog_complete'],repr(marker.get('reason')))
+        self.assertEqual(marker['resumed_verified_catalog_rows'],200)
+        self.assertEqual(marker['rows_scanned'],202)
+        self.assertEqual(marker['catalog_resume_job_id'],10)
+        facts=[r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_stock_without_movement']
+        self.assertEqual(len(facts),202)
+        self.assertEqual(len({r['product_id'] for r in facts}),202)
+        review=final['strategy_review']
+        self.assertTrue(review['hub1_native_idle_catalog']['catalog_complete'])
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('Номенклатура без датированных движений',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+
     def test_complete_movement_checkpoint_retries_missing_product_enrichment(self):
         import json
         from datetime import date,timedelta
