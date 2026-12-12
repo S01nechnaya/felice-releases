@@ -184,6 +184,41 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('1.4737',rendered.stdout)
         self.assertNotIn('Warning',rendered.stderr)
 
+    def test_native_management_current_headings_from_exact_schema(self):
+        from test_entity30_reader import SQLiteSession
+        import json,subprocess
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.con.executescript("""
+            CREATE TABLE app_entity_25(id INTEGER PRIMARY KEY,field_220 TEXT);
+            CREATE TABLE app_entity_26(id INTEGER PRIMARY KEY,parent_item_id INTEGER,field_224 TEXT);
+            CREATE TABLE app_entity_31(id INTEGER PRIMARY KEY,field_314 TEXT,field_306 TEXT);
+            CREATE TABLE app_entity_33(id INTEGER PRIMARY KEY,field_329 TEXT);
+            INSERT INTO app_entity_25 VALUES(25,'Группа <тест>');
+            INSERT INTO app_entity_26 VALUES(26,25,'Подгруппа тест');
+            INSERT INTO app_entity_31 VALUES(801,'91','101');
+            INSERT INTO app_entity_33 VALUES(91,'Поставщик тест');
+        """)
+        db.movement(1,'4','153','8',frm=None,dest='101')
+        db.link(1,801)
+        db.movement(2)
+        result=self._run_native_inventory_management(db)
+        review=result['strategy_review']
+        signal=next(s for s in review['hub1_native_product_warehouse_signals'] if s['warehouse']=='ЮГ')
+        self.assertEqual(signal['supplier_receipts'][0]['supplier_name'],'Поставщик тест')
+        self.assertEqual(signal['supplier_receipts'][0]['receipt_units_observed'],'8')
+        self.assertEqual(signal['sale_issue_units_observed'],'2')
+        group=next(g for g in review['hub1_native_group_totals'] if g['subcategory_id']=='26')
+        self.assertEqual((group['category_name'],group['subcategory_name']),
+                         ('Группа <тест>','Подгруппа тест'))
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        for expected in ('Поставщик тест (ID 91)','Группа &lt;тест&gt; (ID 25)','Подгруппа тест (ID 26)'):
+            self.assertIn(expected,rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+        self.assertNotIn('<тест>',rendered.stdout)
+
     def test_idle_catalog_native_dispatch_validation_and_php_card(self):
         from test_entity30_reader import SQLiteSession
         import json,subprocess
