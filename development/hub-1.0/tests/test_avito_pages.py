@@ -127,9 +127,7 @@ CREATE TABLE hub_avito_metric_coverage(
             (aid, day, metric, value, 'complete', origin, '2026-11-25T05:00:00Z',
              42, 'complete', json.dumps(proof)))
 
-    def test_native_digest_dispatch_history_13_to_58_with_partial_detail(self):
-        import agent_management as management
-        import subprocess
+    def seed_comparison(self):
         self.con.executescript('''
 CREATE TABLE hub_accounts(id INTEGER PRIMARY KEY, source_code TEXT, external_id TEXT, name TEXT, enabled INTEGER);
 INSERT INTO hub_accounts VALUES(27,'avito','synthetic-selected','Фабрика мебели',1);
@@ -145,9 +143,14 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
             for metric, value in (('views', 10), ('contacts', 1), ('favorites', 0)):
                 self.add_cell(701, day, metric, value)
                 self.add_cell(999, day, metric, 1000, 28, 'foreign')
-        request = dict(self.scope, periods=[{'from':'2026-11-09','to':'2026-11-10'},
+        return dict(self.scope, periods=[{'from':'2026-11-09','to':'2026-11-10'},
                                            {'from':'2026-11-23','to':'2026-11-24'}],
-                       no_state_save=True)
+                    no_state_save=True)
+
+    def test_native_digest_dispatch_history_13_to_58_with_partial_detail(self):
+        import agent_management as management
+        import subprocess
+        request = self.seed_comparison()
         actor = management._issue_digest_principal(
             {'enabled': 1, 'capability': 'analytics_reports', 'autonomy_level': 1,
              'require_approval': 0, 'constraints_json': {'management_domains':['avito']}},
@@ -186,6 +189,102 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         self.assertTrue(cards, output.stdout)
         self.assertTrue(all(not p['can_execute'] for p in cards.values()))
         self.assertTrue(any(str(p['object_id'])=='701' for p in cards.values()))
+
+
+    def test_user_broker_history_13_to_58_with_partial_detail(self):
+        from copy import deepcopy
+        import agent_management as management
+        import agent_capabilities as capabilities
+        import agent_management_readers as readers
+        request = self.seed_comparison()
+        actor = {'user_id':9,'is_admin':False,
+                 'permissions':{'layer_avito':True,'agent_analytics':True},
+                 'allowed_sources':['avito'],
+                 'allowed_accounts':{'avito':[{'account_id':27,'account_external_id':'synthetic-selected'}]}}
+        totals = {'2026-11-09':13,'2026-11-23':58}
+        calls = []
+        def broker(req):
+            calls.append(deepcopy(req))
+            self.assertTrue(req['saved_only'])
+            self.assertFalse(req['allow_api'])
+            args = {'source':'avito','scope_kind':'account','periods':deepcopy(req['periods']),
+                    'metrics':list(req['requested_metrics']),'account_id':req['account_id'],
+                    'account_external_id':req['account_external_id']}
+            def provider(query):
+                payload = {k:v for k,v in query.items() if k not in ('periods','metrics')}
+                payload.update(requested_periods=deepcopy(query['periods']),
+                    actual_periods=deepcopy(query['periods']), metrics=[],checks=[],read_only=True,
+                    limitations=[],pagination={'status':'complete','pages_read':1},
+                    freshness={'status':'known','observed_at':'2026-12-04T06:00:00Z',
+                               'saved_at':'2026-12-03T03:00:00Z','timestamp_timezone':'UTC'})
+                for period in query['periods']:
+                    contacts = totals[period['from']]
+                    expected = readers.days(period)
+                    for name in query['metrics']:
+                        value = contacts * {'contacts':1,'views':10,'spend':20}.get(name,1)
+                        payload['metrics'].append({'name':name,'period':dict(period),'state':'value',
+                            'value':value,'reliability':'confirmed','provenance':'hub_metrics_daily',
+                            'coverage':{'observed_dates':expected,'missing_dates':[],'metric_complete':True},
+                            'pagination':{'status':'complete','pages_read':1},'limitations':[]})
+                return payload
+            envelope = capabilities.execute('avito.metrics_quality',args,actor,args,
+                                            {'avito.metrics_quality':provider})
+            self.assertIn(envelope['status'],('ok','partial'),envelope)
+            return '999999 — не доказательство', {'tool_results':[envelope],'api_calls':0}
+        normalized = management.scope_for_request(request)
+        before = self.con.total_changes
+        result = management.run_management(self.con,request,'Почему изменилось число обращений Авито?',
+            actor,{'avito.metrics_quality':broker},context={'no_state_save':True,
+                'budget':{'max_rows':8,'max_queries':80,'per_query_rows':3}})
+        self.assertEqual(self.con.total_changes,before)
+        self.assertEqual(len(calls),2)
+        self.assertTrue(all(c['account_id']==27 for c in calls))
+        self.assertEqual(management.validate_execution(result,normalized,9),[])
+        self.assertEqual(len(result['evidence']['raw_broker']),2)
+        self.assertEqual(result['validation_errors'],[],result.get('answer'))
+        detail = next(s for s in result['execution']['steps'] if s['capability']=='avito.item_metrics_saved')
+        self.assertTrue(detail['truncated'],detail)
+        contacts = [m for m in result['evidence']['metrics']
+                    if m['name']=='contacts' and m.get('object_id') is None]
+        self.assertEqual([(m['state'],m['value']) for m in contacts],
+                         [('confirmed',13),('confirmed',58)])
+        self.assertTrue(all(m['account_id']==27 for m in result['evidence']['metrics']))
+        self.assertIn('13 → 58',result['answer'])
+        self.assertNotIn('999999',result['answer'])
+        self.assertTrue(all(m['state']!='confirmed' for m in result['evidence']['metrics'] if m.get('object_id')))
+
+    def test_native_ranked_project_uses_observed_loss_and_php_card(self):
+        import agent_management as management
+        import subprocess
+        request = self.seed_comparison()
+        self.con.execute("INSERT INTO hub_avito_items VALUES(27,902,'Кухня на заказ в Уфе недорого','active','')")
+        for day, contacts in [('2026-11-09',4),('2026-11-10',4),('2026-11-23',0),('2026-11-24',1)]:
+            for metric,value in [('views',20),('contacts',contacts),('favorites',0)]:
+                self.add_cell(902,day,metric,value)
+        actor = management._issue_digest_principal(
+            {'enabled':1,'capability':'analytics_reports','autonomy_level':1,
+             'require_approval':0,'constraints_json':{'management_domains':['avito']}},
+            [{'id':27,'source_code':'avito','external_id':'synthetic-selected'}])
+        normalized = management.scope_for_request(request)
+        result = management.run_management(self.con,request,'Почему изменилось число обращений Авито?',
+            actor,{},context={'no_state_save':True,'budget':{'max_rows':200,'max_queries':80,'per_query_rows':3}})
+        self.assertEqual(result['validation_errors'],[],result.get('answer'))
+        self.assertEqual(management.validate_execution(result,normalized,'service:management_digest'),[])
+        review = result['strategy_review']
+        project = next(p for p in review['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(project['hub1_proposal']['object_id'],'902')
+        self.assertIn('8 → 1',project['rationale'])
+        metrics = [m['evidence_id'] for m in result['evidence']['metrics']
+                   if m['name']=='contacts' and m.get('object_id')=='902']
+        self.assertEqual(len(metrics),2)
+        self.assertTrue(set(metrics)<=set(project['hub1_proposal']['evidence_refs']))
+        case={'scope':normalized,'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        output=subprocess.run(['php','-r',
+            'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',
+            str(php)],input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        cards=json.loads(output.stdout)
+        self.assertTrue(any(str(p['object_id'])=='902' and not p['can_execute'] for p in cards.values()))
 
 
 if __name__ == '__main__':

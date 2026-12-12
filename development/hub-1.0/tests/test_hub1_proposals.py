@@ -93,6 +93,63 @@ class ProposalsTests(unittest.TestCase):
         self.assertEqual(len(seen),1)
         self.assertEqual(seen[0][0],'hub1_avito_title_variant')
         self.assertIn('label',result1['priorities'][0])
+    def _compared_avito(self):
+        r = result(records=[avito(oid='101', id='listing-101'), avito(oid='902', id='listing-902')])
+        periods = [{'from':'2026-11-09','to':'2026-11-10'}, {'from':'2026-11-23','to':'2026-11-24'}]
+        r['execution']['request_scope']['periods'] = periods
+        metrics = []
+        for oid, totals in [('101', (5,4)), ('902',(8,1))]:
+            for i, (period, value) in enumerate(zip(periods, totals)):
+                metrics.append(dict(name='contacts', object_id=oid, source='avito', account_id=11,
+                    account_external_id='factory', period=period, value=value, state='confirmed',
+                    definition_id='avito.item.contacts', unit='count', is_partial_sum=False,
+                    coverage={'complete':True,'expected_days':2,'observed_days':2},
+                    provenance={'kind':'saved_item_metric_proof','table':'hub_avito_item_metric_coverage'},
+                    source_proof={'kind':'avito_item_cells'}, evidence_id=f'metric-{oid}-{i}'))
+        r['evidence']['metrics'] = metrics
+        return r
+
+    def test_avito_ranks_observed_contact_loss_not_first_id(self):
+        r = self._compared_avito()
+        got = h.enhance_proposals({'priorities':[]}, r)['priorities'][0]
+        self.assertEqual(got['hub1_proposal']['object_id'],'902')
+        self.assertEqual(got['hub1_proposal']['evidence_refs'],
+                         ['listing-902','metric-902-0','metric-902-1'])
+        self.assertIn('8 → 1',got['rationale'])
+        self.assertIn('полный рейтинг аккаунта не доказан',got['rationale'])
+        self.assertIn('не доказывает',got['rationale'])
+        self.assertFalse(got['can_execute'])
+        r['evidence']['records'].reverse()
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal'],
+                         got['hub1_proposal'])
+
+    def test_avito_does_not_rank_missing_or_foreign_or_duplicate_comparison(self):
+        for mode in ('partial','foreign','duplicate','overlap','unequal','no_metrics'):
+            with self.subTest(mode=mode):
+                r = self._compared_avito()
+                metrics = r['evidence']['metrics']
+                if mode == 'partial':
+                    metrics[2]['is_partial_sum'] = True
+                    metrics[0]['state'] = 'unverified'
+                elif mode == 'foreign':
+                    metrics[2]['account_external_id'] = 'foreign'
+                    metrics[0]['account_id'] = 999
+                elif mode == 'duplicate':
+                    metrics.extend([dict(metrics[0]), dict(metrics[2])])
+                elif mode == 'overlap':
+                    r['execution']['request_scope']['periods'][1]['from'] = '2026-11-10'
+                elif mode == 'unequal':
+                    r['execution']['request_scope']['periods'][1]['to'] = '2026-11-25'
+                elif mode == 'no_metrics':
+                    metrics.clear()
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
+    def test_avito_duplicate_listing_snapshot_not_used(self):
+        r = self._compared_avito()
+        r['evidence']['records'].append(avito(oid='902',id='duplicate'))
+        p = h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['object_id'],'101')
+
     def test_direct_is_exact_campaign_with_config_diff(self):
         r=result('direct',[direct(),binding(),settings()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)

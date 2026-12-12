@@ -162,6 +162,49 @@ def _proposal(scope: dict, *, code: str, object_id: str, title: str, rationale: 
     return base
 
 
+def _avito_contact_comparison(result: dict, scope: dict, object_id: str) -> tuple | None:
+    """Compare only complete, separately evidenced, equal non-overlapping windows."""
+    periods = scope.get('periods') or []
+    if len(periods) != 2 or not all(isinstance(p, dict) for p in periods):
+        return None
+    try:
+        ordered = sorted(periods, key=lambda p: p['from'])
+        starts = [date.fromisoformat(p['from']) for p in ordered]
+        ends = [date.fromisoformat(p['to']) for p in ordered]
+    except (ValueError, KeyError, TypeError):
+        return None
+    duration = (ends[0] - starts[0]).days + 1
+    if duration <= 0 or duration != (ends[1] - starts[1]).days + 1 or ends[0] >= starts[1]:
+        return None
+    values, refs = [], []
+    for period in ordered:
+        candidates = [m for m in (result.get('evidence') or {}).get('metrics', [])
+                      if isinstance(m, dict) and m.get('name') == 'contacts'
+                      and m.get('object_id') == object_id and m.get('period') == period
+                      and m.get('source') == 'avito' and m.get('account_id') == scope['account_id']
+                      and m.get('account_external_id') == scope['account_external_id']]
+        if len(candidates) != 1:
+            return None
+        m = candidates[0]
+        coverage, provenance = m.get('coverage') or {}, m.get('provenance') or {}
+        value = _decimal(m.get('value'))
+        if (m.get('state') != 'confirmed' or m.get('definition_id') != 'avito.item.contacts'
+                or m.get('unit') != 'count' or m.get('is_partial_sum') is not False
+                or coverage.get('complete') is not True
+                or coverage.get('expected_days') != duration or coverage.get('observed_days') != duration
+                or provenance.get('kind') != 'saved_item_metric_proof'
+                or provenance.get('table') != 'hub_avito_item_metric_coverage'
+                or (m.get('source_proof') or {}).get('kind') != 'avito_item_cells'
+                or value is None or value != value.to_integral_value()
+                or not isinstance(m.get('evidence_id'), str) or not m['evidence_id'].strip()):
+            return None
+        values.append(value)
+        refs.append(m['evidence_id'])
+    if len(set(refs)) != 2:
+        return None
+    return values[0], values[1], refs
+
+
 def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = _evidence(result, scope, 'listing')
     choices: list[tuple[str,dict,str]] = []
@@ -183,16 +226,42 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         choices.append((object_id, r, new))
     if not choices:
         return None
-    # No claim of "worst" item: ordering is deterministic when per-item coverage is partial.
-    object_id, record, new = sorted(choices, key=lambda x: x[0])[0]
+    # A duplicate listing snapshot is not a unique before-state.
+    unique = [c for c in choices if sum(str(r['data'].get('item_id') or r.get('object_id') or '') == c[0]
+                                        for r in records) == 1]
+    observed = []
+    for c in unique:
+        comparison = _avito_contact_comparison(result, scope, c[0])
+        if comparison and comparison[0] > comparison[1]:
+            observed.append((comparison[0] - comparison[1], c, comparison))
+    rationale = ('В сохранённом названии конкретного объявления употреблено единственное число. '
+                 'Предлагается редакционный вариант с общепринятой формулировкой «Кухни на заказ». '
+                 'Влияние на обращения пока не установлено.')
+    metric_refs = []
+    if observed:
+        # Absolute lost contacts, not an arbitrary item ID. Never claim a
+        # complete ranking of the account: only comparable observed candidates.
+        loss, (object_id, record, new), (before_count, after_count, metric_refs) = min(
+            observed, key=lambda x: (-x[0], x[1][0]))
+        rationale = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
+                     f'{before_count} → {after_count} (−{loss}). '
+                     f'Наибольшая наблюдаемая потеря среди {len(observed)} кандидатов с падением '
+                     'и подходящим заголовком; полный рейтинг аккаунта не доказан. '
+                     'Падение не доказывает, что его вызвал заголовок. ') + rationale
+    elif len(unique) == 1:
+        object_id, record, new = unique[0]
+        rationale = ('Единственный наблюдаемый подходящий вариант, без сравнительного ранга. '
+                     + rationale)
+    else:
+        # Several editorial candidates without comparable decline do not
+        # justify an arbitrary supposedly highest-priority object.
+        return None
     old = _safe_text(record['data']['title'], 128)
     return _proposal(scope, code='hub1_avito_title_variant', object_id=object_id,
         title=f'Авито, объявление {object_id}: подготовить вариант заголовка «{new}»',
-        rationale='В сохранённом названии конкретного объявления употреблено единственное число. '
-                  'Предлагается редакционный вариант с общепринятой формулировкой «Кухни на заказ». '
-                  'Влияние на обращения пока не установлено.',
+        rationale=rationale,
         before={'title': old}, after={'title': new},
-        evidence=[record['evidence_id']], expected_kpi='account_contacts',
+        evidence=[record['evidence_id']] + metric_refs, expected_kpi='account_contacts',
         pending_checks=['Сверить актуальный заголовок и категорию в выбранном аккаунте',
                         'Подтвердить изменение отдельно; измерить обращения в сопоставимых периодах'],
         draft=draft)
