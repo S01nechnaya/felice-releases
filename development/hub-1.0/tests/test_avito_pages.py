@@ -532,6 +532,25 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         self.assertEqual(card['before'],{'status':'old'})
         self.assertEqual(card['after'],{'status':'active'})
         self.assertFalse(card['can_execute'])
+        # Render the actual existing project view rather than just its JSON
+        # projection. This isolated PHP process has no CRM connection.
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_project_cards.php'
+        intent=Path(CANDIDATE)/'felice_hub/classes/hub_v100/execution_intent.php'
+        rendered=subprocess.run(['php','-r',
+            'function felice080_e($s){return htmlspecialchars((string)$s,ENT_QUOTES,"UTF-8");}'
+            'require_once $argv[1];require_once $argv[2];'
+            '$mc=json_decode(stream_get_contents(STDIN),true);$mc["id"]=1;$jobId=1;'
+            '$projects=felice_hub1_case_projects($mc);'
+            'if(FeliceHub1ExecutionIntent::change(reset($projects))!==null)exit(8);'
+            'require $argv[3];',
+            str(php),str(intent),str(view)],input=json.dumps(case,ensure_ascii=False),
+            text=True,capture_output=True,check=True)
+        self.assertIn('На момент анализа',rendered.stdout)
+        self.assertIn('Неактивно (сохранённый статус: old)',rendered.stdout)
+        self.assertIn('Активно — только после проверки и отдельного решения',rendered.stdout)
+        self.assertIn('Ручной проект.',rendered.stdout)
+        self.assertNotIn('hub1_direct_execute_confirm',rendered.stdout)
+
 
 
 if __name__ == '__main__':
