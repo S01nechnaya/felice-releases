@@ -156,3 +156,25 @@ def verify_yandex_import_lifecycle(t):
         t.assertIsNone(connection('yandex_direct_live_api')['last_error'])
         # All report calls used only the replaced transport and selected counter.
         t.assertTrue(any(x[0]=='goals' for x in calls))
+
+        # The same imported campaign rows must now be usable by the account reader.
+        import agent_management_readers as readers
+        import agent_hub1_strategy as strategy
+        sc={'domain':'direct','source':'yandex_direct','account_id':77,'account_external_id':'direct-77',
+            'objects':[],'counter_ids':['701'],'goal_ids':[],
+            'periods':[{'from':a,'to':a},{'from':b,'to':b}]}
+        session=readers.ReadSession(con,budget={'max_rows':200,'max_queries':30,'per_query_rows':100})
+        saved=readers.direct_metrics(session,sc)
+        metrica_saved=readers.metrica_metrics(session,sc)
+        cv=[m for m in saved['metrics'] if m['name']=='conversions']
+        t.assertEqual([m['value'] for m in cv],[0,1.25])
+        t.assertTrue(all(m['coverage']['saved_calendar_complete'] for m in cv))
+        t.assertTrue(all(not m['coverage']['complete'] for m in cv))
+        evidence={'execution':{'request_scope':sc,'scope_hash':'native-import','steps':[]},
+                  'evidence':{'metrics':saved['metrics']+metrica_saved['metrics'],'records':[]}}
+        draft=lambda *args: {'code':args[0],'status':'draft'}
+        review=strategy.build(evidence,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        t.assertIn('0 → 1.25 (+1.25)',review['headline'])
+        t.assertIn('0 → 16 (+16)',review['headline'])
+        t.assertNotIn('verified_direct_contacts',review)
+        t.assertEqual(len(rows()[0]),2)

@@ -108,6 +108,64 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
     metric['is_partial_sum']=bool(cut or invalid or len(observed)!=len(expected))
 
 
+def fill_direct_account_days(session, scope, rows, cut):
+    """Use campaign observations only for days without an explicit account row.
+
+    Aggregate in SQL before applying the existing bounded read, not across a
+    truncated page of campaigns. Never store another copy of the totals.
+    """
+    if cut or scope.get('objects'):
+        return rows, cut
+    wanted=set()
+    for period in scope['periods']:
+        p=_period(period)
+        if p is None:
+            return rows, cut
+        wanted.update((date.fromisoformat(p[0])+timedelta(days=i)).isoformat()
+                      for i in range(_days(p)))
+    missing=sorted(wanted-{str(row.get('metric_date'))[:10] for row in rows})
+    if not missing:
+        return rows, cut
+    # The source columns are numeric in the native Direct schema. Reject a
+    # duplicate or unidentified campaign rather than inflating its day.
+    identity="COUNT(*)=COUNT(DISTINCT scope_external_id) AND MIN(scope_external_id)<>''"
+    fields=('impressions','clicks','spend','conversions')
+    measures=','.join(f'CASE WHEN {identity} AND COUNT({f})=COUNT(*) AND MIN({f})>=0 '
+                      f'THEN SUM({f}) ELSE NULL END AS {f}' for f in fields)
+    saved, bounded=session.query(
+        'SELECT metric_date,COUNT(*) AS campaign_rows,'+measures+
+        ',CASE WHEN COUNT(source_updated_at)=COUNT(*) THEN MIN(source_updated_at) ELSE NULL END AS source_updated_at'
+        ',CASE WHEN COUNT(updated_at)=COUNT(*) THEN MIN(updated_at) ELSE NULL END AS updated_at'
+        ' FROM hub_metrics_daily WHERE source_code=%s AND account_external_id=%s AND scope_type=%s'
+        ' AND metric_date IN ('+','.join(['%s']*len(missing))+') GROUP BY metric_date ORDER BY metric_date',
+        ['yandex_direct',scope['account_external_id'],'campaign']+missing,
+        label='direct_account_campaign_days')
+    # No account-day replacement even when the explicit measurement is NULL.
+    derived=[dict(row,scope_type='account',scope_external_id=scope['account_external_id'],
+                  account_external_id=scope['account_external_id'],
+                  provenance='hub1_saved_campaign_day_sum') for row in saved]
+    return sorted(list(rows)+derived,key=lambda row:str(row.get('metric_date'))), bool(bounded)
+
+
+def mark_direct_account_aggregate(metrics, rows):
+    for metric in metrics:
+        p=_period(metric.get('period'))
+        if p is None:
+            continue
+        selected=[r for r in rows if p[0]<=str(r.get('metric_date'))[:10]<=p[1]]
+        derived=[str(r['metric_date'])[:10] for r in selected
+                 if r.get('provenance')=='hub1_saved_campaign_day_sum']
+        if not derived:
+            continue
+        metric['provenance']=dict(metric.get('provenance') or {},
+            kind='saved_table_with_campaign_day_sums', derived_dates=sorted(derived))
+        metric['coverage']=dict(metric.get('coverage') or {}, derived_campaign_dates=sorted(derived))
+        metric['limitations']=list(metric.get('limitations') or [])+[
+            'В дни без строки аккаунта — сумма сохранённых кампаний; полнота списка кампаний и импорта не доказана.']
+        metric['is_partial_sum']=bool(metric.get('is_partial_sum') or
+            metric['coverage'].get('observed_days')!=metric['coverage'].get('expected_days'))
+
+
 def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict]:
     """Compare equal, disjoint windows with complete metric or saved-day coverage.
 
@@ -227,7 +285,8 @@ def append_interim_goals(built: dict, result: dict) -> dict:
            'counter_id':counter or None,'period':{'from':p[0],'to':p[1]},
            'observed_count':item['value'],'coverage':{
                'expected_days':item['expected'],'observed_days':item['observed'],
-               'partial':partial,'saved_calendar_complete':calendar_complete},
+               'partial':partial,'saved_calendar_complete':calendar_complete,
+               'derived_campaign_dates':cov.get('derived_campaign_dates') or []},
            'status':'partial_observation' if partial else 'stored_goal_observation',
            'definition_id':detail['definition_id'],'is_confirmed_contacts':False,
            'can_execute':False,'label':item['label']})
@@ -242,6 +301,8 @@ def append_interim_goals(built: dict, result: dict) -> dict:
                 if s['coverage']['partial'] else 'по сохранённым данным')
         if s['coverage']['partial'] and s['coverage']['saved_calendar_complete']:
             suffix+='; полнота импорта не доказана'
+        if s['coverage'].get('derived_campaign_dates'):
+            suffix+='; сумма сохранённых кампаний в дни без строки аккаунта'
         p=s['period']
         display.append(f'{name}: {s["observed_count"]} ({p["from"]}—{p["to"]}, {suffix})')
     enhanced=dict(built)

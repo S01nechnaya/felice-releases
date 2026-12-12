@@ -140,7 +140,7 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
     if code.count(anchor) != 1 or '_hub1_mark_saved_daily_counter' in code:
         raise RuntimeError('Published daily reader import changed')
     code = code.replace(anchor, anchor +
-        'from hub1_interim_goals import mark_saved_daily_counter as _hub1_mark_saved_daily_counter\n', 1)
+        'from hub1_interim_goals import mark_saved_daily_counter as _hub1_mark_saved_daily_counter, fill_direct_account_days as _hub1_fill_direct_account_days, mark_direct_account_aggregate as _hub1_mark_direct_account_aggregate\n', 1)
     start = code.index('\ndef _daily_metrics(')
     end = code.index('\ndef ', start + 1)
     body = code[start:end]
@@ -150,6 +150,18 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
     body = body.replace(tail,
         '                _hub1_mark_saved_daily_counter(metrics[-1], selected, period, field, prefix, cut)\n'
         + tail, 1)
+    code = code[:start] + body + code[end:]
+    start = code.index('\ndef direct_metrics(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    anchor = '    metrics = _daily_metrics(rows, scope,'
+    tail = '    return result(rows, metrics=metrics, truncated=cut,'
+    if body.count(anchor)!=1 or body.count(tail)!=1:
+        raise RuntimeError('Published Direct daily reader changed')
+    body = body.replace(anchor,
+        "    if not scope['objects']:\n        rows, cut = _hub1_fill_direct_account_days(session, scope, rows, cut)\n"+anchor, 1)
+    body = body.replace(tail,
+        "    if not scope['objects']:\n        _hub1_mark_direct_account_aggregate(metrics, rows)\n"+tail, 1)
     reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
 
 

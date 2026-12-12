@@ -981,6 +981,55 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertFalse(any(q['kind']=='metrica_goal_reaches' and q['period']['from']=='2026-11-20'
                              for q in r['interim_marketing_signals']))
 
+
+    def test_native_campaign_daily_fallback_without_double_count(self):
+        import agent_management_readers as readers
+        import agent_hub1_strategy as original
+        from test_entity30_reader import SQLiteSession
+        from test_interim_goals import scope
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.con.executescript("""
+        CREATE TABLE hub_metrics_daily(source_code TEXT, account_external_id TEXT,
+            scope_type TEXT, scope_external_id TEXT, metric_date TEXT,
+            impressions INTEGER, clicks INTEGER, spend NUMERIC, conversions NUMERIC,
+            provenance TEXT, source_updated_at TEXT, updated_at TEXT);
+        INSERT INTO hub_metrics_daily VALUES
+            ('yandex_direct','direct-1','campaign','1','2026-11-20',100,10,50,1.25,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','campaign','2','2026-11-20',200,20,75,0.75,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','campaign','1','2026-11-21',100,10,50,100,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','account','direct-1','2026-11-21',100,10,50,0,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','campaign','1','2026-11-22',100,10,50,3,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','campaign','2','2026-11-23',100,10,50,1,'fixture',NULL,NULL),
+            ('yandex_direct','other','campaign','3','2026-11-20',100,10,50,999,'fixture',NULL,NULL);
+        """)
+        x=scope();sc=x['execution']['request_scope']
+        sc.update(objects=[],periods=[{'from':'2026-11-20','to':'2026-11-21'},
+                                      {'from':'2026-11-22','to':'2026-11-23'}])
+        def build():
+            session=readers.ReadSession(db.con,budget={'max_rows':200,'max_queries':30,'per_query_rows':100})
+            result=readers.direct_metrics(session,sc)
+            x['execution'].update(scope_hash='campaign-fallback',steps=[])
+            x['evidence'].update(metrics=result['metrics'],records=[])
+            draft=lambda *args: {'code':args[0],'status':'draft'}
+            return result,original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        before=db.con.total_changes
+        result,review=build()
+        self.assertEqual(db.con.total_changes,before)
+        conversions=[m for m in result['metrics'] if m['name']=='conversions']
+        self.assertEqual([m['value'] for m in conversions],[2,4])
+        self.assertEqual(conversions[0]['coverage']['derived_campaign_dates'],['2026-11-20'])
+        self.assertFalse(conversions[0]['coverage']['complete'])
+        self.assertIn('2 → 4 (+2)',review['headline'])
+        self.assertIn('сумма сохранённых кампаний',review['headline'])
+        self.assertNotIn('verified_direct_contacts',review)
+        db.con.execute("UPDATE hub_metrics_daily SET conversions=NULL WHERE scope_type='account'")
+        _,review=build()
+        self.assertNotIn('interim_marketing_comparisons',review)
+        db.con.execute("UPDATE hub_metrics_daily SET conversions=0 WHERE scope_type='account'")
+        db.con.execute("INSERT INTO hub_metrics_daily SELECT * FROM hub_metrics_daily WHERE scope_external_id='2' AND metric_date='2026-11-20'")
+        _,review=build()
+        self.assertNotIn('interim_marketing_comparisons',review)
+
     def test_native_entity30_reader_uses_existing_readsession(self):
         from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
         import agent_management_readers as old
