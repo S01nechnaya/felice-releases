@@ -70,6 +70,8 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
             ('direct.saved.account','conversions'),
             ('direct.saved.campaign','conversions'),
             ('direct.saved.campaign','spend'),
+            ('direct.saved.campaign','impressions'),
+            ('direct.saved.campaign','clicks'),
             ('metrica.saved.counter','goal_reaches'),
             ('metrica.saved.goal','reaches')}:
         return
@@ -90,7 +92,7 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
         raw=row.get(field)
         if raw is None or raw=='':
             continue
-        v=_counter_decimal(raw, integral=field in ('goal_reaches','reaches'))
+        v=_counter_decimal(raw, integral=field in ('goal_reaches','reaches','impressions','clicks'))
         if v is None:
             invalid=True
             break
