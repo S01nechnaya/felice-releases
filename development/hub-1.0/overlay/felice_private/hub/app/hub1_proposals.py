@@ -407,6 +407,11 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         camp = _safe_text(data.get('campaign_name'), 160)
         if not cid or str(rec.get('object_id') or '') != cid or not query or not KITCHEN_CAMPAIGN.search(camp) or not UNWANTED_FITTINGS.search(query):
             continue
+        # A query mentioning kitchens as well as fittings may be a genuine
+        # kitchen order (or a fittings-only search). The saved phrase alone
+        # does not resolve that intent: do not propose excluding it by default.
+        if KITCHEN_CAMPAIGN.search(query):
+            continue
         if not _on_requested_days(rec, scope):
             continue
         selected = {str(x) for x in (scope.get('objects') or [])}

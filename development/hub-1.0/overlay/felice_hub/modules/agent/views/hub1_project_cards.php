@@ -82,10 +82,22 @@ if($hub1Projects):
             '. Списание не относится к объявлению как доказанная стоимость. Текущая услуга неизвестна.';
         $hub1After='Подготовить ручную проверку применимости услуги, текущих подключений и цены. Стоимость нового подключения неизвестна; лимит не согласован.';
     }
-    if($hub1Project['source']==='yandex_direct'&&is_array($hub1Project['before']['negative_keywords']??null)&&is_array($hub1Project['after']['negative_keywords']??null)){
-        $hub1Before='Минус-фраз сейчас: '.count($hub1Project['before']['negative_keywords']);
-        $hub1Diff=array_values(array_diff($hub1Project['after']['negative_keywords'],$hub1Project['before']['negative_keywords']));
-        $hub1After=count($hub1Diff)===1?'Добавить минус-фразу: '.$hub1Diff[0]:$hub1After;
+    // Do not hide existing exclusions or describe a replacement/removal as
+    // an append. The administrator must see the actual full proposed diff.
+    $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&
+        is_array($hub1Project['before']['negative_keywords']??null)&&
+        is_array($hub1Project['after']['negative_keywords']??null);
+    if($hub1DirectNegatives){
+        $old=$hub1Project['before']['negative_keywords'];
+        $new=$hub1Project['after']['negative_keywords'];
+        if(array_is_list($old)&&array_is_list($new)&&count($new)===count($old)+1&&
+            array_slice($new,0,count($old))===$old&&is_string($new[count($old)])&&
+            !in_array($new[count($old)],$old,true)&&
+            array_keys($hub1Project['before'])===['negative_keywords']&&
+            array_keys($hub1Project['after'])===['negative_keywords']){
+            $hub1Before='Минус-фраз сейчас: '.count($old)."\n".$hub1Before;
+            $hub1After='Добавить минус-фразу: '.$new[count($old)]."\n".$hub1After;
+        }
     }
 ?>
 <div class="felice-hub1-project-card" data-hub1-project-id="<?php echo felice080_e($hub1Id); ?>">
@@ -101,6 +113,7 @@ if($hub1Projects):
    <div><strong><?php echo in_array($hub1Project['source'],['yandex_direct','avito'],true)?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
+  <?php if($hub1DirectNegatives):?><p class="text-muted">Сверьте актуальный список минус-фраз, смысл запроса и синтаксис Директа. Проект не подтверждает экономию или изменение числа обращений. Применение требует отдельного согласования точного изменения.</p><?php endif;?>
   <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
   <?php if($hub1PromotionQuote):?><p class="text-muted">Ручной проект. Получить актуальную цену, срок и лимит. Ничего не подключается и не оплачивается; отдельное согласование точного действия обязательно.</p><?php endif;?>
   <?php if($hub1CrossReview):?><p class="text-muted"><?php echo felice080_e((string)($hub1Project['ranking_basis']['risk_note']??''));?> <?php echo felice080_e((string)($hub1Project['ranking_basis']['cost_note']??''));?></p><?php endif;?>

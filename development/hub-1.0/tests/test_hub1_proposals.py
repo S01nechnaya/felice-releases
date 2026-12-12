@@ -312,6 +312,22 @@ class ProposalsTests(unittest.TestCase):
         self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(raw='["петли для мебели купить"]'),binding()])),{'priorities':[]})
     def test_direct_no_exclusion_because_zero_conversions_only(self):
         q=direct(query='кухни на заказ'); self.assertEqual(h.enhance_proposals({'priorities':[]},result('direct',[q,settings(),binding()])),{'priorities':[]})
+    def test_direct_mixed_kitchen_intent_does_not_create_exclusion(self):
+        for phrase in ('кухня на заказ с петлями', 'заказать кухню с доводчиками',
+                       'петли для кухни'):
+            with self.subTest(phrase=phrase):
+                q=direct(query=phrase,spend='99999')
+                r=result('direct',[q,settings(),binding()])
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+        # A high-spend ambiguous phrase must not displace a specific fittings
+        # query from the same authorized kitchen campaign.
+        r=result('direct',[direct(query='кухня на заказ с петлями',id='mixed',spend='99999'),
+                           direct(id='clear',spend='5.50'),settings(),binding()])
+        p=h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['after']['negative_keywords'][-1],'петли для мебели купить')
+        self.assertIn('clear',p['evidence_refs'])
+        self.assertNotIn('mixed',p['evidence_refs'])
+
     def test_direct_selected_campaign_restriction(self):
         self.assertNotIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},result('direct',[direct(),settings(),binding()],objects=['c-other'])))
     def test_direct_campaign_name_must_indicate_kitchen(self):

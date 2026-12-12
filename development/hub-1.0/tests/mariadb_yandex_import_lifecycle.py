@@ -217,6 +217,64 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual(str(binding['data']['counter_id']),'701')
         t.assertEqual(binding['data']['site'],'https://kitchen.felice.ru')
 
+        # Persist an ordinary owned case and run its actual queued follow-up
+        # through the existing worker. Render the saved question and its
+        # normalized case with the same PHP route used for Avito.
+        import agent_management_cases as cases
+        import agent_management_host as host
+        import subprocess
+        from pathlib import Path
+        checkpoint=t.start_job(90)
+        owned=management.run_management(con,dict(request,no_state_save=False),
+            'Проверь поисковые запросы кухни и сравни показатели рекламы.',
+            actor,{},context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},
+            checkpoint=checkpoint)
+        t.assertEqual(management.validate_execution(owned,scope,1),[])
+        t.finish_job(90)
+        case=cases.save_analysis(con,1,90,owned,{'mode':'saved_only'})
+        jid=91
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        observations=rows()
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],scope,1),[])
+        saved_project=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities']
+                           if p.get('hub1_proposal'))
+        t.assertEqual(saved_project['proposal_id'],project['proposal_id'])
+        t.assertEqual(saved_project['before'],project['before'])
+        t.assertEqual(saved_project['after'],project['after'])
+        t.assertFalse(saved_project['can_execute'])
+        t.assertEqual(rows(),observations)
+        script=Path(__file__).with_name('php_cross_review_lifecycle.php')
+        def render(owner):
+            output=subprocess.run(['php',str(script),str(t.php_fixture_root),'render_native'],
+                input=json.dumps({'job_id':jid,'uid':owner,'admin':True,'csrf':'fixture-csrf'},ensure_ascii=False),
+                text=True,capture_output=True,check=True)
+            t.assertNotIn('render fallback',output.stderr)
+            return output.stdout
+        page=render(1)
+        t.assertIn('Яндекс Директ · Объект 501',page)
+        t.assertIn('Минус-фраз сейчас: 1',page)
+        t.assertIn('шкафы бесплатно',page)
+        t.assertIn('Добавить минус-фразу: петли для мебели купить',page)
+        t.assertIn('data-hub1-review-form',page)
+        t.assertIn('name="hub1_proposal_id" value="'+saved_project['proposal_id']+'"',page)
+        t.assertNotIn('name="agent_action" value="hub1_direct_execute_confirm"',page)
+        t.assertEqual(render(2),'')
+        t.assertEqual(rows(),observations)
+
         # Explicit campaign and goal request: two individual goals remain
         # separate; neither the counter total nor an account total is used.
         chosen=dict(request,objects=['501'],goal_ids=['1','16'])
