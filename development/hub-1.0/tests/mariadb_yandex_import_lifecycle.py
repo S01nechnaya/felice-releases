@@ -61,15 +61,16 @@ def verify_yandex_import_lifecycle(t):
               "(77,702,0,'Not selected','other.example'),(88,703,1,'Foreign','foreign.example')")
     t.execute("INSERT INTO hub_yandex_metrica_daily(metric_date,account_id,counter_id,visits,users,pageviews,bounce_rate,goal_reaches) "
               "VALUES('2026-11-20',88,703,100,100,100,0,100)")
-    state={'bad_direct':False,'bad_query':False,'bad_metrica':False}
+    state={'bad_direct':False,'bad_query':False,'bad_metrica':False,'strategy':'HIGHEST_POSITION','review_strategy':False}
     calls=[]
     def campaigns(token,login):
         t.assertEqual((token,login),('fixture-token','fixture-login'))
-        return [{'Id':501,'Name':'Кухни на заказ — поиск','NegativeKeywords':{'Items':['шкафы бесплатно']},'State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN'}]
+        return [{'Id':501,'Name':'Кухни на заказ — поиск','NegativeKeywords':{'Items':['шкафы бесплатно']},'State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN',
+                 'TextCampaign':{'BiddingStrategy':{'Search':{'BiddingStrategyType':state['strategy']}}}}]
     def direct(token,login,a,b):
         calls.append(('direct',a,b))
         return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
-                f'{a}\t501\t10\t2\t20.50\t0\n'
+                f'{a}\t501\t10\t2\t20.50\t'+('4' if state['review_strategy'] else '0')+'\n'
                 f'{b}\t501\t15\t3\t30.50\t'+('--' if state['bad_direct'] else '1.25')+'\n')
     def queries(token,login,a,b):
         calls.append(('queries',a,b))
@@ -313,6 +314,46 @@ def verify_yandex_import_lifecycle(t):
         t.assertTrue(all(not c['is_confirmed_contacts'] for c in compared))
         t.assertNotIn('verified_direct_contacts',selected['strategy_review'])
         t.assertIn('цель 16',selected['answer'])
+        # A second native campaign observation with an independently saved
+        # mode. Freeze its dates in this fixture, not in product code. The
+        # first observation began before the earlier selected day. No
+        # provider write or budget change.
+        from datetime import date, timedelta
+        old_start=(date.fromisoformat(a)-timedelta(days=2)).isoformat()
+        old_end=a+' 23:59:59'
+        t.execute("UPDATE hub_yandex_campaign_observations SET first_seen_at=%s,last_seen_at=%s "
+                  "WHERE account_id=77 AND campaign_external_id='501'",(old_start+' 00:00:00',old_end))
+        state.update(strategy='AVERAGE_CPA',review_strategy=True)
+        worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        t.execute("UPDATE hub_yandex_campaign_observations SET first_seen_at=%s,last_seen_at=%s "
+                  "WHERE account_id=77 AND campaign_external_id='501' AND strategy_type='AVERAGE_CPA'",
+                  (b+' 12:00:00',b+' 12:00:00'))
+        # Isolate the strategy alternative by making the observed query
+        # ambiguous; the native exclusion path was already tested above.
+        t.execute("UPDATE hub_yandex_search_query_daily SET query_text='кухни и петли' WHERE account_id=77")
+        strategy_request=dict(request,objects=['501'])
+        strategy_scope=management.scope_for_request(strategy_request)
+        before_strategy=rows()
+        review=management.run_management(con,strategy_request,
+            'Сравни режимы кампании 501 и предложи корректировку.',actor,{},
+            context={'no_state_save':True,'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}})
+        t.assertEqual(review['validation_errors'],[],review.get('answer'))
+        t.assertEqual(management.validate_execution(review,strategy_scope,1),[])
+        items=[p for p in review['strategy_review']['priorities'] if p.get('hub1_proposal')]
+        t.assertEqual(len(items),1,review.get('strategy_review'))
+        t.assertEqual(items[0]['code'],'hub1_direct_strategy_review')
+        d=items[0]['hub1_proposal']
+        t.assertEqual(d['before'],{'observed_strategy_type':'AVERAGE_CPA'})
+        t.assertEqual(d['after'],{'strategy_type_to_review':'HIGHEST_POSITION','manual_review_only':True})
+        t.assertFalse(d['can_execute'])
+        t.assertEqual(len(d['evidence_refs']),8)
+        t.assertIn('4 → 1.25',items[0]['rationale'])
+        t.assertEqual(rows(),before_strategy)
+        # Restore the independent advertising comparison fixture before the
+        # following existing site-binding negative test.
+        state.update(strategy='HIGHEST_POSITION',review_strategy=False)
+        worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+
         # Removing the selected site's binding must suppress the proposed
         # exclusion, not suppress the independent saved advertising data.
         t.execute("UPDATE hub_yandex_metrica_counters SET site='other.example' WHERE account_id=77 AND counter_id=701")

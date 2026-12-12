@@ -82,6 +82,16 @@ if($hub1Projects):
             '. Списание не относится к объявлению как доказанная стоимость. Текущая услуга неизвестна.';
         $hub1After='Подготовить ручную проверку применимости услуги, текущих подключений и цены. Стоимость нового подключения неизвестна; лимит не согласован.';
     }
+    $hub1StrategyReview=$hub1Project['source']==='yandex_direct'&&
+        array_keys($hub1Project['before'])===['observed_strategy_type']&&
+        is_string($hub1Project['before']['observed_strategy_type'])&&
+        is_string($hub1Project['after']['strategy_type_to_review']??null)&&
+        ($hub1Project['after']['manual_review_only']??null)===true;
+    if($hub1StrategyReview){
+        $hub1Before='Сохранённое наблюдение режима: '.$hub1Project['before']['observed_strategy_type'];
+        $hub1After='Ручная проверка ранее наблюдавшегося режима: '.$hub1Project['after']['strategy_type_to_review'].
+            '. Точные параметры и лимит бюджета не согласованы.';
+    }
     // Do not hide existing exclusions or describe a replacement/removal as
     // an append. The administrator must see the actual full proposed diff.
     $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&
@@ -113,6 +123,7 @@ if($hub1Projects):
    <div><strong><?php echo in_array($hub1Project['source'],['yandex_direct','avito'],true)?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
+  <?php if($hub1StrategyReview):?><p class="text-muted">Не переключать стратегию по этому наблюдению. Сверьте актуальный режим, цели, географию и бюджет; требуется отдельное решение по точной конфигурации.</p><?php endif;?>
   <?php if($hub1DirectNegatives):?><p class="text-muted">Сверьте актуальный список минус-фраз, смысл запроса и синтаксис Директа. Проект не подтверждает экономию или изменение числа обращений. Применение требует отдельного согласования точного изменения.</p><?php endif;?>
   <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
   <?php if($hub1PromotionQuote):?><p class="text-muted">Ручной проект. Получить актуальную цену, срок и лимит. Ничего не подключается и не оплачивается; отдельное согласование точного действия обязательно.</p><?php endif;?>

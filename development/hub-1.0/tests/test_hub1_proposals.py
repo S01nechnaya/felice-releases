@@ -47,6 +47,67 @@ def result(domain='avito', records=None, **kw):
 
 
 class ProposalsTests(unittest.TestCase):
+    def _strategy_result(self):
+        r=result('direct',[binding(),settings(cid='501')],objects=['501'])
+        r['evidence']['records'][1]['data'].update(state='ON',status='ACCEPTED',campaign_type='TEXT_CAMPAIGN')
+        periods=[{'from':'2026-11-09','to':'2026-11-10'},{'from':'2026-11-23','to':'2026-11-24'}]
+        r['execution']['request_scope']['periods']=periods
+        ev=[]
+        for i,(p,mode) in enumerate(zip(periods,['HIGHEST_POSITION','AVERAGE_CPA'])):
+            first=p['from']+'T12:00:00'
+            last=p['to']+'T12:00:00'
+            e=record('campaign_observation','yandex_direct','hub_yandex_campaign_observations',
+                     ext='direct-1',id=f'obs-{i}',oid='501',campaign_external_id='501',
+                     source_code='yandex_direct',strategy_type=mode,state='ON',status='ACCEPTED',
+                     campaign_type='TEXT_CAMPAIGN',first_seen_at=first,last_seen_at=last)
+            e.update(temporal_kind='observation_interval',observed_from=first,observed_to=last,
+                     causal_claim_verified=False,history_selection_truncated=False)
+            ev.append(e)
+        r['evidence']['events']=ev
+        r['evidence']['metrics']=[
+            dict(definition_id='direct.saved.campaign.'+field,object_id='501',
+                 period=p,source='yandex_direct',account_id=11,account_external_id='direct-1',
+                 state='unverified',unit=unit,value=value,is_partial_sum=False,
+                 coverage={'saved_calendar_complete':True,'expected_days':2,'observed_days':2},
+                 provenance={'kind':'saved_table','table':'hub_metrics_daily'},evidence_id=f'{field}-{i}')
+            for field,unit,values in [('conversions','count',(4,1.25)),('spend','RUB',(20.5,30.5))]
+            for i,(p,value) in enumerate(zip(periods,values))]
+        return r
+
+    def test_direct_strategy_review_is_manual_exact_observed_alternative(self):
+        r=self._strategy_result()
+        p=h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        self.assertEqual(p['code'],'hub1_direct_strategy_review')
+        d=p['hub1_proposal']
+        self.assertEqual(d['object_id'],'501')
+        self.assertEqual(d['before'],{'observed_strategy_type':'AVERAGE_CPA'})
+        self.assertEqual(d['after'],{'strategy_type_to_review':'HIGHEST_POSITION','manual_review_only':True})
+        self.assertEqual(len(d['evidence_refs']),8)
+        self.assertFalse(d['can_execute'])
+        self.assertIn('не доказательство',p['rationale'])
+        self.assertIn('лимит бюджета не установлены',p['rationale'])
+
+    def test_direct_strategy_review_rejects_unproven_or_conflicting_context(self):
+        for mode in ('foreign','truncated','duplicate','interval_conflict','same_strategy',
+                     'partial_cost','duplicate_metric','lower_cost','no_loss','no_site','wrong_object','no_selection'):
+            with self.subTest(mode=mode):
+                r=self._strategy_result()
+                e=r['evidence']['events']
+                m=r['evidence']['metrics']
+                if mode=='foreign': e[1]['account_id']=88
+                if mode=='truncated': e[1]['history_selection_truncated']=True
+                if mode=='duplicate': e.append(dict(e[0],evidence_id='duplicate'))
+                if mode=='interval_conflict': e[1]['observed_from']='2026-11-01T00:00:00'
+                if mode=='same_strategy': e[1]['data']['strategy_type']=e[0]['data']['strategy_type']
+                if mode=='partial_cost': m[3]['coverage']['saved_calendar_complete']=False
+                if mode=='duplicate_metric': m.append(dict(m[0],evidence_id='dup'))
+                if mode=='lower_cost': m[3]['value']=1
+                if mode=='no_loss': m[1]['value']=4
+                if mode=='no_site': r['evidence']['records'][0]['data']['site']='foreign.example'
+                if mode=='wrong_object': e[1]['data']['campaign_external_id']='502'
+                if mode=='no_selection': r['execution']['request_scope']['objects']=[]
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def test_avito_exact_snapshot_produces_concrete_before_after(self):
         r=result(records=[avito()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)

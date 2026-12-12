@@ -69,6 +69,7 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
     if (prefix,field) not in {
             ('direct.saved.account','conversions'),
             ('direct.saved.campaign','conversions'),
+            ('direct.saved.campaign','spend'),
             ('metrica.saved.counter','goal_reaches'),
             ('metrica.saved.goal','reaches')}:
         return

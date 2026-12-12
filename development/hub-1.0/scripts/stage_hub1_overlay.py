@@ -162,6 +162,24 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
         "    if not scope['objects']:\n        rows, cut = _hub1_fill_direct_account_days(session, scope, rows, cut)\n"+anchor, 1)
     body = body.replace(tail,
         "    if not scope['objects']:\n        _hub1_mark_direct_account_aggregate(metrics, rows)\n"+tail, 1)
+    code = code[:start] + body + code[end:]
+    # A saved observation can enclose an entire selected window without
+    # either endpoint falling inside it. Select intervals by overlap, not
+    # endpoint membership. Source start dates remain separate evidence.
+    start = code.index('\ndef direct_history(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    old = "    a, aa = _period_where('first_seen_at', scope['periods'], True)\n    b, ba = _period_where('last_seen_at', scope['periods'], True)\n"
+    new = ("    a = '(' + ' OR '.join('(first_seen_at<%s AND last_seen_at>=%s)' for p in scope['periods']) + ')'\n"
+           "    aa = [v for p in scope['periods'] for v in ((date.fromisoformat(p['to'])+timedelta(days=1)).isoformat(),p['from'])]\n")
+    if body.count(old)!=1 or body.count("a + ' OR ' + b + ' OR ' + c")!=1 or body.count("aa + ba + ca")!=1:
+        raise RuntimeError('Published Direct history interval changed')
+    body = body.replace(old,new,1).replace("a + ' OR ' + b + ' OR ' + c","a + ' OR ' + c",1).replace("aa + ba + ca","aa + ca",1)
+    marker = 'causal_claim_verified=False)'
+    if body.count(marker)!=1:
+        raise RuntimeError('Published Direct history event changed')
+    body = body.replace(marker,'causal_claim_verified=False, history_selection_truncated=bool(cut))',1)
+    body = body.replace("Наблюдения, полностью охватывающие запрошенный период, могут не попадать в выборку границ; полный журнал изменений не подтверждён.", "Интервалы наблюдений пересекаются с выбранными датами; непрерывность режима и полный журнал изменений не подтверждены.")
     reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
 
 

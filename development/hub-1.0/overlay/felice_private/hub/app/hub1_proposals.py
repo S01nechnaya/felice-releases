@@ -7,7 +7,7 @@ when a listing or campaign changed.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -22,6 +22,7 @@ TRUSTED_PROVENANCE = {
     'search_query': 'hub_yandex_search_query_daily',
     'site_binding': 'hub_yandex_metrica_counters',
     'campaign_settings_snapshot': 'hub_yandex_campaign_settings',
+    'campaign_observation': 'hub_yandex_campaign_observations',
 }
 UNWANTED_FITTINGS = re.compile(r'(?iu)(?:^|\W)(?:петл\w*|фурнитур\w*|доводчик\w*|направляющ\w*|ручк\w*\s+для\s+мебели)(?:\W|$)')
 KITCHEN_CAMPAIGN = re.compile(r'кухн', re.I)
@@ -383,6 +384,136 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         draft=draft)
 
 
+def _direct_strategy_candidate(result: dict, scope: dict, site: dict,
+                               settings: dict, draft=None) -> dict | None:
+    """A manual comparison project, not a reconstruction of past settings.
+
+    An observation interval is NOT proof of continuous use or change date.
+    Require two separate, unambiguous snapshots, campaign-level saved-day
+    conversion and cost comparisons, and explicit selected campaign scope.
+    The alternative is a previously observed mode to evaluate, never an
+    executable strategy payload or an instruction to switch.
+    """
+    periods = scope.get('periods') or []
+    selected = {str(x) for x in (scope.get('objects') or [])}
+    if not selected or len(periods) != 2:
+        return None
+    try:
+        ordered = sorted(periods, key=lambda p:p['from'])
+        windows = [(date.fromisoformat(p['from']),date.fromisoformat(p['to'])) for p in ordered]
+    except (ValueError, KeyError, TypeError):
+        return None
+    duration = (windows[0][1]-windows[0][0]).days+1
+    if duration<=0 or duration!=(windows[1][1]-windows[1][0]).days+1 or windows[0][1]>=windows[1][0]:
+        return None
+    evidence = result.get('evidence') or {}
+    events = evidence.get('events') or []
+    metrics = evidence.get('metrics') or []
+    if not isinstance(events,list) or not isinstance(metrics,list):
+        return None
+    choices=[]
+    for cid in sorted(selected):
+        rows=settings.get(cid,[])
+        if len(rows)!=1:
+            continue
+        setting=rows[0]
+        sd=setting['data']
+        if (str(setting.get('object_id') or '')!=cid or
+                not KITCHEN_CAMPAIGN.search(_safe_text(sd.get('campaign_name'),160)) or
+                sd.get('state')!='ON' or sd.get('status')!='ACCEPTED'):
+            continue
+        relevant=[e for e in events if _eligible_record(e,scope,'campaign_observation')
+                  and str(e.get('object_id') or '')==cid]
+        # An unknown/truncated or contradictory history cannot establish a
+        # unique observed alternative. Do not ignore invalid sibling events.
+        observed=[[],[]]
+        ambiguous=False
+        for e in relevant:
+            d=e['data']
+            if (str(d.get('campaign_external_id') or '')!=cid or
+                    d.get('source_code')!='yandex_direct' or
+                    e.get('temporal_kind')!='observation_interval' or
+                    e.get('history_selection_truncated') is not False or
+                    e.get('causal_claim_verified') is not False):
+                ambiguous=True
+                break
+            try:
+                first=datetime.fromisoformat(d['first_seen_at'])
+                last=datetime.fromisoformat(d['last_seen_at'])
+                if first>last or e.get('observed_from')!=d['first_seen_at'] or e.get('observed_to')!=d['last_seen_at']:
+                    raise ValueError('inconsistent interval')
+            except (ValueError, KeyError, TypeError):
+                ambiguous=True
+                break
+            for i,(start,end) in enumerate(windows):
+                if first.date()<=end and last.date()>=start:
+                    observed[i].append(e)
+        if ambiguous or any(len(group)!=1 for group in observed):
+            continue
+        old,new=(group[0] for group in observed)
+        od,nd=old['data'],new['data']
+        old_mode,new_mode=od.get('strategy_type'),nd.get('strategy_type')
+        if (old['evidence_id']==new['evidence_id'] or old_mode==new_mode or
+                any(not isinstance(m,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{1,79}',m)
+                    for m in (old_mode,new_mode)) or
+                any(d.get('state')!='ON' or d.get('status')!='ACCEPTED' or
+                    d.get('campaign_type')!=sd.get('campaign_type') for d in (od,nd))):
+            continue
+        # Require unique exact campaign metrics for both windows. Saved
+        # calendar coverage is intentionally weaker than import completeness.
+        values={}
+        refs=[setting['evidence_id'],site['evidence_id'],old['evidence_id'],new['evidence_id']]
+        for field in ('conversions','spend'):
+            pair=[]
+            for period in ordered:
+                matches=[m for m in metrics if isinstance(m,dict)
+                    and m.get('definition_id')=='direct.saved.campaign.'+field
+                    and m.get('object_id')==cid and m.get('period')==period
+                    and m.get('source')=='yandex_direct' and m.get('account_id')==scope['account_id']
+                    and m.get('account_external_id')==scope['account_external_id']]
+                if len(matches)!=1:
+                    break
+                m=matches[0]
+                cov=m.get('coverage') or {}
+                value=_decimal(m.get('value'))
+                if (m.get('state') not in ('unverified','confirmed','verified') or
+                        m.get('unit')!=('count' if field=='conversions' else 'RUB') or
+                        m.get('is_partial_sum') is not False or
+                        cov.get('saved_calendar_complete') is not True or
+                        cov.get('expected_days')!=duration or cov.get('observed_days')!=duration or
+                        m.get('provenance')!={'kind':'saved_table','table':'hub_metrics_daily'} or
+                        value is None or not isinstance(m.get('evidence_id'),str) or not m['evidence_id']):
+                    break
+                pair.append(value)
+                refs.append(m['evidence_id'])
+            if len(pair)==2:
+                values[field]=pair
+        if set(values)!={'conversions','spend'} or len(set(refs))!=8:
+            continue
+        a,b=values['conversions']
+        cost_a,cost_b=values['spend']
+        if a<=b or cost_b<cost_a or cost_b<=0:
+            continue
+        choices.append((a-b,cid,old_mode,new_mode,a,b,cost_a,cost_b,refs))
+    if not choices:
+        return None
+    _,cid,old_mode,new_mode,a,b,cost_a,cost_b,refs=min(choices,key=lambda x:(-x[0],x[1]))
+    return _proposal(scope,code='hub1_direct_strategy_review',object_id=cid,
+        title=f'Директ, кампания {cid}: проверить ранее наблюдавшийся режим {old_mode}',
+        rationale=(f'В двух равных периодах сохранённые конверсии кампании: {a:f} → {b:f}, '
+                   f'расход: {cost_a:f} → {cost_b:f} ₽. Наблюдались режимы {old_mode} и {new_mode}. '
+                   'Это не подтверждённые обращения, не дата переключения и не доказательство '
+                   'причинности или полноты импорта. Полные параметры стратегии, география и '
+                   'лимит бюджета не установлены; не переключать режим по одному наблюдению.'),
+        before={'observed_strategy_type':new_mode},
+        after={'strategy_type_to_review':old_mode,'manual_review_only':True},
+        evidence=refs,expected_kpi='confirmed_direct_contacts',
+        pending_checks=['Сверить актуальный режим, параметры стратегии, цели и географию в выбранной кампании',
+                        'Сопоставить определения конверсий, настройки атрибуции, бюджет и остальные изменения; обращения пока неизвестны',
+                        'Подготовить точную конфигурацию и лимит для отдельного решения; без него режим не менять'],
+        draft=draft)
+
+
 def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = (result.get('evidence') or {}).get('records') or []
     if not isinstance(records, list):
@@ -431,7 +562,7 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         spend = _decimal(data.get('spend'))
         eligible.append((spend or Decimal(0), cid, query, rec, settings_rows[0], existing))
     if not eligible:
-        return None
+        return _direct_strategy_candidate(result,scope,site,per_campaign,draft)
     # Spend ranks observed queries, but never proves causal loss or conversion quality.
     _, cid, query, rec, setting, current = sorted(eligible, key=lambda x: (-x[0], x[1], x[2]))[0]
     before = {'negative_keywords': current}
