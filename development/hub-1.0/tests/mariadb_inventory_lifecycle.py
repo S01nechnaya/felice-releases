@@ -763,6 +763,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),documents_before)
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
         self.assert_avito_owned_worker_continuation()
+        from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
+        verify_dialogue_lifecycle(self)
 
 
 if __name__ == '__main__':

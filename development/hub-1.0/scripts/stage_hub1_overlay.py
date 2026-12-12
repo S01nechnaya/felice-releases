@@ -196,6 +196,20 @@ def stage(target: Path) -> dict:
         "            if j['job_type']=='hub1_direct_effect':\n"
         "                hub1_process_direct_effect_job(con,j)\n"
         "                continue\n" + dispatch_anchor, 1)
+    # A rejected or system-generated example is never approved client style,
+    # even if a stale gold flag remains. Require a real approval/manager receipt.
+    style_start = worker_code.index('\ndef _approved_account_reply_style(')
+    style_end = worker_code.index('\ndef ', style_start + 1)
+    style = worker_code[style_start:style_end]
+    for old, new in (
+            ("status='approved' AND source_type='customer'",
+             "status='approved' AND approved_by>0 AND source_type='customer'"),
+            ("status='sent' AND sent_text IS NOT NULL AND (is_gold=1 OR feedback_type='approved')",
+             "status='sent' AND sent_by>0 AND sent_text IS NOT NULL AND COALESCE(feedback_type,'') NOT IN ('wrong','auto_system') AND (is_gold=1 OR feedback_type='approved')")):
+        if style.count(old) != 1:
+            raise RuntimeError('Published reply style approval guard changed')
+        style = style.replace(old, new, 1)
+    worker_code = worker_code[:style_start] + style + worker_code[style_end:]
     worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
     management=app/'agent_management.py'
