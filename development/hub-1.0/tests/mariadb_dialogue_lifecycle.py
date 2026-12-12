@@ -1,10 +1,13 @@
 """C2: native dialogue drafts, manager feedback and account-local Trainer replay.
 
-Only saved synthetic messages and receipts are used. PHP's actual feedback
-and pattern-approval methods operate on the disposable MariaDB service.
+Only synthetic messages and receipts are used. PHP's actual feedback and
+pattern-approval methods operate on the disposable MariaDB service.
 No customer message is sent. The unrelated lead extraction and base
-dialogue wording are isolated; the pending-message decision, draft
-persistence, replay, approval validation and subsequent draft are native.
+dialogue wording are isolated in the Trainer fixture; the pending-message
+decision, draft persistence, replay, approval and subsequent draft are native.
+The ordinary Agent reply handler and system-only greeting use actual account
+permissions, approved templates and SQL. The latter uses a replaced HTTP
+boundary; no real API call is made.
 """
 import json
 import os
@@ -55,8 +58,20 @@ def verify_dialogue_lifecycle(t):
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     ) DEFAULT CHARSET=utf8mb4;
     CREATE TABLE hub_avito_system_auto_reply_log (
-      account_id BIGINT, source_message_id VARCHAR(180), status VARCHAR(32),
+      account_id BIGINT, chat_id VARCHAR(160), source_message_id VARCHAR(180),
+      event_code VARCHAR(64), trigger_text TEXT, reply_text TEXT, status VARCHAR(32),
+      attempt_count INT NOT NULL DEFAULT 0, last_error TEXT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      avito_response_json LONGTEXT, sent_at DATETIME,
       PRIMARY KEY(account_id,source_message_id)
+    ) DEFAULT CHARSET=utf8mb4;
+    CREATE TABLE hub_avito_system_auto_reply_rules (
+      account_id BIGINT, event_code VARCHAR(64), enabled INT,
+      template_text TEXT, promo_opt_in_at_utc DATETIME, updated_by BIGINT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      promo_approval_sha256 VARCHAR(64), promo_approved_by BIGINT,
+      promo_approved_at_utc DATETIME, promo_template_source VARCHAR(64),
+      PRIMARY KEY(account_id,event_code)
     ) DEFAULT CHARSET=utf8mb4;
     """
     for stmt in ddl.split(';'):
@@ -210,7 +225,7 @@ def verify_dialogue_lifecycle(t):
             VALUES (2,'no-approver','customer','general',%s,%s,'approved',0)""",(style_query,bad_style))
         t.assertEqual(worker._approved_account_reply_style(con,2,style_query,'general')['template'],'')
         t.assertNotIn(bad_style,worker._safe_reply_draft(con,2,style_query,{})['draft'])
-        good = 'Добрый день! Расскажите, какое изделие вам нужно.'
+        good = 'Добрый день! С удовольствием поможем с вашим проектом.'
         t.execute("""INSERT INTO hub_avito_history_patterns
             (account_id,pattern_key,source_type,intent,trigger_text,response_text,status,approved_by)
             VALUES (1,'style-approved','customer','general',%s,%s,'candidate',0)""",(style_query,good))
@@ -218,4 +233,124 @@ def verify_dialogue_lifecycle(t):
         t.assertTrue(php_call(method='pattern',account=1,id=good_id,status='approved',text=good)['ok'])
         t.assertEqual(worker._approved_account_reply_style(con,1,style_query,'general')['template'],good)
         t.assertEqual(worker._approved_account_reply_style(con,2,style_query,'general')['template'],'')
+        # Actual ordinary Agent handler, not a synthetic-intent permission bypass.
+        # The message text comes from the user's draft request (no chat sync).
+        def actor_for(aid, draft_permission=True):
+            return {'actor_context':{
+                'user_id':11,'is_admin':False,
+                'permissions':{'layer_avito':True,'agent_analytics':True,
+                               'agent_client_reply_draft':draft_permission},
+                'allowed_sources':['avito'],'avito_account_ids':[aid],
+                'allowed_accounts':{'avito':[{'account_id':aid,
+                                              'account_external_id':'fixture-'+str(aid)}]}}}
+        def understanding(aid):
+            return {'user_id':11,'skill':'avito','intent':'messenger_reply_draft',
+                    'account_id':aid,'account_external_id':'fixture-'+str(aid),
+                    'account_name':'Тест '+str(aid),'draft_customer_text':style_query}
+        def ordinary(aid):
+            u=understanding(aid)
+            worker.enforce_actor_permissions(actor_for(aid),u)
+            return worker._avito_messenger_reply_draft_answer(con,u)
+        with patch.object(worker,'_avito_http',side_effect=AssertionError('ordinary draft invoked HTTP')), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('ordinary draft queued action')):
+            answer,meta=ordinary(1)
+            t.assertEqual(meta['handler'],'avito_messenger_reply_draft')
+            t.assertEqual(meta['account_rules_account_id'],1)
+            t.assertTrue(meta['account_rules_applied'])
+            t.assertEqual(meta['draft_text'],good)
+            t.assertIn('Ничего не отправлено и задачи не создавались',answer)
+            t.assertEqual(meta['reasked_known_fields'],[])
+            t.assertFalse(meta['price_claim_present'])
+            t.assertFalse(meta['deadline_claim_present'])
+            other,other_meta=ordinary(2)
+            t.assertFalse(other_meta['account_rules_applied'])
+            t.assertEqual(other_meta['account_rules_account_id'],2)
+            t.assertNotIn(good,other)
+            for payload in (actor_for(2),actor_for(1,False),{}):
+                with t.assertRaises(RuntimeError):
+                    worker.enforce_actor_permissions(payload,understanding(1))
+            t.assertTrue(php_call(method='pattern',account=1,id=good_id,status='rejected',text='')['ok'])
+            revoked,revoked_meta=ordinary(1)
+            t.assertFalse(revoked_meta['account_rules_applied'])
+            t.assertNotIn(good,revoked)
+
+        # The system-only path has an independently approved, event-scoped rule.
+        # Its actual SQL reservation and dedupe are checked at the fake transport
+        # boundary. Existing client messages, other accounts and uncertain sends
+        # cannot cause another POST. The source's real event parser is retained.
+        event='chat_open_interest'
+        event_key=event+'__any'
+        notice='Покупатель открыл чат'
+        greeting='Здравствуйте! Подскажите, чем можем помочь?'
+        flow='two_way_chats'
+        t.execute("""INSERT INTO hub_avito_system_auto_reply_rules
+            (account_id,event_code,enabled,template_text,promo_opt_in_at_utc,updated_by,
+             promo_approval_sha256,promo_approved_by,promo_approved_at_utc,promo_template_source)
+            VALUES (1,%s,1,%s,UTC_TIMESTAMP()-INTERVAL 1 HOUR,11,%s,11,
+                    UTC_TIMESTAMP()-INTERVAL 1 HOUR,'fixture')""",
+            (event_key,greeting,worker._promo_approval_hash(1,event_key,greeting)))
+        rule,key=worker._promo_select_rule(con,1,event,'any')
+        t.assertEqual(key,event_key)
+        t.assertTrue(rule['enabled'])
+        t.assertFalse(worker._promo_select_rule(con,2,event,'any')[0]['approved'])
+        live={}
+        def system_message(aid,chat):
+            source='sys-'+chat
+            t.execute("""INSERT INTO hub_avito_messages
+                (account_id,chat_id,message_id,direction,message_type,flow_id,message_text,message_at,content_json)
+                VALUES (%s,%s,%s,'system','system',%s,%s,
+                        UTC_TIMESTAMP()-INTERVAL 60 SECOND,'{}')""",
+                (aid,chat,source,flow,notice))
+            saved=t.one(con,"SELECT * FROM hub_avito_messages WHERE account_id=%s AND chat_id=%s AND message_id=%s",
+                        (aid,chat,source))
+            t.assertEqual(worker._promo_row_event(saved),event)
+            stamp=saved['message_at']
+            live[chat]=[{'id':source,'type':'system','flow_id':flow,
+                         'content':{'text':notice},'created_at':str(stamp)}]
+            return source
+        for aid,chat in ((1,'system-ok'),(1,'system-local-client'),(1,'system-live-client'),
+                         (1,'system-timeout'),(2,'system-foreign')):
+            system_message(aid,chat)
+        message(1,'system-local-client','client-local')
+        live['system-live-client'].append({'id':'client-live','type':'text',
+                                          'content':{'text':customer}})
+        calls=[]
+        def fake_http(method,path,**kwargs):
+            chat=path.split('/chats/')[1].split('/')[0]
+            calls.append((method,chat))
+            t.assertEqual(kwargs.get('token'),'fixture-token')
+            if method=='GET':
+                return {'messages':live[chat]}
+            t.assertEqual(method,'POST')
+            t.assertIn(chat,('system-ok','system-timeout'))
+            t.assertEqual(kwargs['body'],{'message':{'text':greeting},'type':'text'})
+            saved=t.one(con,"SELECT status,attempt_count FROM hub_avito_system_auto_reply_log WHERE account_id=1 AND source_message_id=%s",
+                        ('sys-'+chat,))
+            t.assertEqual((saved['status'],saved['attempt_count']),('sending',1))
+            if chat=='system-timeout':
+                raise TimeoutError('synthetic timeout, no external call')
+            return {'id':'fixture-receipt'}
+        def log(aid,chat):
+            return t.one(con,"SELECT status,attempt_count FROM hub_avito_system_auto_reply_log WHERE account_id=%s AND source_message_id=%s",
+                         (aid,'sys-'+chat))
+        with patch.object(worker,'agent_policy',return_value=enabled), \
+             patch.object(worker,'_avito_token',return_value='fixture-token'), \
+             patch.object(worker,'_avito_http',side_effect=fake_http):
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-ok',enabled),1)
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-ok',enabled),0)
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-local-client',enabled),0)
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-live-client',enabled),0)
+            t.assertEqual(worker._process_system_auto_replies(con,2,222,'system-foreign',enabled),0)
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-timeout',enabled),0)
+            t.assertEqual(worker._process_system_auto_replies(con,1,111,'system-timeout',enabled),0)
+        t.assertEqual(calls,[('GET','system-ok'),('POST','system-ok'),
+                             ('GET','system-live-client'),('GET','system-timeout'),
+                             ('POST','system-timeout')])
+        for aid,chat,status,attempts in ((1,'system-ok','sent',1),
+                (1,'system-local-client','blocked_existing_dialogue',0),
+                (1,'system-live-client','blocked_existing_dialogue',0),
+                (2,'system-foreign','manual_review',0),(1,'system-timeout','uncertain',1)):
+            saved=log(aid,chat)
+            t.assertEqual((saved['status'],saved['attempt_count']),(status,attempts))
+        # Receipts above never create ordinary client messages in the source.
         t.assertEqual(t.one(con,"SELECT COUNT(*) n FROM hub_avito_messages WHERE direction='out'",())['n'],8)
