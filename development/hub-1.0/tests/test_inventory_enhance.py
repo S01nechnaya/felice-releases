@@ -334,6 +334,40 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(len(y['hub1_native_group_totals']),3)
         self.assertFalse(next(g for g in y['hub1_native_group_totals']
             if g['level']=='subcategory_id')['complete_observed_membership'])
+        self.assertTrue(all(g['forecast'] is None for g in y['hub1_native_group_totals'] if g['level']=='subcategory_id'))
+        self.assertEqual({g['unit']:g['forecast']['expected_30d'] for g in groups if g['level']=='category_id'}, {'шт':'60.00','компл':'2.38'})
+
+    def test_group_forecast_uses_exact_daily_demand_and_isolates_units_warehouses(self):
+        from datetime import date,timedelta
+        self.db.con.execute("UPDATE app_entity_27 SET field_246=108,field_399='шт' WHERE id=28")
+        for i in range(63):
+            day=(date(2026,9,1)+timedelta(days=i)).isoformat()
+            self.db.movement(i+1,qty='2',day=day)
+            self.db.movement(i+100,qty='3' if i<33 else '6',day=day,prod='28')
+        self.db.movement(200,phys='6',meaning='',qty='1000',frm='101',dest='102')
+        self.db.movement(201,qty='9',frm='102')
+        sc=scope('2026-09-01','2026-11-02')
+        report=enhance_inventory(self.old,context(self.db,sc))
+        groups=report['hub1_native_group_totals']
+        self.assertEqual(len(groups),4)
+        south=next(g for g in groups if g['warehouse']=='ЮГ' and g['level']=='category_id')
+        self.assertEqual(south['product_ids'],['27','28'])
+        self.assertEqual(south['sale_issue_units_observed'],'405')
+        self.assertEqual(south['transfer_out_units'],'1000')
+        self.assertEqual(south['forecast']['expected_14d'],'90.00')
+        self.assertEqual(south['forecast']['expected_30d'],'192.86')
+        check=next(b for b in south['forecast']['backtests'] if b['days']==30)
+        self.assertEqual(check['predicted_quantity'],'150.00')
+        self.assertEqual(check['actual_quantity'],'240')
+        self.assertEqual(check['signed_error_actual_minus_forecast'],'90.00')
+        north=next(g for g in groups if g['warehouse']=='Радуга')
+        self.assertEqual(north['forecast']['expected_30d'],'4.29')
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='bad' WHERE id=100")
+        groups=enhance_inventory(self.old,context(self.db,sc))['hub1_native_group_totals']
+        south=next(g for g in groups if g['warehouse']=='ЮГ')
+        self.assertIsNone(south['forecast'])
+        self.assertEqual(south['forecast_reason'],'group_history_incomplete_or_invalid')
+        self.assertIsNotNone(next(g for g in groups if g['warehouse']=='Радуга')['forecast'])
 
     def test_weekly_zero_demand_and_partial_history(self):
         from datetime import date,timedelta
@@ -641,6 +675,7 @@ class ManagementTests(unittest.TestCase):
         self.assertFalse(result.stderr,result.stderr)
         for expected in ('<th>ABC</th>','A · 100.00%','X · 9 нед.','9.00','10.00 / 42.00',
                          '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история',
+                         'Прогноз 14 / 30 дней по группе','<td>28.00 / 60.00</td>',
                          'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной',
                          'Открытые закупочные заявки по товарам','Подтверждено (план)','25 шт',
                          'Нет фактического количества получения по строке закупки','02.01.2027',

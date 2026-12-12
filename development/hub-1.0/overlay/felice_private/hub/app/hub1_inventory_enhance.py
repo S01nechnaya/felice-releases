@@ -328,7 +328,7 @@ def _historical_turnover(rows,period,warehouse,product_id,pages,complete,problem
     return out
 
 
-def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
+def native_product_warehouse_signals(records,scope,max_signals:int|None=None,*,daily_by_series=None):
     """All product×warehouse aggregates for the fetched page. No artificial top-five source truncation."""
     found,pages=_native_records(records,scope)
     coverage=_period_coverage(scope,pages)
@@ -394,6 +394,8 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
         prices=sorted(g.pop('supplier_receipt_prices'),key=lambda x:(x.get('day') or '',x['movement_id']))
         g['supplier_receipts']=_supplier_receipt_breakdown(g.pop('receipt_supplier_rows'),complete)
         daily=g.pop('issue_daily')
+        if daily_by_series is not None:
+            daily_by_series[(g['product_id'],g['warehouse'],g['period']['from'],g['period']['to'])]=daily
         problems=g.pop('quality_problems')
         for k in ('sale_issue_units_observed','receipt_units','return_units','transfer_in_units',
                   'transfer_out_units','revision_units','other_outflow_units'):
@@ -480,7 +482,7 @@ def _with_quantity_abc(signals,scope):
     return signals
 
 
-def native_group_totals(signals):
+def native_group_totals(signals,daily_by_series=None):
     """Separate group/subgroup, warehouse, period and unit; never mix units.
     Membership is from the observed movement history, not a catalog census.
     Missing membership or invalid rows make that warehouse/period/level partial.
@@ -513,6 +515,27 @@ def native_group_totals(signals):
         g['movement_ids']=sorted(g['movement_ids'])
         g['product_ids']=sorted(set(g['product_ids']))
         g['complete_observed_membership']=(bucket,level) not in incomplete
+        # Aggregate unrounded daily customer issues, not rounded SKU forecasts.
+        # Group membership refers to products observed in the selected movement
+        # history, never a current stock snapshot or an assumed catalog census.
+        g['forecast']=None
+        g['forecast_reason']='group_history_incomplete_or_invalid'
+        if g['complete_observed_membership']:
+            daily={}
+            series_keys=[(pid,*bucket) for pid in g['product_ids']]
+            if daily_by_series is None or any(k not in daily_by_series for k in series_keys):
+                g['forecast_reason']='group_daily_history_missing'
+            else:
+                for k in series_keys:
+                    for day,qty in daily_by_series[k].items():
+                        daily[day]=daily.get(day,Decimal(0))+qty
+                if sum(daily.values(),Decimal(0))!=_decimal(g['sale_issue_units_observed']):
+                    g['forecast_reason']='group_daily_history_inconsistent'
+                elif any(qty<0 for qty in daily.values()):
+                    g['forecast_reason']='group_negative_daily_demand'
+                else:
+                    g['forecast']=_forecast(daily,g['period'])
+                    g['forecast_reason']=None if g['forecast'] else 'group_history_not_sufficient'
         out.append(g)
     return sorted(out,key=lambda g:(g['warehouse'],g['period']['from'],g['period']['to'],
         g['level'],g['category_id'] or '',g['subcategory_id'] or '',g['unit']))
@@ -805,12 +828,13 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     summary=native_movement_summary(records,scope)
     if not summary:return built
     orders,purchases,context_page=_native_orders_and_purchases(records,scope)
-    signals=_with_crm_documents(native_product_warehouse_signals(records,scope),orders,purchases,context_page)
+    daily_by_series={}
+    signals=_with_crm_documents(native_product_warehouse_signals(records,scope,daily_by_series=daily_by_series),orders,purchases,context_page)
     _with_quantity_abc(signals,scope)
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
-    working['hub1_native_group_totals']=native_group_totals(signals)
+    working['hub1_native_group_totals']=native_group_totals(signals,daily_by_series)
     idle=_idle_catalog_review(records,scope)
     working['hub1_native_idle_catalog']=idle
     quality_limits=[]

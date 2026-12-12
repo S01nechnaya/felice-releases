@@ -285,13 +285,21 @@ if(!is_array($line))continue;?>
 <?php endif;if($hub1Groups):?>
 <details class="felice-management-checks">
 <summary>Группы и подгруппы по складам · <?php echo count($hub1Groups);?></summary>
-<p class="text-muted">Только товары из выбранной истории движений; единицы измерения не смешиваются. Группы и подгруппы — отдельные разрезы, их не нужно складывать. При неполноте источника, единиц или принадлежности показана лишь наблюдаемая часть.</p>
-<div class="table-responsive"><table class="table table-condensed table-striped"><thead><tr><th>Группа / подгруппа (ID CRM)</th><th>Склад / период</th><th>Ед.</th><th>Расход</th><th>Приход</th><th>Возврат</th><th>Перемещения в / из</th><th>Качество</th></tr></thead><tbody>
+<p class="text-muted">Только товары из выбранной истории движений; единицы измерения не смешиваются. Группы и подгруппы — отдельные разрезы, их не нужно складывать. Прогноз по суммарному дневному расходу выбранных товаров (от 28 дней); перемещения не являются спросом. При неполноте источника, единиц или принадлежности показана лишь наблюдаемая часть, без прогноза.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped"><thead><tr><th>Группа / подгруппа (ID CRM)</th><th>Склад / период</th><th>Ед.</th><th>Расход</th><th>Приход</th><th>Возврат</th><th>Перемещения в / из</th><th>Прогноз 14 / 30 дней по группе</th><th>Проверка прогноза</th><th>Качество</th></tr></thead><tbody>
 <?php foreach($hub1Groups as $g):?>
 <tr><td><?php echo $hub1Cell($g['category_id']??null);?> / <?php echo $hub1Cell($g['subcategory_id']??null);?></td>
 <td><?php echo $hub1Cell($g['warehouse']??null);?> · <?php echo $hub1Cell($g['period']['from']??null);?> — <?php echo $hub1Cell($g['period']['to']??null);?></td><td><?php echo $hub1Cell($g['unit']??null);?></td>
 <td><?php echo $hub1Cell($g['sale_issue_units_observed']??null);?></td><td><?php echo $hub1Cell($g['receipt_units']??null);?></td><td><?php echo $hub1Cell($g['return_units']??null);?></td>
 <td><?php echo $hub1Cell($g['transfer_in_units']??null);?> / <?php echo $hub1Cell($g['transfer_out_units']??null);?></td>
+<td><?php if(!empty($g['forecast'])): echo $hub1Cell($g['forecast']['expected_14d']??null);?> / <?php echo $hub1Cell($g['forecast']['expected_30d']??null);
+else:
+$groupReasons=['group_history_incomplete_or_invalid'=>'Неполная или некорректная история группы','group_daily_history_missing'=>'Нет дневной истории','group_daily_history_inconsistent'=>'Дневной расход не совпадает с итогом','group_negative_daily_demand'=>'Отрицательный дневной расход','group_history_not_sufficient'=>'Недостаточная длительность истории'];
+echo $hub1Cell($groupReasons[$g['forecast_reason']??'']??'Не рассчитан');
+endif;?></td>
+<td><?php $groupChecks=(array)($g['forecast']['backtests']??[]);if(!$groupChecks):?>—<?php else:foreach($groupChecks as $check):?>
+<div><?php echo $hub1Cell($check['days']??null);?> дн.: прогноз <?php echo $hub1Cell($check['predicted_quantity']??null);?>, факт <?php echo $hub1Cell($check['actual_quantity']??null);?>, отклонение <?php echo $hub1Cell($check['signed_error_actual_minus_forecast']??null);?></div>
+<?php endforeach;endif;?></td>
 <td><?php echo !empty($g['complete_observed_membership'])?'Полная выбранная история':'Наблюдаемая часть';?></td></tr>
 <?php endforeach;?></tbody></table></div></details>
 <?php endif;?>
