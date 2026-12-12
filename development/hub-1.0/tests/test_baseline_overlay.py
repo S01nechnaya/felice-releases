@@ -27,17 +27,28 @@ class BaselineIntegrationTests(unittest.TestCase):
     def test_attached_real_capability_mapping_keeps_previous_reader(self):
         import agent_management_readers as old
         import hub1_direct_reader as added
-        original=old.READERS['direct.metrics_saved']
-        added.attach(old)
+        from unittest.mock import patch
         import hub1_inventory_reader as stock_added
-        stock_added.attach(old)
-        self.assertTrue(old.READERS['direct.metrics_saved']._hub1_direct_attached)
-        self.assertIsNot(old.READERS['direct.metrics_saved'],original)
-        added.attach(old)
-        self.assertIsNotNone(old.READERS['direct.metrics_saved'])
-        self.assertIn('direct.queries_saved',old.READERS)
-        self.assertIn('inventory.movements_saved',old.READERS)
-        self.assertTrue(old.READERS['inventory.movements_saved']._hub1_inventory_attached)
+        # The real management dispatcher may have attached these wrappers in
+        # an earlier test. Test the original mappings and idempotence in an
+        # isolated registry, restoring the state already used by the worker.
+        with patch.dict(old.READERS, {'direct.metrics_saved': old.direct_metrics,
+                                     'inventory.movements_saved': old.inventory_movements}):
+            original=old.READERS['direct.metrics_saved']
+            original_stock=old.READERS['inventory.movements_saved']
+            added.attach(old)
+            stock_added.attach(old)
+            direct=old.READERS['direct.metrics_saved']
+            stock=old.READERS['inventory.movements_saved']
+            self.assertTrue(direct._hub1_direct_attached)
+            self.assertIsNot(direct,original)
+            self.assertTrue(stock._hub1_inventory_attached)
+            self.assertIsNot(stock,original_stock)
+            added.attach(old)
+            stock_added.attach(old)
+            self.assertIs(old.READERS['direct.metrics_saved'],direct)
+            self.assertIs(old.READERS['inventory.movements_saved'],stock)
+            self.assertIn('direct.queries_saved',old.READERS)
 
     def test_baseline_strategy_enriched_only_by_verified_metric(self):
         import agent_hub1_strategy as original
