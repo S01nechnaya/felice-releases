@@ -117,6 +117,92 @@ CREATE TABLE hub_avito_metric_coverage(
                          [('confirmed', 0), ('missing', None)])
 
 
+    def test_native_catalog_prefix_resume_same_budget_and_revalidate_changes(self):
+        import agent_management_readers as readers
+        self.con.executemany('INSERT INTO hub_avito_items VALUES(?,?,?,?,?)',
+            [(27, i, 'Кухни на заказ', 'active', '') for i in range(1, 121)] +
+            [(28, 999, 'Другой аккаунт', 'active', '')])
+        first = self.session(max_rows=70, per_query_rows=37)
+        first._hub1_avito_capture = {}
+        partial = readers.avito_items(first, self.scope)
+        self.assertTrue(partial['truncated'])
+        self.assertGreater(len(partial['records']), 50)
+        self.assertEqual(len(first._hub1_avito_capture), 1)
+        checkpoint = json.loads(json.dumps(first._hub1_avito_capture, ensure_ascii=False))
+        second = self.session(max_rows=70, per_query_rows=37)
+        second._hub1_avito_capture = {}
+        second._hub1_avito_resume = checkpoint
+        final = readers.avito_items(second, self.scope)
+        self.assertFalse(final['truncated'])
+        self.assertEqual(len(final['records']), 120)
+        self.assertEqual({int(r['object_id']) for r in final['records']}, set(range(1,121)))
+        marker = next(iter(second._hub1_avito_capture.values()))
+        self.assertEqual(marker['resumed_rows'], len(partial['records']))
+        self.assertTrue(marker['complete'])
+        self.assertLessEqual(second.rows_read, 70)
+        # Complete prefixes are revalidated too. Case-only change must not
+        # survive a case-insensitive MariaDB collation.
+        self.con.execute("UPDATE hub_avito_items SET title='КУХНИ НА ЗАКАЗ' WHERE account_id=27 AND item_id=2")
+        changed = self.session(max_rows=200, per_query_rows=37)
+        changed._hub1_avito_capture = {}
+        changed._hub1_avito_resume = checkpoint
+        fresh = readers.avito_items(changed, self.scope)
+        self.assertFalse(fresh['truncated'])
+        fresh_marker = next(iter(changed._hub1_avito_capture.values()))
+        self.assertEqual(fresh_marker['resumed_rows'], 0)
+        self.assertEqual(next(row['title'] for row in fresh_marker['rows'] if row['item_id']==2),
+                         'КУХНИ НА ЗАКАЗ')
+        # A different account is a different literal query/argument digest.
+        foreign = self.session(max_rows=70)
+        foreign._hub1_avito_capture = {}
+        foreign._hub1_avito_resume = checkpoint
+        other = readers.avito_items(foreign, dict(self.scope, account_id=28, account_external_id='foreign'))
+        self.assertEqual({int(r['object_id']) for r in other['records']}, {999})
+        self.assertEqual(next(iter(foreign._hub1_avito_capture.values()))['resumed_rows'], 0)
+
+    def test_native_item_cells_resume_recompute_proofs_and_missing_coverage(self):
+        import agent_management_readers as readers
+        for iid in range(1, 31):
+            for day in ('2026-11-09','2026-11-23'):
+                self.add_cell(iid, day, 'contacts', iid)
+        first = self.session(max_rows=35, per_query_rows=20)
+        first._hub1_avito_capture = {}
+        partial = readers.avito_item_metrics(first, self.scope)
+        self.assertTrue(partial['truncated'])
+        self.assertTrue(all(m['state'] != 'confirmed' for m in partial['metrics']))
+        checkpoint = json.loads(json.dumps(first._hub1_avito_capture))
+        self.assertTrue(checkpoint)
+        second = self.session(max_rows=35, per_query_rows=20)
+        second._hub1_avito_capture = {}
+        second._hub1_avito_resume = checkpoint
+        final = readers.avito_item_metrics(second, self.scope)
+        self.assertFalse(final['truncated'])
+        self.assertEqual(final['row_count'], 60)
+        contacts = [m for m in final['metrics'] if m['name']=='contacts']
+        self.assertEqual(len(contacts), 60)
+        self.assertTrue(all(m['state']=='confirmed' for m in contacts))
+        self.assertEqual(sum(m['value'] for m in contacts), 2*sum(range(1,31)))
+        self.assertLessEqual(second.rows_read, 35)
+        self.assertTrue(any(m['resumed_rows']>0 for m in second._hub1_avito_capture.values()))
+
+    def test_prefix_recheck_detects_duplicate_replacing_deleted_row(self):
+        import agent_management_readers as readers
+        self.con.executemany('INSERT INTO hub_avito_items VALUES(?,?,?,?,?)',
+            [(27, i, 'Кухни на заказ', 'active', '') for i in range(1, 21)])
+        first = self.session(max_rows=14, per_query_rows=8)
+        first._hub1_avito_capture = {}
+        self.assertTrue(readers.avito_items(first, self.scope)['truncated'])
+        checkpoint = json.loads(json.dumps(first._hub1_avito_capture))
+        self.con.execute('DELETE FROM hub_avito_items WHERE account_id=27 AND item_id=2')
+        self.con.execute('INSERT INTO hub_avito_items SELECT * FROM hub_avito_items WHERE account_id=27 AND item_id=3')
+        second = self.session(max_rows=100, per_query_rows=8)
+        second._hub1_avito_capture = {}
+        second._hub1_avito_resume = checkpoint
+        changed = readers.avito_items(second, self.scope)
+        self.assertTrue(changed['truncated'])
+        self.assertNotIn(2, {int(r['object_id']) for r in changed['records']})
+        self.assertFalse(second._hub1_avito_capture)
+
     def add_account_cell(self, aid, day, metric, value):
         origin = 'avito_spendings_api' if metric == 'spend' else 'avito_profile_api'
         proof = {'origin': origin, 'metric': metric, 'explicit_value': True,
