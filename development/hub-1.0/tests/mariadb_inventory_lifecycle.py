@@ -202,7 +202,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertFalse(meta.get('management_case_id'))
         self.assertFalse(meta['external_write_performed'])
         review=meta['cross_source_review']
-        project=next(p for p in review['proposals'] if (p.get('hub1_proposal') or {}).get('source')=='inventory')
+        project=next(p for p in review['proposals'] if (p.get('hub1_proposal') or {}).get('source')=='inventory'
+                     and str((p.get('hub1_proposal') or {}).get('object_id'))=='27')
         self.assertEqual(project['hub1_proposal']['forecast']['expected_14d'],'28.00')
         self.assertEqual(project['hub1_proposal']['warehouse'],'ЮГ')
         idle=next(p for p in review['proposals'] if p.get('code')=='hub1_crm27_idle_stock_review')
