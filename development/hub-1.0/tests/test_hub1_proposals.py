@@ -327,6 +327,24 @@ class ProposalsTests(unittest.TestCase):
         p=h.enhance_proposals({'priorities':[]},result('direct',[low,high,settings(),binding()]))['priorities'][0]['hub1_proposal']
         self.assertEqual(p['after']['negative_keywords'][-1],'доводчики для мебели купить')
         self.assertEqual(p['outcome_prediction'],'hypothesis_to_measure_not_guaranteed')
+    def test_direct_binding_and_query_exact_selected_context(self):
+        for mode in ('foreign_counter','malformed_url','userinfo','truncated_query','foreign_object','renamed_campaign'):
+            with self.subTest(mode=mode):
+                r=result('direct',[direct(),settings(),binding()])
+                sc=r['execution']['request_scope']
+                query,setting,site=r['evidence']['records']
+                sc['counter_ids']=['999']
+                if mode=='foreign_counter': sc['counter_ids']=['998']
+                elif mode=='malformed_url': site['data']['site']='http://[kitchen.felice.ru'
+                elif mode=='userinfo': site['data']['site']='https://user@kitchen.felice.ru'
+                elif mode=='truncated_query': query['data']['query_text']='петли '+('длинный запрос '*20)
+                elif mode=='foreign_object': query['object_id']='c-other'
+                elif mode=='renamed_campaign': setting['data']['campaign_name']='Фурнитура'
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+        r=result('direct',[direct(),settings(),binding()])
+        r['execution']['request_scope']['counter_ids']=['999']
+        self.assertIn('hub1_grounded_project_count',h.enhance_proposals({'priorities':[]},r))
+
     def test_metrica_and_conversion_totals_do_not_create_project(self):
         r=result('direct',[binding(),settings()]);r['evidence']['metrics']=[{'name':'conversions','value':99}]
         self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})

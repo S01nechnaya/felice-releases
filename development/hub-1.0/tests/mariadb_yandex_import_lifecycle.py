@@ -57,7 +57,7 @@ def verify_yandex_import_lifecycle(t):
     for connector in ('yandex_direct_live_api','yandex_metrica_live_api'):
         t.execute("INSERT INTO hub_source_connections VALUES('yandex_direct',77,%s,'configured','fixture',%s,NULL,NULL)",
                   (connector,json.dumps({'counter_selected_explicitly':True})))
-    t.execute("INSERT INTO hub_yandex_metrica_counters VALUES(77,701,1,'Selected','kitchen.example'),"
+    t.execute("INSERT INTO hub_yandex_metrica_counters VALUES(77,701,1,'Selected','https://kitchen.felice.ru'),"
               "(77,702,0,'Not selected','other.example'),(88,703,1,'Foreign','foreign.example')")
     t.execute("INSERT INTO hub_yandex_metrica_daily(metric_date,account_id,counter_id,visits,users,pageviews,bounce_rate,goal_reaches) "
               "VALUES('2026-11-20',88,703,100,100,100,0,100)")
@@ -65,7 +65,7 @@ def verify_yandex_import_lifecycle(t):
     calls=[]
     def campaigns(token,login):
         t.assertEqual((token,login),('fixture-token','fixture-login'))
-        return [{'Id':501,'Name':'Kitchen campaign','State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN'}]
+        return [{'Id':501,'Name':'Кухни на заказ — поиск','NegativeKeywords':{'Items':['шкафы бесплатно']},'State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN'}]
     def direct(token,login,a,b):
         calls.append(('direct',a,b))
         return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
@@ -73,8 +73,8 @@ def verify_yandex_import_lifecycle(t):
                 f'{b}\t501\t15\t3\t30.50\t'+('--' if state['bad_direct'] else '1.25')+'\n')
     def queries(token,login,a,b):
         calls.append(('queries',a,b))
-        return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tAdGroupId\tQuery\tMatchedKeyword\tMatchType\n'
-                f'{a}\t501\t3\t1\t5.50\t'+('--' if state['bad_query'] else '0.5')+'\t601\tkitchens\tkitchens\tEXACT\n')
+        return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tAdGroupId\tQuery\tMatchedKeyword\tMatchType\tCampaignName\n'
+                f'{a}\t501\t3\t1\t5.50\t'+('--' if state['bad_query'] else '0.5')+'\t601\tпетли для мебели купить\tкухни на заказ\tEXACT\tКухни на заказ — поиск\n')
     def metrica(method,url,headers):
         t.assertEqual(method,'GET')
         t.assertEqual(headers,{'Authorization':'OAuth fixture-token'})
@@ -199,4 +199,49 @@ def verify_yandex_import_lifecycle(t):
         t.assertIn('сумма сохранённых кампаний',actual['headline'])
         t.assertNotIn('verified_direct_contacts',actual)
         t.assertIn('0 → 1.25 (+1.25)',outcome['answer'])
+        t.assertEqual(len(rows()[0]),2)
+
+        # Native kitchen project must be based on the actual imported query,
+        # settings and selected site, not a synthetic strategy record.
+        projects=[p['hub1_proposal'] for p in actual['priorities'] if p.get('hub1_proposal')]
+        t.assertEqual(len(projects),1,actual)
+        project=projects[0]
+        t.assertEqual(project['object_id'],'501')
+        t.assertEqual(project['before'],{'negative_keywords':['шкафы бесплатно']})
+        t.assertEqual(project['after'],{'negative_keywords':['шкафы бесплатно','петли для мебели купить']})
+        t.assertFalse(project['can_execute'])
+        proof={r['evidence_id']:r for r in outcome['evidence']['records']}
+        t.assertEqual({proof[r]['kind'] for r in project['evidence_refs']},
+                      {'site_binding','campaign_settings_snapshot','search_query'})
+        binding=next(proof[r] for r in project['evidence_refs'] if proof[r]['kind']=='site_binding')
+        t.assertEqual(str(binding['data']['counter_id']),'701')
+        t.assertEqual(binding['data']['site'],'https://kitchen.felice.ru')
+
+        # Explicit campaign and goal request: two individual goals remain
+        # separate; neither the counter total nor an account total is used.
+        chosen=dict(request,objects=['501'],goal_ids=['1','16'])
+        chosen_scope=management.scope_for_request(chosen)
+        selected=management.run_management(con,chosen,
+            'Сравни кампанию 501 и цели 1 и 16 счётчика 701.',actor,{},
+            context={'no_state_save':True,'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}})
+        t.assertEqual(selected['validation_errors'],[],selected.get('answer'))
+        t.assertEqual(management.validate_execution(selected,chosen_scope,1),[])
+        compared=selected['strategy_review']['interim_marketing_comparisons']
+        t.assertEqual([(c['campaign_id'],c['before_count'],c['after_count']) for c in compared if c['campaign_id']],
+                      [('501',0,1.25)])
+        t.assertEqual([(c['goal_id'],c['before_count'],c['after_count']) for c in compared if c['goal_id']],
+                      [('1',0,1),('16',0,1)])
+        t.assertTrue(all(not c['is_confirmed_contacts'] for c in compared))
+        t.assertNotIn('verified_direct_contacts',selected['strategy_review'])
+        t.assertIn('цель 16',selected['answer'])
+        # Removing the selected site's binding must suppress the proposed
+        # exclusion, not suppress the independent saved advertising data.
+        t.execute("UPDATE hub_yandex_metrica_counters SET site='other.example' WHERE account_id=77 AND counter_id=701")
+        without_site=management.run_management(con,request,
+            'Сравни сохранённые показатели Директа и Метрики за два периода.',
+            actor,{},context={'no_state_save':True,
+                              'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}})
+        t.assertEqual(without_site['validation_errors'],[],without_site.get('answer'))
+        t.assertFalse(any(p.get('hub1_proposal') for p in without_site['strategy_review']['priorities']))
+        t.assertIn('0 → 1.25 (+1.25)',without_site['answer'])
         t.assertEqual(len(rows()[0]),2)

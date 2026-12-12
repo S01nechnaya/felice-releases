@@ -14,7 +14,9 @@ from typing import Any
 SCHEMA = 'felice.hub.interim_marketing.v1'
 FIELDS = {
     'direct.saved.account.conversions': ('yandex_direct', 'ad_platform_conversions', 'Конверсии Директа'),
+    'direct.saved.campaign.conversions': ('yandex_direct', 'ad_platform_campaign_conversions', 'Конверсии Директа'),
     'metrica.saved.counter.goal_reaches': ('yandex_metrica', 'metrica_goal_reaches', 'Достижения целей Метрики'),
+    'metrica.saved.goal.reaches': ('yandex_metrica', 'metrica_selected_goal_reaches', 'Достижения выбранной цели Метрики'),
 }
 
 
@@ -67,7 +69,8 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
     if (prefix,field) not in {
             ('direct.saved.account','conversions'),
             ('direct.saved.campaign','conversions'),
-            ('metrica.saved.counter','goal_reaches')}:
+            ('metrica.saved.counter','goal_reaches'),
+            ('metrica.saved.goal','reaches')}:
         return
     p=_period(period)
     if p is None:
@@ -86,7 +89,7 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
         raw=row.get(field)
         if raw is None or raw=='':
             continue
-        v=_counter_decimal(raw, integral=field=='goal_reaches')
+        v=_counter_decimal(raw, integral=field in ('goal_reaches','reaches'))
         if v is None:
             invalid=True
             break
@@ -183,7 +186,7 @@ def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict
         if s['coverage']['partial'] and not s['coverage']['saved_calendar_complete']:
             continue
         p=_period(s['period'])
-        pairs.setdefault((s['kind'],s['counter_id']),{})[p]=s
+        pairs.setdefault((s['kind'],s['counter_id'],s.get('goal_id'),s.get('campaign_id')),{})[p]=s
     result=[]
     for group in pairs.values():
         if first not in group or second not in group:
@@ -191,6 +194,7 @@ def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict
         a,b=group[first],group[second]
         result.append({'schema':SCHEMA,'kind':a['kind'],'source':a['source'],
                        'definition_id':a['definition_id'],'counter_id':a['counter_id'],
+                       'goal_id':a.get('goal_id'),'campaign_id':a.get('campaign_id'),
                        'label':a['label'],'before_period':a['period'],'after_period':b['period'],
                        'before_count':a['observed_count'],'after_count':b['observed_count'],
                        'delta':_json_number(Decimal(str(b['observed_count']))-Decimal(str(a['observed_count']))),
@@ -241,7 +245,7 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         if value is None:
             continue
         value=_json_number(value)
-        counter=None
+        counter=goal=campaign=None
         if spec[0]=='yandex_metrica':
             # Keep each counter separate; there is NO cross-counter deduplication.
             counter=item.get('counter_id') or item.get('object_id')
@@ -253,8 +257,25 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             allowed=scope.get('counter_ids') or []
             if allowed and str(counter) not in {str(c) for c in allowed}:
                 continue
-        elif item.get('object_id') not in (None,''):
-            # Account-level Direct aggregate only; campaigns could overlap.
+            selected_goals={str(g) for g in (scope.get('goal_ids') or [])}
+            if spec[1]=='metrica_selected_goal_reaches':
+                raw_goal=item.get('goal_id')
+                if (raw_goal is None or isinstance(raw_goal,bool) or not str(raw_goal).strip()
+                        or str(raw_goal) not in selected_goals):
+                    continue
+                goal=str(raw_goal)
+            elif selected_goals or item.get('goal_id') not in (None,''):
+                # The counter total is not the selected goal's measurement.
+                continue
+        elif spec[1]=='ad_platform_campaign_conversions':
+            raw_campaign=item.get('object_id')
+            selected_campaigns={str(c) for c in (scope.get('objects') or [])}
+            if (raw_campaign is None or isinstance(raw_campaign,bool) or not str(raw_campaign).strip()
+                    or str(raw_campaign) not in selected_campaigns):
+                continue
+            campaign=str(raw_campaign)
+        elif item.get('object_id') not in (None,'') or scope.get('objects'):
+            # Account aggregates must not masquerade as selected campaigns.
             continue
         cov=item.get('coverage') or {}
         if not isinstance(cov,dict):
@@ -264,11 +285,11 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         if (not isinstance(expected,int) or isinstance(expected,bool) or expected!=_days(p) or
                 not isinstance(observed,int) or isinstance(observed,bool) or not 1<=observed<=expected):
             continue
-        key=(spec[1],str(counter or ''),p)
+        key=(spec[1],str(counter or ''),str(goal or ''),str(campaign or ''),p)
         groups.setdefault(key,[]).append({'value':value,'metric':item,'label':spec[2],
                                            'expected':expected,'observed':observed})
     signals=[]
-    for (kind,counter,p),records in sorted(groups.items()):
+    for (kind,counter,goal,campaign,p),records in sorted(groups.items()):
         # Conflicting or duplicated aggregations have no canonical total.
         if len(records)!=1:
             continue
@@ -282,7 +303,8 @@ def append_interim_goals(built: dict, result: dict) -> dict:
                            cov.get('saved_calendar_complete') is True and
                            cov.get('observed_dates')==expected_dates and cov.get('missing_dates')==[])
         signals.append({'schema':SCHEMA,'kind':kind,'source':detail['source'],
-           'counter_id':counter or None,'period':{'from':p[0],'to':p[1]},
+           'counter_id':counter or None,'goal_id':goal or None,'campaign_id':campaign or None,
+           'period':{'from':p[0],'to':p[1]},
            'observed_count':item['value'],'coverage':{
                'expected_days':item['expected'],'observed_days':item['observed'],
                'partial':partial,'saved_calendar_complete':calendar_complete,
@@ -292,11 +314,18 @@ def append_interim_goals(built: dict, result: dict) -> dict:
            'can_execute':False,'label':item['label']})
     if not signals:
         return built
-    display=[]
-    for s in signals:
+    def signal_label(s):
         name=s['label']
         if s['counter_id']:
             name+=' (счётчик '+str(s['counter_id'])[:30]+')'
+        if s.get('goal_id'):
+            name+=' (цель '+str(s['goal_id'])[:30]+')'
+        if s.get('campaign_id'):
+            name+=' (кампания '+str(s['campaign_id'])[:30]+')'
+        return name
+    display=[]
+    for s in signals:
+        name=signal_label(s)
         suffix=(f'за {s["coverage"]["observed_days"]}/{s["coverage"]["expected_days"]} дней'
                 if s['coverage']['partial'] else 'по сохранённым данным')
         if s['coverage']['partial'] and s['coverage']['saved_calendar_complete']:
@@ -312,9 +341,7 @@ def append_interim_goals(built: dict, result: dict) -> dict:
     if comparisons:
         changes=[]
         for comparison in comparisons:
-            name=comparison['label']
-            if comparison['counter_id']:
-                name+=' (счётчик '+str(comparison['counter_id'])[:30]+')'
+            name=signal_label(comparison)
             changes.append(f'{name}: {comparison["before_count"]} → {comparison["after_count"]} '
                            f'({_signed_number(comparison["delta"])})')
         enhanced['interim_marketing_comparisons']=comparisons

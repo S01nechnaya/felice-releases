@@ -83,9 +83,21 @@ def _selected_site(records: list[dict], scope: Mapping[str, Any]) -> dict | None
     data = r['data']
     if data.get('selected') not in (True, 1, '1'):
         return None
-    domain = _safe_text(data.get('site'), 180)
-    host = urlparse(domain if '://' in domain else 'https://' + domain).hostname
-    return r if host == 'kitchen.felice.ru' else None
+    selected = {str(c) for c in (scope.get('counter_ids') or [])}
+    counter = data.get('counter_id')
+    if counter is None or isinstance(counter, bool) or (selected and str(counter) not in selected):
+        return None
+    domain = data.get('site')
+    if not isinstance(domain, str) or not domain.strip() or len(domain) > 180:
+        return None
+    try:
+        parsed = urlparse(domain.strip() if '://' in domain else 'https://' + domain.strip())
+        if (parsed.scheme not in ('http', 'https') or parsed.username or parsed.password
+                or parsed.hostname != 'kitchen.felice.ru'):
+            return None
+    except ValueError:
+        return None
+    return r
 
 
 def _on_requested_days(record: dict, scope: Mapping[str, Any]) -> bool:
@@ -387,9 +399,13 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     for rec in _evidence(result, scope, 'search_query'):
         data = rec['data']
         cid = str(data.get('campaign_external_id') or '')
-        query = _safe_text(data.get('query_text'), 160)
+        raw_query = data.get('query_text')
+        # Never suggest an exclusion of a silently truncated search phrase.
+        if not isinstance(raw_query, str) or len(raw_query.strip()) > 160 or any(ord(c) < 32 for c in raw_query):
+            continue
+        query = raw_query.strip()
         camp = _safe_text(data.get('campaign_name'), 160)
-        if not cid or not query or not KITCHEN_CAMPAIGN.search(camp) or not UNWANTED_FITTINGS.search(query):
+        if not cid or str(rec.get('object_id') or '') != cid or not query or not KITCHEN_CAMPAIGN.search(camp) or not UNWANTED_FITTINGS.search(query):
             continue
         if not _on_requested_days(rec, scope):
             continue
@@ -400,7 +416,11 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         if len(settings_rows) != 1:
             # Without a unique saved campaign configuration, there is no real settings diff.
             continue
-        existing = _parse_negatives(settings_rows[0]['data'].get('negative_keywords_json'))
+        saved = settings_rows[0]
+        if (str(saved.get('object_id') or '') != cid or
+                not KITCHEN_CAMPAIGN.search(_safe_text(saved['data'].get('campaign_name'), 160))):
+            continue
+        existing = _parse_negatives(saved['data'].get('negative_keywords_json'))
         if existing is None or query.casefold() in {w.casefold() for w in existing}:
             continue
         spend = _decimal(data.get('spend'))

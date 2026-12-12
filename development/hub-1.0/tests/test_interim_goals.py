@@ -226,4 +226,39 @@ class InterimTest(unittest.TestCase):
         self.assertEqual({x['counter_id'] for x in r['interim_marketing_comparisons']},set(allowed))
         self.assertNotIn('foreign',r['headline'])
 
+    def test_selected_goal_comparisons_keep_counter_and_goal_identity(self):
+        a,b=self.paired('metrica',0,2)
+        self.data['execution']['request_scope'].update(counter_ids=['counter-2'],goal_ids=['1','2'])
+        goals=[]
+        for goal, first, second in [('1',0,2),('2',3,1),('foreign',90,99)]:
+            for base,raw in ((a,first),(b,second)):
+                m=dict(base,definition_id='metrica.saved.goal.reaches',goal_id=goal)
+                m['coverage']=dict(base['coverage'],complete=False)
+                mark_saved_daily_counter(m,[{'metric_date':m['period']['from'],'reaches':raw}],
+                                         m['period'],'reaches','metrica.saved.goal',False)
+                goals.append(m)
+        self.data['evidence']['metrics'] += goals
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual([(x['goal_id'],x['before_count'],x['after_count']) for x in r['interim_marketing_comparisons']],
+                         [('1',0,2),('2',3,1)])
+        self.assertEqual(len(r['interim_marketing_signals']),4)
+        self.assertIn('цель 1',r['headline'])
+        self.assertIn('цель 2',r['headline'])
+        self.assertNotIn('foreign',r['headline'])
+        self.assertNotIn('verified_direct_contacts',r)
+        goals[1]['coverage']['saved_calendar_complete']=False
+        self.assertEqual([x['goal_id'] for x in append_interim_goals(self.base,self.data)['interim_marketing_comparisons']],['2'])
+
+    def test_selected_campaigns_not_mixed_with_account_or_each_other(self):
+        a,b=self.paired('direct',2,3)
+        self.data['execution']['request_scope']['objects']=['501','502']
+        for cid in ('501','502','foreign'):
+            self.data['evidence']['metrics'] += [dict(x,object_id=cid,
+                definition_id='direct.saved.campaign.conversions') for x in (a,b)]
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual([x['campaign_id'] for x in r['interim_marketing_comparisons']],['501','502'])
+        self.assertEqual(len(r['interim_marketing_signals']),4)
+        self.assertIn('кампания 501',r['headline'])
+        self.assertNotIn('foreign',r['headline'])
+
 if __name__=='__main__':unittest.main()
