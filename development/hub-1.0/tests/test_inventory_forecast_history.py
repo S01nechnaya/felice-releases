@@ -57,6 +57,10 @@ class ForecastHistoryTests(unittest.TestCase):
         def one(con,sql,args):
             self.assertIn("created_by=%s",sql)
             self.assertIn("status='done'",sql)
+            self.assertIn('selection_sha256',sql)
+            self.assertIn('forecast_start',sql)
+            self.assertEqual(args[2],snap['selection_sha256'])
+            self.assertEqual(args[3:],('2026-10-14','2026-10-30'))
             self.assertEqual(args[0],7)
             calls.append(args)
             return {'id':11,'payload_json':json.dumps(saved)} if args[1]>11 else None
@@ -72,3 +76,12 @@ class ForecastHistoryTests(unittest.TestCase):
                                              self.current,lambda result,scope,owner: [])
             self.assertIsNone(result['comparison'])
         self.assertTrue(calls)
+
+    def test_actual_scope_and_unit_mismatch_are_not_zero(self):
+        snap=history.capture_forecast(self.prior,self.issued)
+        changed=self.report(scope('2026-10-14','2026-11-12',warehouses=['Радуга']))
+        self.assertEqual(history.compare_forecast(snap,changed,self.observed),[])
+        self.db.con.execute("UPDATE app_entity_27 SET field_246=119,field_399='компл' WHERE id=27")
+        changed=self.report(scope('2026-10-14','2026-11-12'))
+        self.assertEqual(history.compare_forecast(snap,changed,self.observed),[])
+

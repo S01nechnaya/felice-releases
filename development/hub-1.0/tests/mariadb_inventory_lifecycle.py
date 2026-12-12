@@ -424,8 +424,13 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(management.validate_execution(later,self.scope,1),[])
         self.finish_job(21)
         later_case=cases.save_analysis(self.con,1,21,later,{'mode':'saved_only'})
+        for jid in range(22,38):
+            self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','done','{}')",(jid,))
+        # A foreign owner may have a byte-identical forecast, but never
+        # contributes to this user's history.
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (38,2,'user_request','done',%s)",(prior_answer,))
         with patch.object(resume,'_now_utc',return_value=datetime(2026,11,15,9,tzinfo=timezone.utc)):
-            compared=self.run_queued_followup(22,later_case['id'])
+            compared=self.run_queued_followup(39,later_case['id'])
         self.assertEqual(compared['status'],'done',compared['error_text'])
         payload=json.loads(compared['payload_json'])
         self.assertTrue(payload['answer_validation']['publishable'])
@@ -435,7 +440,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         h=payload['answer_meta']['inventory_forecast_history']
         self.assertEqual(h['history_status'],'compared',h)
         self.assertEqual(h['comparison']['forecast_job_id'],13)
-        self.assertEqual(h['comparison']['actual_job_id'],22)
+        self.assertEqual(h['comparison']['actual_job_id'],39)
+        self.assertEqual(h['prior_forecasts_checked'],1)
         self.assertEqual([(r['horizon_days'],r['predicted_quantity'],r['actual_quantity'],
                            r['signed_error_actual_minus_forecast']) for r in h['comparison']['rows']],
                          [(14,'28.00','42','14.00'),(30,'60.00','90','30.00')])

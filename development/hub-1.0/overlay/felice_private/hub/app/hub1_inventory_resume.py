@@ -143,8 +143,10 @@ def preserve_checkpoint_on_failed_resume(prior, result):
 
 # The same completed-question history also retains a forecast as it was
 # issued. No new ledger, learning rule, job type, or external write.
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 from hub1_inventory_enhance import _decimal, _native_records, _period_coverage
 
@@ -161,11 +163,19 @@ def _inventory_scope(result):
     return None
 
 
+def _selection(scope):
+    return {k:v for k,v in scope.items() if k!='periods'}
+
+
+def _selection_hash(scope):
+    return sha256(json.dumps(_selection(scope),sort_keys=True,separators=(',',':'),
+                             ensure_ascii=False).encode()).hexdigest()
+
+
 def _same_selection(a,b):
     # Compare every existing scope field except the selected dates. A change
     # of account, dataset, selected products or warehouses is not comparable.
-    return ({k:v for k,v in a.items() if k!='periods'}==
-            {k:v for k,v in b.items() if k!='periods'})
+    return _selection(a)==_selection(b)
 
 
 def _series(result):
@@ -179,6 +189,13 @@ def _series(result):
     review=result.get('strategy_review') or {}
     signals=review.get('hub1_native_product_warehouse_signals') or []
     idle=(review.get('hub1_native_idle_catalog') or {}).get('rows') or []
+    # Index once: reports can contain hundreds of SKUs and thousands of
+    # movements. Repeated full scans per product would exhaust analysis time.
+    rows_by_pair=defaultdict(list)
+    for row,period in rows:
+        key=(period['from'],period['to'],str(row.get('product_id')))
+        for wid in {str(w) for w in (row.get('native_from_id'),row.get('native_to_id')) if w is not None}:
+            rows_by_pair[key+(wid,)].append(row)
     series=[]
     for item in list(signals)+list(idle):
         period=item.get('period')
@@ -205,8 +222,7 @@ def _series(result):
         pid=str(item.get('product_id') or '')
         if not pid:
             continue
-        pair_rows=[r for r,p in rows if p==period and str(r.get('product_id'))==pid
-                   and wid in (str(r.get('native_from_id')),str(r.get('native_to_id')))]
+        pair_rows=rows_by_pair[(period['from'],period['to'],pid,wid)]
         # A conflicting unit may not be folded into a single quantity.
         if any(r.get('unit_resolved') is not True or r.get('unit')!=item['unit']
                or _decimal(r.get('quantity')) is None or not r.get('movement_date')
@@ -253,7 +269,12 @@ def capture_forecast(result, recorded_at):
                  'horizon_days':horizon,'predicted_quantity':str(quantity)})
     if not snapshots:
         return None
+    starts={row['forecast_period']['from'] for row in snapshots}
+    if len(starts)!=1:
+        return None  # one CRM report cannot have ambiguous forecast origin
     return {'recorded_at_utc':recorded_at.astimezone(timezone.utc).isoformat(),
+            'selection_sha256':_selection_hash(_inventory_scope(result)),
+            'forecast_start':next(iter(starts)),
             'method':'existing_daily_average_next_full_local_day','rows':snapshots}
 
 
@@ -265,7 +286,10 @@ def compare_forecast(snapshot, result, observed_at):
     """
     if not snapshot or observed_at.tzinfo is None:
         return []
-    current=_series(result)
+    current=defaultdict(list)
+    keys=('product_id','warehouse_id','unit','timezone')
+    for s in _series(result):
+        current[tuple(s[k] for k in keys)].append(s)
     comparisons=[]
     for row in snapshot['rows']:
         bounds=row['forecast_period']
@@ -276,9 +300,8 @@ def compare_forecast(snapshot, result, observed_at):
             continue
         if end>=local_day:
             continue
-        eligible=[s for s in current
-                  if all(s[k]==row[k] for k in ('product_id','warehouse_id','unit','timezone'))
-                  and s['period']['from']<=bounds['from'] and s['period']['to']>=bounds['to']]
+        eligible=[s for s in current[tuple(row[k] for k in keys)]
+                  if s['period']['from']<=bounds['from'] and s['period']['to']>=bounds['to']]
         if len(eligible)!=1:
             continue
         series=eligible[0]
@@ -316,17 +339,42 @@ def forecast_history(runtime,con,request,actor,result,validate_execution):
     now=_now_utc()
     captured=capture_forecast(result,now)
     out={'forecast':captured,'comparison':None,'history_status':'not_searched',
-         'max_prior_questions':12,'read_only':True}
+         'max_prior_forecasts':12,'prior_forecasts_checked':0,'read_only':True}
     lookup=runtime.get('one')
     if not callable(lookup):
+        out['history_status']='history_read_unavailable'
         return out
+    # Only prior snapshots in the same selection and potentially covered
+    # horizon qualify. Unrelated chat/marketing/history questions cannot push
+    # a valid forecast out of the scan limit. The stored digest is a SQL
+    # prefilter, never a substitute for scope/owner/evidence validation below.
+    records=(result.get('evidence') or {}).get('records') or []
+    _,pages=_native_records(records,scope)
+    windows=[]
+    for p in _period_coverage(scope,pages):
+        if not p['complete_read']:
+            continue
+        a=date.fromisoformat(p['period']['from'])
+        b=date.fromisoformat(p['period']['to'])-timedelta(days=13)
+        if b>=a:
+            windows.append((a.isoformat(),b.isoformat()))
+    if not windows:
+        out['history_status']='no_complete_14_day_fact_window'
+        return out
+    # CASE guards malformed legacy JSON. REPLACE handles quoted JSON scalars
+    # in MariaDB and unquoted text in SQLite fixtures without a new table.
+    prefix='$.answer_meta.inventory_forecast_history.forecast.'
+    digest_sql=f"""CASE WHEN JSON_VALID(payload_json) THEN REPLACE(JSON_EXTRACT(payload_json,'{prefix}selection_sha256'),'"','') END"""
+    start_sql=f"""CASE WHEN JSON_VALID(payload_json) THEN REPLACE(JSON_EXTRACT(payload_json,'{prefix}forecast_start'),'"','') END"""
+    range_sql=' OR '.join(f'({start_sql} BETWEEN %s AND %s)' for _ in windows)
     before=jid
-    out['history_status']='bounded_scan_no_comparable_forecast'
-    for _ in range(out['max_prior_questions']):
+    out['history_status']='no_comparable_forecast_in_matching_history'
+    for _ in range(out['max_prior_forecasts']):
         try:
             previous=lookup(con,"SELECT id,payload_json FROM hub_agent_jobs WHERE created_by=%s "
                 "AND id<%s AND job_type='user_request' AND status='done' "
-                "ORDER BY id DESC LIMIT 1",(owner,before))
+                f"AND {digest_sql}=%s AND ({range_sql}) ORDER BY id DESC LIMIT 1",
+                (owner,before,_selection_hash(scope),*(v for window in windows for v in window)))
         except Exception:
             out['history_status']='history_read_unavailable'
             break
@@ -337,6 +385,7 @@ def forecast_history(runtime,con,request,actor,result,validate_execution):
             out['history_status']='history_read_unavailable'
             break
         before=prior_id
+        out['prior_forecasts_checked']+=1
         try:
             payload=json.loads(previous['payload_json'])
             prior=payload.get('management_run') or {}
@@ -359,6 +408,8 @@ def forecast_history(runtime,con,request,actor,result,validate_execution):
                 break
         except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):
             continue
+    else:
+        out['history_status']='matching_history_scan_limit_reached'
     return out
 
 
@@ -376,7 +427,8 @@ def render_forecast_history(history):
     if comparison:
         lines.append(f"Сопоставление с ранее сохранённым прогнозом (вопрос №{comparison['forecast_job_id']}):")
         for r in comparison['rows'][:8]:
-            lines.append(f"Товар {r['product_id']}, склад {r['warehouse']}, {r['horizon_days']} дней: "
+            lines.append(f"Товар {r['product_id']}, склад {r['warehouse']}, {r['horizon_days']} дней "
+                         f"({r['forecast_period']['from']} — {r['forecast_period']['to']}): "
                          f"прогноз {r['predicted_quantity']}, выдано клиентам {r['actual_quantity']}, "
                          f"отклонение {r['signed_error_actual_minus_forecast']} {r['unit']}.")
         if len(comparison['rows'])>8:
@@ -384,5 +436,9 @@ def render_forecast_history(history):
         lines.append('Причина отклонения не установлена; это не автоматическое изменение закупки или правила.')
     elif history['history_status']=='history_read_unavailable':
         lines.append('Историю ранее сохранённых прогнозов прочитать не удалось.')
+    elif history['history_status']=='matching_history_scan_limit_reached':
+        lines.append('Сопоставление прогнозов ограничено бюджетом проверки подходящей истории; результат не полный.')
+    elif history['history_status']=='no_comparable_forecast_in_matching_history':
+        lines.append('В подходящей истории пока нет сопоставимого сохранённого прогноза для полного окна факта.')
     return '\n'.join(lines)
 
