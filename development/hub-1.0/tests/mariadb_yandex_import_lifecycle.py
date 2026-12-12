@@ -266,12 +266,33 @@ def verify_yandex_import_lifecycle(t):
             return output.stdout
         page=render(1)
         t.assertIn('Яндекс Директ · Объект 501',page)
-        t.assertIn('Минус-фраз сейчас: 1',page)
-        t.assertIn('шкафы бесплатно',page)
-        t.assertIn('Добавить минус-фразу: петли для мебели купить',page)
+        import re
+        import html
+        before_html=re.search(r'<strong>На момент анализа</strong><pre>(.*?)</pre>',page,re.S)
+        after_html=re.search(r'<strong>Предлагается</strong><pre>(.*?)</pre>',page,re.S)
+        t.assertIsNotNone(before_html)
+        t.assertIsNotNone(after_html)
+        before_label,before_json=html.unescape(before_html.group(1)).split('\n',1)
+        after_label,after_json=html.unescape(after_html.group(1)).split('\n',1)
+        t.assertEqual(before_label,'Минус-фраз сейчас: 1')
+        t.assertEqual(after_label,'Добавить минус-фразу: петли для мебели купить')
+        t.assertEqual(json.loads(before_json),saved_project['before'])
+        t.assertEqual(json.loads(after_json),saved_project['after'])
         t.assertIn('data-hub1-review-form',page)
         t.assertIn('name="hub1_proposal_id" value="'+saved_project['proposal_id']+'"',page)
-        t.assertNotIn('name="agent_action" value="hub1_direct_execute_confirm"',page)
+        # Direct already has a JS-updated execution form. Its disabled,
+        # hidden control is deliberately present before approval, but neither
+        # the saved state nor its confirmation payload may authorize execution.
+        t.assertIn('data-hub1-execute-confirm disabled hidden',page)
+        match=re.search(r'<script type="application/json" data-hub1-execution-state>(.*?)</script>',page,re.S)
+        t.assertIsNotNone(match)
+        execution=json.loads(match.group(1))
+        t.assertEqual(execution['state'],'not_ready')
+        t.assertFalse(execution['can_confirm'])
+        t.assertIsNone(execution['confirmation_hash'])
+        t.assertIsNone(execution['execute_job_id'])
+        t.assertFalse(execution['write_attempted'])
+        t.assertFalse(execution['external_writes_performed'])
         t.assertEqual(render(2),'')
         t.assertEqual(rows(),observations)
 

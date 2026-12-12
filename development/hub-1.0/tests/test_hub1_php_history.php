@@ -147,7 +147,25 @@ try{
     $readonly=$case;$readonly['can_manage']=false;
     $locations=managementActionLocations(renderManagementCase($managementView,$readonly));
     must($locations===[],'read-only case must gain no actions');
-    echo "Management PHP rendering: OK (one primary approval, legacy/invalid fallback, prior history, unchanged rights)\n";
+    // A replacement/removal must not be labelled as an append. Use the same
+    // real card renderer in its read-only mode; the separate native MariaDB
+    // test covers the normal owned Direct question and primary decision form.
+    $direct=$readonly;
+    $direct['scope']=['domain'=>'direct','source'=>'yandex_direct','account_id'=>7,'account_external_id'=>'direct7'];
+    $d=&$direct['action']['proposal']['strategy_review']['priorities'][0]['hub1_proposal'];
+    $d['source']='yandex_direct';$d['account_external_id']='direct7';
+    $d['before']=['negative_keywords'=>['первая фраза','прежняя <фраза>']];
+    $d['after']=['negative_keywords'=>['первая фраза','замена']];
+    unset($d);
+    $rendered=renderManagementCase($managementView,$direct);
+    must(str_contains($rendered,'прежняя &lt;фраза&gt;')&&str_contains($rendered,'замена'),'exact original and replacement displayed and escaped');
+    must(!str_contains($rendered,'Добавить минус-фразу:'),'replacement must not be described as append');
+    $direct['action']['proposal']['strategy_review']['priorities'][0]['hub1_proposal']['after']=
+        ['negative_keywords'=>['первая фраза','прежняя <фраза>','новая фраза']];
+    $rendered=renderManagementCase($managementView,$direct);
+    must(str_contains($rendered,'Минус-фраз сейчас: 2')&&str_contains($rendered,'Добавить минус-фразу: новая фраза'),'exact append caption');
+    must(substr_count($rendered,'прежняя &lt;фраза&gt;')===2,'both full lists must be shown');
+    echo "Management PHP rendering: OK (one primary approval, legacy/invalid fallback, prior history, unchanged rights, exact Direct diff)\n";
 }finally{
     if(is_dir($renderRoot)){
         $iterator=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($renderRoot,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
