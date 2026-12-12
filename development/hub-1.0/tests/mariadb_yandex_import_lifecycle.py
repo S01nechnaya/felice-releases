@@ -105,7 +105,8 @@ def verify_yandex_import_lifecycle(t):
                 t.many("SELECT * FROM hub_yandex_metrica_daily ORDER BY account_id,metric_date"),
                 t.many("SELECT * FROM hub_yandex_metrica_goal_daily ORDER BY metric_date,goal_id"))
 
-    with patch.object(worker,'_yandex_cred',return_value={'token':'fixture-token','client_login':'fixture-login'}), \
+    with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+         patch.object(worker,'_yandex_cred',return_value={'token':'fixture-token','client_login':'fixture-login'}), \
          patch.object(worker,'_direct_campaigns',side_effect=campaigns), \
          patch.object(worker,'_direct_report_tsv',side_effect=direct), \
          patch.object(worker,'_direct_keywords',return_value=[]), \
