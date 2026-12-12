@@ -433,7 +433,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         php=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/classes/hub_v100/proposal_review.php'
         output=subprocess.run(['php','-r',
             'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
-            input=json.dumps(cases.load_case(self.con,cid,1),ensure_ascii=False),text=True,capture_output=True,check=True)
+            input=json.dumps(readers.plain(cases.load_case(self.con,cid,1)),ensure_ascii=False),text=True,capture_output=True,check=True)
         self.assertTrue(any(str(p['object_id'])=='80' and not p['can_execute'] for p in json.loads(output.stdout).values()))
         self.assertEqual(self.job(50)['payload_json'],original)
         self.assertEqual(self.many("SELECT * FROM hub_avito_item_metric_coverage ORDER BY account_id,item_id,metric_date"),rows_before)
