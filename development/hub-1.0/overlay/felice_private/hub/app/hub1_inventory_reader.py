@@ -6,7 +6,7 @@ No tables, stock documents, purchases or external services are changed.
 """
 from __future__ import annotations
 
-from hub1_entity30_reader import read_entity30_movements, read_opening_balances
+from hub1_entity30_reader import read_entity30_movements, read_opening_balances, read_idle_catalog
 from hub1_stock_context import read_stock_context
 
 
@@ -30,6 +30,7 @@ def attach(readers):
         # never reuse an old opening balance from a saved cursor.
         for period in native:
             period['opening_balances']=read_opening_balances(session,period)
+        idle=read_idle_catalog(session,scope,native)
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
@@ -77,12 +78,28 @@ def attach(readers):
                 'order_lines_more':context['order_lines_more'],
                 'purchase_lines_more':context['purchase_lines_more'],
                 'purchase_read_complete':context['purchase_read_complete']}})
+        for page in idle:
+            for fact in page['facts']:
+                records.append({'kind':'crm_entity27_stock_without_movement','source':'inventory',
+                    'account_id':scope.get('account_id'),'account_external_id':scope.get('account_external_id'),
+                    'dataset':scope.get('dataset'),'object_id':fact['product_id'],
+                    'period':page['period'],'provenance':{'kind':'crm_native','table':'app_entity_27'},
+                    'data':fact})
+            records.append({'kind':'crm_entity27_idle_page','source':'inventory',
+                'account_id':scope.get('account_id'),'account_external_id':scope.get('account_external_id'),
+                'dataset':scope.get('dataset'),'object_id':None,'period':page['period'],
+                'provenance':{'kind':'crm_native','table':'app_entity_27'},
+                'data':{k:v for k,v in page.items() if k not in ('period','facts')}})
         output['records']=records
         if any(not period.get('complete_read') for period in native):
             output['status']='partial' if records else output.get('status','error')
             output['limitations']=list(output.get('limitations') or [])+[
                 'История движений CRM прочитана не полностью; итоги относятся к полученным строкам, прогноз полного периода не рассчитан.']
             output['truncated']=bool(output.get('truncated') or any(p.get('has_more') for p in native))
+        if any(p['movement_complete'] and not p['catalog_complete'] for p in idle):
+            output['status']='partial'
+            output['limitations']=list(output.get('limitations') or [])+[
+                'Отдельное чтение номенклатуры без датированных движений неполное; покрытие движений не изменено.']
         output['native_movement_page_count']=len(native)
         output['read_only']=True
         return output

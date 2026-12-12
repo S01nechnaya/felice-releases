@@ -466,6 +466,12 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
         has_more=has_more,complete_read=not has_more and after==0,
         next_after_id=last if has_more else None,
         warehouse_names={id:warehouse_names[id] for id in native_ids},
+        # Entity 27's two current-stock fields are known for these warehouses
+        # only. An ambiguous native label cannot resolve a stock column.
+        catalog_stock_fields={
+            wid: {'юг':'field_718','радуга':'field_965'}[_key(warehouse_names[wid])]
+            for wid in native_ids if _key(warehouse_names[wid]) in ('юг','радуга')
+            and sum(_key(name)==_key(warehouse_names[wid]) for name in warehouse_names.values())==1},
         timezone=str(tz),warnings=sorted(warnings),
         resumed_verified_rows=resumed_count,resume_job_id=resume_job_id,
         paging={'limit':page_limit,'max_pages':max_pages,'after_id':after,'last_id':last,
@@ -570,4 +576,117 @@ def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
         except Exception as exc:
             v=_status('error',_failure_code(exc,'crm_movement_read_error'),period=period)
         output.append(v)
+    return output
+
+
+def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
+    """Current entity-27 stock for pairs absent from *complete dated* movement periods.
+
+    Do not synthesize movement rows. Catalogue coverage has its own marker and
+    cannot invalidate a complete native movement period. Positive current
+    balance does not prove stock was present throughout the historic period.
+    """
+    if type(page_limit) is not int or not 1<=page_limit<=200:
+        raise ValueError('catalog_page_limit')
+    try:
+        _,_,objects,after=_scope(scope)
+    except (TypeError,ValueError):
+        return []
+    output=[]
+    eligible=[]
+    for page in native_pages:
+        period=page.get('period')
+        if not period:continue
+        names=page.get('warehouse_names') or {}
+        fields=page.get('catalog_stock_fields') or {}
+        valid={wid:field for wid,field in fields.items()
+               if wid in names and field in ('field_718','field_965')}
+        item={'period':period,'warehouse_names':names,'stock_fields':valid,
+              'status':'movement_incomplete','catalog_complete':False,
+              'movement_complete':page.get('status')=='ok' and page.get('complete_read') is True and not after,
+              'last_catalog_id':0,'next_after_id':None,'rows_scanned':0,'facts':[],
+              'missing_requested_products':[],'reason':'complete_dated_movements_required'}
+        output.append(item)
+        if not item['movement_complete']:continue
+        item['reason']='catalog_stock_columns_unavailable'
+        if not valid:
+            item['status']='unavailable';continue
+        observed={(str(m.get('product_id')),str(wid)) for m in page.get('movements',[])
+                  for wid in (m.get('native_from_id'),m.get('native_to_id')) if wid is not None}
+        eligible.append((item,observed))
+    if not eligible:return output
+    # The same selected warehouse scope applies to both periods.
+    stock_fields=sorted({f for item,_ in eligible for f in item['stock_fields'].values()})
+    try:
+        cols=session.columns(PRODUCTS)
+    except Exception:
+        cols=set()
+    if not {'id','field_235','field_236','field_246'}<=cols:
+        for item,_ in eligible:item['status']='unavailable';item['reason']='catalog_identity_or_unit_fields_missing'
+        return output
+    for item,_ in eligible:
+        item['stock_fields']={wid:f for wid,f in item['stock_fields'].items() if f in cols}
+    stock_fields=[f for f in stock_fields if f in cols]
+    if not stock_fields:
+        for item,_ in eligible:item['status']='unavailable'
+        return output
+    fields=['id','field_235','field_236','field_246']+stock_fields
+    fields += [f for f in ('field_399','field_248') if f in cols]
+    where='id>%s';args=[]
+    if objects:
+        where+=' AND id IN ('+','.join(['%s']*len(objects))+')';args=objects
+    else:
+        # Zero/blank stock with no configured threshold is not an actionable
+        # unfiltered candidate. Keep malformed nonblank values visible.
+        relevant=stock_fields+(['field_248'] if 'field_248' in cols else [])
+        where+=' AND ('+' OR '.join("TRIM("+f+") NOT IN ('','0')" for f in relevant)+')'
+    cursor=0;seen=set();complete=False;reason='catalog_page_budget_reached'
+    for _ in range(MAX_PAGES):
+        try:
+            rows,cut=session.query('SELECT '+','.join(fields)+' FROM app_entity_27 WHERE '+where+' ORDER BY id',
+                                   [cursor]+args,limit=page_limit+1,label='crm_native_idle_catalog')
+        except Exception as exc:
+            reason=_failure_code(exc,'catalog_read_error');break
+        if not rows:
+            complete=not cut
+            reason=None if complete else 'catalog_read_budget_exhausted'
+            break
+        batch=rows[:page_limit]
+        ids=[r.get('id') for r in batch]
+        if (any(type(i) is not int or i<=cursor for i in ids) or ids!=sorted(set(ids))):
+            reason='catalog_cursor_invalid';break
+        cursor=ids[-1];seen.update(str(i) for i in ids)
+        units=_read_choice_names(session,[_str(r.get('field_246')) for r in batch if r.get('field_246')],12)
+        for row in batch:
+            pid=str(row['id'])
+            code=_str(row.get('field_246'))
+            label=units.get(code) or _str(row.get('field_399'))
+            critical=_str(row.get('field_248')) or None
+            for item,observed in eligible:
+                for wid,field in sorted(item['stock_fields'].items()):
+                    if (pid,wid) in observed:continue
+                    raw=_str(row.get(field)) or None
+                    quantity,threshold=_decimal(raw),_decimal(critical)
+                    if not objects and not ((raw is not None and (quantity is None or quantity!=0))
+                                            or (threshold is not None and threshold>0)):
+                        continue
+                    item['facts'].append({
+                        'source_table':PRODUCTS,'product_id':pid,
+                        'product_name':_str(row.get('field_235')) or None,
+                        'article':_str(row.get('field_236')) or None,
+                        'warehouse_id':wid,'warehouse':item['warehouse_names'][wid],
+                        'stock_field':field,'stock_quantity':raw,'critical_stock':critical,
+                        'unit':label or code or None,'unit_resolved':bool(label and not label.isdecimal()),
+                        'dated_movement_count':0,'dated_movement_read_complete':True,
+                        'current_snapshot_not_period_balance':True})
+        if len(rows)<=page_limit and not cut:
+            complete=True;reason=None;break
+    for item,_ in eligible:
+        unsupported=set(item['warehouse_names'])-set(item['stock_fields'])
+        item.update(last_catalog_id=cursor,rows_scanned=len(seen),
+                    catalog_complete=bool(complete and not unsupported),
+                    status='ok' if complete and not unsupported else 'partial',
+                    next_after_id=cursor if not complete and cursor else None,
+                    reason=reason or ('catalog_stock_columns_unavailable' if unsupported else None),
+                    missing_requested_products=sorted(set(objects)-seen) if complete else [])
     return output

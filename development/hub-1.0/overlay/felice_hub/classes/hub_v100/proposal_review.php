@@ -36,12 +36,30 @@ function felice_hub1_case_projects(array $case):array {
             if(($d['schema']??'')!=='felice.hub.stock_advisory.v2')continue;
             $warehouse=trim((string)($d['warehouse']??''));
             $movementIds=$d['source_movement_ids']??[];
-            if($warehouse===''||strlen($warehouse)>120||!is_array($movementIds)||!$movementIds)continue;
+            if($warehouse===''||strlen($warehouse)>120||!is_array($movementIds))continue;
+            $idle=null;
             foreach($movementIds as $mid){if(felice_hub1_positive_id($mid))$refs[]='30:'.(string)$mid;}
+            if(!$refs&&$movementIds===[]){
+                // Absence of dated movements is supported by a separate
+                // catalog snapshot and complete scoped period, not a fake 30 ID.
+                $idle=$d['catalog_idle_evidence']??null;
+                if(!is_array($idle)||($p['code']??'')!=='hub1_crm27_idle_stock_review'||
+                    (string)($idle['product_id']??'')!==$id||!felice_hub1_positive_id($id)||
+                    !felice_hub1_positive_id($idle['warehouse_id']??null)||($idle['warehouse']??null)!==$warehouse||
+                    !in_array($idle['stock_field']??null,['field_718','field_965'],true)||
+                    ($idle['dated_movement_count']??null)!==0||($idle['dated_movement_read_complete']??null)!==true||
+                    ($idle['current_snapshot_not_period_balance']??null)!==true||
+                    !is_array($idle['period']??null)||!in_array($idle['period'],(array)($scope['periods']??[]),true)||
+                    !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['from']??''))||
+                    !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['to']??''))||
+                    empty($p['evidence_refs'])||($d['purchase_quantity']??null)!==null)continue;
+                $refs[]='27:'.$id.':'.$idle['warehouse_id'].':'.$idle['stock_field'].':'.$idle['period']['from'].':'.$idle['period']['to'];
+            }
             if(!$refs)continue;
             foreach((array)($d['purchase_document_ids']??[]) as $doc){if(felice_hub1_positive_id($doc))$refs[]='52:'.(string)$doc;}
             $before=['warehouse'=>$warehouse,'stock_quantity'=>$d['stock_quantity']??null,
                 'critical_stock'=>$d['critical_stock']??null,'existing_purchase_ids'=>$d['purchase_document_ids']??[]];
+            if($idle!==null)$before['catalog_idle_evidence']=$idle;
             $after=['proposal_to_prepare'=>$title,'purchase_quantity'=>null];
             $kpi='stock_coverage';
         }else{

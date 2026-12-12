@@ -110,6 +110,44 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('движений нет',x['headline'])
         self.assertEqual(x['hub1_native_product_warehouse_signals'],[])
 
+    def test_catalog_stock_without_movement_is_separate_from_native_movement_totals(self):
+        self.db.movement(1,frm='101')
+        sc=scope(warehouses=['ЮГ'])
+        ctx=context(self.db,sc)
+        x=enhance_inventory(self.old,ctx)
+        self.assertEqual(x['hub1_native_entity30_summary']['movement_ids'],[1])
+        self.assertEqual(len(x['hub1_native_product_warehouse_signals']),1)
+        idle=x['hub1_native_idle_catalog']
+        self.assertTrue(idle['catalog_complete'])
+        self.assertEqual([(r['product_id'],r['warehouse'],r['stock_quantity'],r['candidate'])
+                          for r in idle['rows']],[('28','ЮГ','2','below_critical')])
+        self.assertIsNone(idle['rows'][0]['forecast'])
+        self.assertEqual(idle['rows'][0]['dated_movement_count'],0)
+        self.assertNotIn('movement_id',idle['rows'][0])
+        # A partial movement range cannot prove absence for another item.
+        for r in ctx['evidence']['records']:
+            if r['kind']=='crm_entity30_page':r['data']['complete_read']=False
+        self.assertEqual(enhance_inventory(self.old,ctx)['hub1_native_idle_catalog']['rows'],[])
+
+    def test_catalog_filter_and_incomplete_read_never_claim_complete(self):
+        from hub1_entity30_reader import read_entity30_movements,read_idle_catalog
+        sc=scope(warehouses=['ЮГ'],objects=['28'])
+        native=read_entity30_movements(self.db,sc)
+        result=read_idle_catalog(self.db,sc,native,page_limit=1)[0]
+        self.assertTrue(result['catalog_complete'])
+        self.assertEqual([r['product_id'] for r in result['facts']],['28'])
+        sc=scope(warehouses=['ЮГ'])
+        native=read_entity30_movements(self.db,sc)
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_idle_catalog' and args[0]>0:raise RuntimeError('test budget')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        result=read_idle_catalog(self.db,sc,native,page_limit=1)[0]
+        self.assertFalse(result['catalog_complete'])
+        self.assertEqual(result['next_after_id'],27)
+        self.assertEqual([r['product_id'] for r in result['facts']],['27'])
+
     def test_unavailable_source_is_not_empty_complete(self):
         db=SQLiteSession(native=False);self.addCleanup(db.con.close)
         x=enhance_inventory(self.old,context(db,scope()))

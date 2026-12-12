@@ -124,6 +124,10 @@ def _project_risk_and_cost(project):
     """
     before, after = project.get('before'), project.get('after')
     if project.get('source') == 'inventory':
+        if project.get('catalog_idle_evidence'):
+            return (3, 1, 'catalog_diagnostic_only',
+                    'Только сверка текущего остатка и истории; закупка не предлагается.',
+                    'Расход на внешнее действие не предлагается.')
         if project.get('purchase_document_ids'):
             return (3, 1, 'verify_existing_purchase',
                     'Сначала сверить существующую закупку, не создавать новую.',

@@ -106,6 +106,29 @@ if(($hub1History['schema']??'')==='felice.hub1.stock_history_ui.v1'&&
 $hub1Signals=array_values(array_filter((array)($sr['hub1_native_product_warehouse_signals']??[]),'is_array'));
 $hub1Groups=array_values(array_filter((array)($sr['hub1_native_group_totals']??[]),'is_array'));
 $hub1Cell=static function($v){return felice080_e(is_scalar($v)?(string)$v:'—');};
+
+$hub1Idle=(array)($sr['hub1_native_idle_catalog']??[]);
+if(!empty($hub1Idle['pages'])):?>
+<details class="felice-management-checks">
+<summary>Номенклатура без датированных движений · <?php echo count((array)($hub1Idle['rows']??[]));?></summary>
+<p class="text-muted">Текущий остаток из карточки товара CRM (27), а не остаток на конец выбранного периода. Полное чтение датированных движений не доказывает наличие товара на протяжении всего периода; прогноз и количество заказа не рассчитаны по одному этому факту.</p>
+<?php foreach((array)$hub1Idle['pages'] as $p):?>
+<p><?php echo $hub1Cell($p['period']['from']??null);?> — <?php echo $hub1Cell($p['period']['to']??null);?>: <?php echo !empty($p['catalog_complete'])?'Номенклатура прочитана полностью':'Номенклатура прочитана не полностью';?>; строк проверено <?php echo $hub1Cell($p['rows_scanned']??null);?>
+<?php if(!empty($p['reason'])):?> · <?php echo $hub1Cell($p['reason']);?><?php endif;?>
+<?php if(!empty($p['next_after_id'])):?> · Последний ID <?php echo $hub1Cell($p['next_after_id']);?><?php endif;?>
+<?php if(!empty($p['missing_requested_products'])):?> · Не найдены товары №<?php echo $hub1Cell(implode(', ',(array)$p['missing_requested_products']));?><?php endif;?></p>
+<?php endforeach;?>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар / артикул</th><th>Склад / период</th><th>Текущий остаток</th><th>Критический остаток</th><th>Сигнал</th></tr></thead><tbody>
+<?php foreach((array)($hub1Idle['rows']??[]) as $s):
+$idleLabels=['below_critical'=>'Ниже критического остатка','negative_stock'=>'Отрицательный остаток','positive_stock_without_dated_movement'=>'Проверить запас без датированных движений'];?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['article']??null);?> · №<?php echo $hub1Cell($s['product_id']??null);?></td>
+<td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
+<td><?php echo $hub1Cell($s['stock_quantity']??null);?> <?php echo !empty($s['unit_resolved'])?$hub1Cell($s['unit']??null):'единица не установлена';?></td>
+<td><?php echo $hub1Cell($s['critical_stock']??null);?></td>
+<td><?php echo $hub1Cell($idleLabels[$s['candidate']??'']??'Недостаточно данных для сигнала');?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
+<?php endif;
 if($hub1Signals):?>
 <details class="felice-management-checks">
 <summary>Расход, прогноз и запас по товарам · <?php echo count($hub1Signals);?></summary>

@@ -680,6 +680,107 @@ def _with_crm_documents(signals,orders,purchases,context_page=None):
     return signals
 
 
+
+def _idle_catalog_review(records, scope):
+    """Project independent catalog evidence; no invented movement or forecast."""
+    found,pages=_native_records(records,scope)
+    coverage=_period_coverage(scope,pages)
+    selected={str(x) for x in scope.get('objects') or []}
+    report=[];markers=[]
+    native_page_refs={}
+    for period in scope.get('periods') or []:
+        complete=any(p['period']==period and p['complete_read'] for p in coverage)
+        if not complete:continue
+        movement_pages=[p for p in pages if p['period']==period]
+        if len(movement_pages)!=1:continue
+        names=movement_pages[0].get('warehouse_names') or {}
+        observed={(str(m.get('product_id')),str(wid)) for m,p in found if p==period
+                  for wid in (m.get('native_from_id'),m.get('native_to_id')) if wid is not None}
+        relevant=[r for r in records if isinstance(r,dict) and r.get('source')=='inventory'
+                  and r.get('account_id')==scope.get('account_id') and r.get('dataset')==scope.get('dataset')
+                  and r.get('period')==period]
+        marker=[r for r in relevant if r.get('kind')=='crm_entity27_idle_page'
+                and (r.get('provenance') or {}).get('table')=='app_entity_27']
+        if len(marker)!=1:continue
+        marker=marker[0];data=marker.get('data') or {}
+        if data.get('movement_complete') is not True or data.get('warehouse_names')!=names:continue
+        fields=data.get('stock_fields') or {}
+        markers.append({'period':period,'status':data.get('status'),
+                        'catalog_complete':data.get('catalog_complete') is True,
+                        'rows_scanned':data.get('rows_scanned'),
+                        'next_after_id':data.get('next_after_id'),'reason':data.get('reason'),
+                        'missing_requested_products':data.get('missing_requested_products') or []})
+        candidates={}
+        for r in relevant:
+            if r.get('kind')!='crm_entity27_stock_without_movement' or (r.get('provenance') or {}).get('table')!='app_entity_27':continue
+            fact=r.get('data') or {}
+            pid,wid=str(fact.get('product_id') or ''),str(fact.get('warehouse_id') or '')
+            if (not pid.isdecimal() or not wid.isdecimal() or int(pid)<=0 or int(wid)<=0
+                or str(r.get('object_id'))!=pid or (selected and pid not in selected)
+                or fact.get('source_table')!='app_entity_27' or not names.get(wid)
+                or fact.get('warehouse')!=names[wid] or fact.get('stock_field') not in ('field_718','field_965')
+                or fields.get(wid)!=fact['stock_field'] or (pid,wid) in observed
+                or fact.get('dated_movement_read_complete') is not True or fact.get('dated_movement_count')!=0
+                or fact.get('current_snapshot_not_period_balance') is not True):continue
+            candidates.setdefault((pid,wid),[]).append(r)
+        motion_refs=[r.get('evidence_id') for r in relevant if r.get('kind')=='crm_entity30_page'
+                     and (r.get('provenance') or {}).get('table')=='app_entity_30' and r.get('evidence_id')]
+        for matches in candidates.values():
+            if len(matches)!=1:continue
+            r=matches[0];fact=r['data']
+            stock,critical=_decimal(fact.get('stock_quantity')),_decimal(fact.get('critical_stock'))
+            unit_ok=fact.get('unit_resolved') is True
+            days=(date.fromisoformat(period['to'])-date.fromisoformat(period['from'])).days+1
+            gap=max(critical-stock,Decimal(0)) if unit_ok and stock is not None and stock>=0 and critical is not None and critical>=0 else None
+            candidate=('below_critical' if gap is not None and gap>0 else
+                       'negative_stock' if unit_ok and stock is not None and stock<0 else
+                       'positive_stock_without_dated_movement' if unit_ok and stock is not None and stock>0 and days>=28 else None)
+            report.append(dict(fact,period=period,period_days=days,
+                gap_to_critical_stock=str(gap) if gap is not None else None,
+                candidate=candidate,forecast=None,
+                forecast_reason='historic_stock_presence_not_established',
+                evidence_refs=[x for x in [r.get('evidence_id'),marker.get('evidence_id'),*motion_refs] if x]))
+    return {'rows':report,'pages':markers,'read_only':True,'can_execute':False,
+            'catalog_complete':bool(markers and len(markers)==len(scope.get('periods') or [])
+                                    and all(m['catalog_complete'] for m in markers))}
+
+
+def _idle_catalog_project(report,result,draft):
+    rows=[r for r in report['rows'] if r['candidate'] and r['evidence_refs']]
+    if not rows:return None
+    rank={'below_critical':0,'negative_stock':1,'positive_stock_without_dated_movement':2}
+    first=min(rows,key=lambda r:(rank[r['candidate']],r['product_id'],r['warehouse_id'],r['period']['from']))
+    label=first.get('product_name') or first['product_id']
+    action=(f'Проверить остаток без датированных движений: {label} — {first["warehouse"]}')
+    reason=(f'Номенклатура CRM №{first["product_id"]}, текущий остаток {first["stock_quantity"]} '
+            f'{first["unit"]}; за {first["period"]["from"]} — {first["period"]["to"]} датированных '
+            'движений по этому складу не найдено при полном чтении периода. '
+            'Не доказано, что товар был в наличии весь период. Проверить историю остатка и документы; '
+            'количество и срок новой закупки не определены.')
+    if first['candidate']=='below_critical':
+        reason+=f' Текущий остаток ниже критического порога на {first["gap_to_critical_stock"]} {first["unit"]}.'
+    elif first['candidate']=='negative_stock':
+        reason+=' Текущий остаток отрицательный; необходима сверка.'
+    expected='Проверенное объяснение остатка конкретного товара и склада, без изменения CRM.'
+    criterion='Сверены карточка товара, текущий остаток и история; внешнее действие не выполнено.'
+    step_ids=[s['id'] for s in (result.get('execution') or {}).get('steps',[])
+              if s.get('capability')=='inventory.movements_saved' and s.get('finished_at') and s.get('id')]
+    refs=list(dict.fromkeys(first['evidence_refs']))[:12]
+    code='hub1_crm27_idle_stock_review'
+    project=(draft(code,action,reason,expected,criterion,refs,step_ids) if draft is not None else
+        {'code':code,'action':action,'reason':reason,'expected_result':expected,'completion_criteria':criterion,
+         'evidence_refs':refs,'basis_step_ids':step_ids,'mode':'draft_only','execution_state':'not_executed',
+         'external_writes_enabled':False,'requires_confirmation_for_external_actions':True})
+    project.update(priority=1,status='draft',rationale=reason,hub1_proposal={
+        'schema':'felice.hub.stock_advisory.v2','source':'inventory','object_id':first['product_id'],
+        'warehouse':first['warehouse'],'unit':first['unit'],'source_movement_ids':[],
+        'catalog_idle_evidence':{k:first[k] for k in ('product_id','warehouse_id','warehouse','stock_field',
+            'period','dated_movement_count','dated_movement_read_complete','current_snapshot_not_period_balance')},
+        'stock_quantity':first['stock_quantity'],'critical_stock':first['critical_stock'],
+        'gap_to_critical_stock':first['gap_to_critical_stock'],'forecast':None,'purchase_document_ids':[],
+        'purchase_quantity':None,'approval_status':'not_requested','execution_status':'not_started','can_execute':False})
+    return project
+
 def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     scope=(result.get('execution') or {}).get('request_scope') or {}
     if scope.get('domain')!='inventory' or scope.get('source')!='inventory':return built
@@ -694,6 +795,8 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     working['hub1_native_entity30_summary']=summary
     working['hub1_native_product_warehouse_signals']=signals
     working['hub1_native_group_totals']=native_group_totals(signals)
+    idle=_idle_catalog_review(records,scope)
+    working['hub1_native_idle_catalog']=idle
     quality_limits=[]
     for signal in signals:
         quality=signal['data_quality']
@@ -751,6 +854,9 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         lead+=' Есть продолжение чтения движений.'
     if orders or purchases:
         lead+=f' Документы текущей выборки: строки заказов {len(orders)}, позиции закупок {len(purchases)}.'
+    if idle['pages']:
+        lead+=f' Остатки номенклатуры без датированных движений: {len(idle["rows"])} сочетаний товар/склад/период.'
+        if not idle['catalog_complete']:lead+=' Отдельное чтение номенклатуры неполное.'
     working['headline']=lead
     if signals:
         # Prefer actual catalog critical-stock alerts; otherwise reported sales.
@@ -850,6 +956,13 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                   if isinstance(x,dict) and isinstance(x.get('hub1_proposal'),dict)
                   and x['hub1_proposal'].get('object_id')]
         working['priorities']=[project]+previous[:2]
+        for i,p in enumerate(working['priorities'],1):p['priority']=i
+    idle_project=_idle_catalog_project(idle,result,draft)
+    if idle_project is not None:
+        previous=list(working.get('priorities') or [])
+        # Preserve the already grounded movement project and add an independent
+        # catalogue check. Cross-review ranks its weaker historical evidence.
+        working['priorities']=(previous[:2]+[idle_project]) if previous else [idle_project]
         for i,p in enumerate(working['priorities'],1):p['priority']=i
     working['read_only']=True
     working['external_writes_performed']=False

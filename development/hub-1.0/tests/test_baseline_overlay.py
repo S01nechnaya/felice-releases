@@ -184,6 +184,38 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('1.4737',rendered.stdout)
         self.assertNotIn('Warning',rendered.stderr)
 
+    def test_idle_catalog_native_dispatch_validation_and_php_card(self):
+        from test_entity30_reader import SQLiteSession
+        import json,subprocess
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        # No movement rows at all; the known catalog remains useful.
+        result=self._run_native_inventory_management(db)
+        review=result['strategy_review']
+        self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],0)
+        idle=review['hub1_native_idle_catalog']
+        self.assertTrue(idle['catalog_complete'])
+        self.assertEqual(len(idle['rows']),4)
+        proposal=next(p for p in review['priorities'] if p.get('code')=='hub1_crm27_idle_stock_review')
+        self.assertTrue(proposal['evidence_refs'])
+        self.assertEqual(proposal['hub1_proposal']['source_movement_ids'],[])
+        self.assertIsNone(proposal['hub1_proposal']['purchase_quantity'])
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('Номенклатура без датированных движений',rendered.stdout)
+        self.assertIn('Ниже критического остатка',rendered.stdout)
+        case={'scope':result['execution']['request_scope'],'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        output=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        cards=json.loads(output.stdout)
+        self.assertTrue(cards)
+        item=next(iter(cards.values()))
+        self.assertTrue(item['evidence_refs'][0].startswith('27:'))
+        self.assertFalse(item['can_execute'])
+        self.assertIsNone(item['after']['purchase_quantity'])
+
     def test_native_management_two_periods_are_independently_covered(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession
