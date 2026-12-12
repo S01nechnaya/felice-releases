@@ -150,6 +150,25 @@ $reasons=['supplier_lead_time_missing'=>'Неизвестен срок ново�
 <?php endif;
 if($hub1Signals):?>
 <details class="felice-management-checks">
+<summary>Нулевой запас, возможный избыток и всплески расхода · <?php echo count($hub1Signals);?></summary>
+<p class="text-muted">Текущий запас без поступлений минус прогноз на 30 дней — условный остаток. Критический уровень является минимумом, а не пределом избытка. Запас без выдач клиентам за полные 28+ дней — повод проверить спрос. Всплеск: расход дня более чем в три раза выше медианы положительных дней предыдущих 28 дней (не менее семи таких дней). Это проверяемые сигналы, не установленная причина и не правило закупки.</p>
+<div class="table-responsive"><table class="table table-condensed table-striped">
+<thead><tr><th>Товар / склад / период</th><th>Текущий запас</th><th>Условный остаток / выше минимума через 30 дн.</th><th>Запас без выдач</th><th>Всплески расхода</th></tr></thead><tbody>
+<?php foreach($hub1Signals as $s):
+$o=(array)($s['stock_observations']??[]);
+$stockLabels=['negative'=>'Отрицательный остаток','zero'=>'Нулевой остаток','positive'=>'Положительный остаток','unknown'=>'Неизвестный остаток'];?>
+<tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
+<td><?php echo $hub1Cell($stockLabels[$o['stock_status']??'unknown']??null);?>: <?php echo $hub1Cell($s['stock_quantity']??null);?> <?php echo $hub1Cell($s['unit']??null);?></td>
+<td><?php echo $hub1Cell($o['remaining_after_30d']??null);?> / <?php echo $hub1Cell($o['above_critical_after_30d']??null);?> <?php echo $hub1Cell($s['unit']??null);?></td>
+<td><?php echo ($o['no_customer_issue_with_stock']??null)===true?'Да — проверить спрос':((($o['no_customer_issue_with_stock']??null)===false)?'Нет':'Неизвестно');?></td>
+<td><?php if(empty($o['spike_days_evaluated']))echo 'Недостаточно полной истории для сравнения';else echo 'Сопоставлено дней: '.$hub1Cell($o['spike_days_evaluated']);?>
+<?php foreach((array)($o['demand_spikes']??[]) as $spike):?>
+<div><?php echo $hub1Cell($spike['day']??null);?>: <?php echo $hub1Cell($spike['quantity']??null);?> / медиана <?php echo $hub1Cell($spike['prior_median']??null);?> (<?php echo $hub1Cell($spike['prior_period']['from']??null);?> — <?php echo $hub1Cell($spike['prior_period']['to']??null);?>), движения №<?php echo $hub1Cell(implode(', ',(array)($spike['movement_ids']??[])));?>; причина не установлена.</div>
+<?php endforeach;?></td></tr>
+<?php endforeach;?></tbody></table></div></details>
+<?php endif;
+if($hub1Signals):?>
+<details class="felice-management-checks">
 <summary>Историческая оборачиваемость · <?php echo count($hub1Signals);?></summary>
 <p class="text-muted">Физическая оборачиваемость: выдачи клиентам / средний остаток на конец каждого дня выбранного периода. Начальный остаток — агрегат предшествующих движений CRM по формуле 30/960,964 (приход 4 минус расход 5). Перемещение, ревизия и резервирование не прибавляются повторно поверх этой формулы. Это не текущий запас в днях и не денежный оборот.</p>
 <div class="table-responsive"><table class="table table-condensed table-striped">

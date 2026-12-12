@@ -159,6 +159,66 @@ def _stock_demand_indicators(daily,period,stock,forecast):
     return out
 
 
+def _stock_observations(signal, daily, rows):
+    """Review candidates, not an approved maximum stock or a purchase rule.
+
+    The current stock is today's catalog snapshot, not the closing balance of
+    the historical training period. Only complete valid history supports a
+    zero-demand claim or a statistical movement signal.
+    """
+    stock, critical = _decimal(signal.get('stock_quantity')), _decimal(signal.get('critical_stock'))
+    forecast = signal.get('forecast')
+    out = {'stock_status': 'unknown', 'no_customer_issue_with_stock': None,
+           'remaining_after_30d': None, 'above_critical_after_30d': None,
+           'excess_limit': None, 'demand_spikes': [], 'spike_days_evaluated': 0,
+           'demand_history_reason': None,
+           'method': 'current_stock_no_receipts_and_prior_28d_positive_day_median'}
+    if stock is not None:
+        out['stock_status'] = 'negative' if stock < 0 else ('zero' if stock == 0 else 'positive')
+    if not forecast:
+        out['demand_history_reason'] = 'complete_valid_28_day_history_required'
+        return out
+    total = _decimal(signal['sale_issue_units_observed'])
+    if total is None or total < 0 or any(q < 0 for q in daily.values()):
+        out['demand_history_reason'] = 'invalid_customer_issue'
+        return out
+    if stock is not None and stock >= 0:
+        rate = total / Decimal(forecast['days'])
+        remaining = max(stock - rate * 30, Decimal(0))
+        out['remaining_after_30d'] = str(remaining.quantize(Decimal('0.01')))
+        out['no_customer_issue_with_stock'] = bool(stock > 0 and total == 0)
+        if critical is not None and critical >= 0:
+            out['above_critical_after_30d'] = str(max(remaining - critical, Decimal(0)).quantize(Decimal('0.01')))
+    first = date.fromisoformat(signal['period']['from'])
+    # Compare each issue day only with the preceding 28 calendar days.
+    # Require >=7 positive days and >3× their median; zero-issue days are
+    # excluded from the median, not fabricated as movements.
+    evidence = {}
+    for row in rows:
+        if row.get('demand_counted') is True and row.get('warehouse_from') == signal['warehouse']:
+            evidence.setdefault(row.get('movement_date'), []).append(row['movement_id'])
+    for day, qty in sorted(daily.items()):
+        current = date.fromisoformat(day)
+        if qty <= 0 or (current-first).days < 28:
+            continue
+        prior = sorted(daily.get((current-timedelta(days=i)).isoformat(), Decimal(0))
+                       for i in range(1,29))
+        prior = [q for q in prior if q > 0]
+        if len(prior) < 7:
+            continue
+        out['spike_days_evaluated'] += 1
+        n = len(prior)
+        median = (prior[(n-1)//2] + prior[n//2]) / 2
+        if qty > 3 * median:
+            out['demand_spikes'].append({'day': day, 'quantity': str(qty),
+                'prior_median': str(median), 'prior_positive_days': n,
+                'prior_period': {'from': (current-timedelta(days=28)).isoformat(),
+                                 'to': (current-timedelta(days=1)).isoformat()},
+                'movement_ids': sorted(evidence.get(day, [])),
+                'cause': 'not_established'})
+    return out
+
+
 def _receipt_price_change(prices):
     """Compare two last priced receipts, not an inferred supplier price."""
     if len(prices)<2:return None
@@ -348,7 +408,9 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None):
             'movement_ids_by_reason':{k:sorted(set(v)) for k,v in sorted(problems.items())}}
         g['forecast']=_forecast(daily,g['period']) if complete and not problems else None
         g.update(_stock_demand_indicators(daily,g['period'],g['stock_quantity'],g['forecast']))
-        g.update(_historical_turnover(g.pop('balance_rows'),g['period'],g['warehouse'],
+        balance_rows = g.pop('balance_rows')
+        g['stock_observations'] = _stock_observations(g, daily, balance_rows)
+        g.update(_historical_turnover(balance_rows,g['period'],g['warehouse'],
                                      g['product_id'],pages,complete,problems))
         g['receipt_price_change']=_receipt_price_change(prices) if complete and not problems else None
         g['forecast_unavailable_reasons']=sorted(problems)
@@ -696,6 +758,10 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         if first is None:
             first=next((x for x in signals if (_decimal(x['replenishment_scenario']['required_to_keep_threshold_14d']) or Decimal(0))>0),None)
         if first is None:
+            first=next((x for x in signals if x['stock_observations']['no_customer_issue_with_stock'] is True),None)
+        if first is None:
+            first=next((x for x in signals if x['stock_observations']['demand_spikes']),None)
+        if first is None:
             first=next((x for x in signals if _decimal(x['sale_issue_units_observed']) and
                         _decimal(x['sale_issue_units_observed'])>0),signals[0])
         stock_gap=first.get('gap_to_critical_stock')
@@ -716,6 +782,10 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         elif forecast_risk:
             action=(f'{"Сверить имеющуюся закупку №"+open_ids[0] if open_ids else "Подготовить пополнение"}: '
                     f'{item_name} — {first["warehouse"]} (риск снижения ниже порога за 14 дней)')
+        elif first['stock_observations']['no_customer_issue_with_stock'] is True:
+            action=f'Проверить запас без выдач клиентам: {item_name} — {first["warehouse"]}'
+        elif first['stock_observations']['demand_spikes']:
+            action=f'Проверить всплеск расхода: {item_name} — {first["warehouse"]}'
         else:
             action=f'Проверить спрос и остатки: {item_name} — {first["warehouse"]}'
         reason=('Движения, остатки и критический порог — из CRM; '
@@ -732,6 +802,16 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
             reason+=' Неполученное количество неизвестно: нет количества фактического получения по строке закупки.'
         elif not plan['quantities_complete']:
             reason+=' Закупочный контекст неполный или содержит некорректные данные.'
+        observations=first['stock_observations']
+        if observations['no_customer_issue_with_stock'] is True:
+            reason+=(f' За полные {first["forecast"]["days"]} дней выдач клиентам не было; '
+                     f'текущий запас {first["stock_quantity"]} {first.get("unit")}. '
+                     'Это кандидат на проверку избытка, не решение о скидке или списании.')
+        if observations['demand_spikes']:
+            spike=observations['demand_spikes'][-1]
+            reason+=(f' Всплеск {spike["day"]}: расход {spike["quantity"]}, '
+                     f'медиана положительных дней предыдущих 28 дней {spike["prior_median"]}; '
+                     'причина не установлена.')
         expected='Проверенное решение по выбранному товару и складу с учётом имеющихся документов и ограничений данных.'
         criterion='Товар, склад, исходные движения и остатки указаны; неизвестное количество не заменено нулём; закупка не создана.'
         movement_ids=set(first['source_movement_ids'])
@@ -763,6 +843,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                     'purchase_document_ids':list(first.get('purchase_document_ids') or []),
                     'purchase_plan':plan,
                     'replenishment_scenario':scenario,
+                    'stock_observations':observations,
                     'purchase_quantity':None,'approval_status':'not_requested',
                     'execution_status':'not_started','can_execute':False}})
         previous=[dict(x) for x in (working.get('priorities') or [])

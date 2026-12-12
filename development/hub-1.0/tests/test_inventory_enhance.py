@@ -415,6 +415,48 @@ class ManagementTests(unittest.TestCase):
         s=enhance_inventory(self.old,context(self.db,sc))['hub1_native_product_warehouse_signals'][0]
         self.assertIsNone(s['forecast'])
         self.assertIsNone(s['replenishment_scenario']['required_to_keep_threshold_14d'])
+    def test_stock_without_demand_and_spike_from_native_rows(self):
+        from datetime import date,timedelta
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='200' WHERE id=27")
+        for i in range(28):
+            self.db.movement(i+1,qty='2',day=(date(2026,9,1)+timedelta(days=i)).isoformat())
+        self.db.movement(29,qty='7',day='2026-09-29')
+        self.db.movement(30,phys='6',meaning='',qty='200',frm='101',dest='102',day='2026-09-29')
+        self.db.movement(31,phys='4',meaning='153',qty='4',frm=None,dest='101',prod='28')
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='20' WHERE id=28")
+        sc=scope('2026-09-01','2026-10-12',warehouses=['ЮГ'])
+        ctx=context(self.db,sc)
+        result=enhance_inventory(self.old,ctx)
+        signals={s['product_id']:s for s in result['hub1_native_product_warehouse_signals']}
+        a=signals['27']['stock_observations']
+        b=signals['28']['stock_observations']
+        self.assertEqual(a['remaining_after_30d'],'155.00')
+        self.assertEqual(a['above_critical_after_30d'],'150.00')
+        self.assertIsNone(a['excess_limit'])
+        self.assertEqual(a['spike_days_evaluated'],1)
+        self.assertEqual(a['demand_spikes'],[{'day':'2026-09-29','quantity':'7',
+            'prior_median':'2','prior_positive_days':28,
+            'prior_period':{'from':'2026-09-01','to':'2026-09-28'},
+            'movement_ids':[29],'cause':'not_established'}])
+        self.assertTrue(b['no_customer_issue_with_stock'])
+        self.assertEqual(b['remaining_after_30d'],'20.00')
+        self.assertEqual(b['above_critical_after_30d'],'17.00')
+        self.assertIn('Проверить запас без выдач',result['priorities'][0]['action'])
+        self.assertEqual(result['priorities'][0]['hub1_proposal']['object_id'],'28')
+        self.assertEqual(result['priorities'][0]['hub1_proposal']['stock_observations'],b)
+        self.assertIsNone(result['priorities'][0]['hub1_proposal']['purchase_quantity'])
+        self.db.con.execute("UPDATE app_entity_30 SET field_265='bad' WHERE id=29")
+        result=enhance_inventory(self.old,context(self.db,sc))
+        a=next(s['stock_observations'] for s in result['hub1_native_product_warehouse_signals'] if s['product_id']=='27')
+        self.assertIsNone(a['remaining_after_30d'])
+        self.assertIsNone(a['no_customer_issue_with_stock'])
+        self.assertEqual(a['demand_spikes'],[])
+        self.assertEqual(a['spike_days_evaluated'],0)
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='0' WHERE id=28")
+        b=next(s['stock_observations'] for s in enhance_inventory(self.old,context(self.db,sc))['hub1_native_product_warehouse_signals'] if s['product_id']=='28')
+        self.assertEqual(b['stock_status'],'zero')
+        self.assertFalse(b['no_customer_issue_with_stock'])
+
     def test_native_analytics_render_from_actual_report(self):
         import json,os,subprocess
         from datetime import date,timedelta
@@ -446,6 +488,7 @@ class ManagementTests(unittest.TestCase):
                          'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной',
                          'Открытые закупочные заявки по товарам','Подтверждено (план)','25 шт',
                          'Нет фактического количества получения по строке закупки','02.01.2027',
+                         'Нулевой запас, возможный избыток и всплески расхода','Положительный остаток','0.00 / 0.00',
                          'Условная потребность в пополнении','15.00 / 47.00',
                          'Неизвестен срок новой поставки','Необходимо сверить открытые закупки',
                          '30 дн. (2026-10-04 — 2026-11-02): прогноз 60.00, факт 60, отклонение 0.00'):
