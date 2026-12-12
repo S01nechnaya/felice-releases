@@ -134,7 +134,13 @@ class ManagementTests(unittest.TestCase):
         self.db.movement(1,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
         self.db.movement(2,'4','153','99',frm=None,dest='101',day='2026-11-01',prod='28')
         sc=scope(warehouses=['ЮГ'],objects=['28'])
-        report=enhance_inventory(self.old,context(self.db,sc))
+        ctx=context(self.db,sc)
+        # The isolated reader helper does not run the management evidence-ID
+        # assignment. Supply fixture IDs to exercise the project projection;
+        # the staged integration test exercises the real assignment.
+        for i,record in enumerate(ctx['evidence']['records'],1):
+            record['evidence_id']=f'fixture:{i}'
+        report=enhance_inventory(self.old,ctx)
         self.assertEqual(report['hub1_native_entity30_summary']['movement_ids'],[])
         row=report['hub1_native_idle_catalog']['rows'][0]
         self.assertEqual(row['stock_quantity'],'2')
