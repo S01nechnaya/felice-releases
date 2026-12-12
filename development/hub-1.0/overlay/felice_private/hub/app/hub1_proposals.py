@@ -431,7 +431,7 @@ def _direct_strategy_candidate(result: dict, scope: dict, site: dict,
         for e in relevant:
             d=e['data']
             if (str(d.get('campaign_external_id') or '')!=cid or
-                    d.get('source_code')!='yandex_direct' or
+                    d.get('source_code')!='yandex_direct_campaigns_api' or
                     e.get('temporal_kind')!='observation_interval' or
                     e.get('history_selection_truncated') is not False or
                     e.get('causal_claim_verified') is not False):

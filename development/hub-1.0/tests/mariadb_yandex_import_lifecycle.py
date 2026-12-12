@@ -323,6 +323,12 @@ def verify_yandex_import_lifecycle(t):
         old_end=a+' 23:59:59'
         t.execute("UPDATE hub_yandex_campaign_observations SET first_seen_at=%s,last_seen_at=%s "
                   "WHERE account_id=77 AND campaign_external_id='501'",(old_start+' 00:00:00',old_end))
+        middle=(date.fromisoformat(a)-timedelta(days=1)).isoformat()
+        history_scope=dict(sc,objects=['501'],periods=[{'from':middle,'to':middle}])
+        history=readers.direct_history(readers.ReadSession(con,budget={'max_rows':50,'max_queries':10,'per_query_rows':30}),history_scope)
+        t.assertEqual(len(history['events']),1,history)
+        t.assertEqual(history['events'][0]['data']['strategy_type'],'HIGHEST_POSITION')
+        t.assertFalse(history['events'][0]['history_selection_truncated'])
         state.update(strategy='AVERAGE_CPA',review_strategy=True)
         worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
         t.execute("UPDATE hub_yandex_campaign_observations SET first_seen_at=%s,last_seen_at=%s "
@@ -348,6 +354,47 @@ def verify_yandex_import_lifecycle(t):
         t.assertFalse(d['can_execute'])
         t.assertEqual(len(d['evidence_refs']),8)
         t.assertIn('4 → 1.25',items[0]['rationale'])
+        t.assertEqual(rows(),before_strategy)
+        # Reuse the ordinary owned case / worker / PHP route for this
+        # manual project as well. Unlike a negative phrase it must not
+        # become an executable configuration even after preparation.
+        checkpoint=t.start_job(92)
+        owned=management.run_management(con,dict(strategy_request,no_state_save=False),
+            'Сравни режимы кампании 501 и предложи корректировку.',actor,{},
+            context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},checkpoint=checkpoint)
+        t.assertEqual(management.validate_execution(owned,strategy_scope,1),[])
+        t.finish_job(92)
+        case=cases.save_analysis(con,1,92,owned,{'mode':'saved_only'})
+        jid=93
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],strategy_scope,1),[])
+        stored=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities']
+                    if p.get('hub1_proposal'))
+        t.assertEqual(stored['proposal_id'],d['proposal_id'])
+        t.assertEqual(stored['before'],d['before'])
+        t.assertEqual(stored['after'],d['after'])
+        t.assertFalse(stored['can_execute'])
+        page=render(1)
+        t.assertIn('Сохранённое наблюдение режима: AVERAGE_CPA',page)
+        t.assertIn('Ручная проверка ранее наблюдавшегося режима: HIGHEST_POSITION',page)
+        t.assertIn('Не переключать стратегию по этому наблюдению',page)
+        t.assertIn('name="hub1_proposal_id" value="'+stored['proposal_id']+'"',page)
+        t.assertEqual(render(2),'')
+        t.assertNotIn('data-hub1-execute-confirm enabled',page)
         t.assertEqual(rows(),before_strategy)
         # Restore the independent advertising comparison fixture before the
         # following existing site-binding negative test.

@@ -58,7 +58,7 @@ class ProposalsTests(unittest.TestCase):
             last=p['to']+'T12:00:00'
             e=record('campaign_observation','yandex_direct','hub_yandex_campaign_observations',
                      ext='direct-1',id=f'obs-{i}',oid='501',campaign_external_id='501',
-                     source_code='yandex_direct',strategy_type=mode,state='ON',status='ACCEPTED',
+                     source_code='yandex_direct_campaigns_api',strategy_type=mode,state='ON',status='ACCEPTED',
                      campaign_type='TEXT_CAMPAIGN',first_seen_at=first,last_seen_at=last)
             e.update(temporal_kind='observation_interval',observed_from=first,observed_to=last,
                      causal_claim_verified=False,history_selection_truncated=False)
