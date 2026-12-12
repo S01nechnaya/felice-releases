@@ -493,5 +493,77 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
 
 
+        # Separate positive purchasing-context gate against MariaDB with
+        # empty dated history, exact warehouse IDs and an unrelated warehouse.
+        # All mutations below affect only disposable fixture rows.
+        self.execute("DELETE FROM app_entity_27 WHERE id BETWEEN 1000 AND 1199")
+        self.execute("UPDATE app_entity_27 SET field_718='2' WHERE id=27")
+        self.execute("INSERT INTO app_entity_27 VALUES (28,'Комплект','SKU-28',119,'компл','3','2','0','25','26')")
+        self.execute("INSERT INTO app_global_lists_choices VALUES (119,12,'компл')")
+        self.execute("INSERT INTO app_entity_29 VALUES (103,'Тестовый склад')")
+        ddl="""
+        CREATE TABLE app_entity_37 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+            field_602 VARCHAR(100),field_606 VARCHAR(100),field_604 INTEGER,field_616 VARCHAR(100));
+        CREATE TABLE app_entity_52 (id INTEGER PRIMARY KEY,field_1063 VARCHAR(100),
+            field_1065 INTEGER,field_1066 BIGINT);
+        CREATE TABLE app_entity_53 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+            field_1083 VARCHAR(100),field_1086 VARCHAR(100),field_1087 VARCHAR(100),
+            field_1088 VARCHAR(100),field_1089 VARCHAR(100),field_1091 BIGINT);
+        """
+        for statement in ddl.split(';'):
+            if statement.strip():self.execute(statement)
+        expected=int(datetime(2026,12,20,11,tzinfo=ZoneInfo('Asia/Yekaterinburg')).timestamp())
+        self.execute("INSERT INTO app_entity_52 VALUES (55,'101',162,%s),(56,'102',162,0),(57,'103',162,0)",(expected,))
+        self.execute("INSERT INTO app_entity_53 VALUES (201,55,'27','шт','12','2','189.50',%s),"
+                     "(202,56,'28','компл','3','0','100',0),(203,57,'27','шт','999','0','100',0)",(expected,))
+        documents_before=self.many('SELECT * FROM app_entity_53 ORDER BY id')
+        self.request=dict(self.request,warehouses=['ЮГ','Радуга'],periods=[{'from':'2026-11-13','to':'2026-12-10'}])
+        self.scope=management.scope_for_request(self.request)
+        purchase=management.run_management(self.con,self.request,'Что нужно докупить и почему?',self.actor,{},
+            context={'budget':{'max_rows':2000,'max_queries':70,'per_query_rows':400}},
+            checkpoint=self.start_job(42))
+        self.assertEqual(management.validate_execution(purchase,self.scope,1),[])
+        self.finish_job(42)
+        review=purchase['strategy_review']
+        self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],0)
+        rows={(x['product_id'],x['warehouse']):x for x in review['hub1_native_idle_catalog']['rows']}
+        first=rows['27','ЮГ']
+        self.assertTrue(first['purchase_plan']['quantities_complete'])
+        self.assertEqual(first['purchase_plan']['planned_quantities']['confirmed'],'10')
+        self.assertEqual(first['purchase_plan']['lines'][0]['expected_date'],'20.12.2026')
+        self.assertIsNone(first['purchase_plan']['confirmed_remaining_quantity'])
+        self.assertEqual(rows['27','Радуга']['purchase_plan']['planned_quantities']['confirmed'],'0')
+        self.assertEqual(rows['28','Радуга']['purchase_plan']['planned_quantities']['confirmed'],'3')
+        self.assertEqual(first['purchase_document_ids'],['55'])
+        self.assertEqual(first['gap_to_critical_stock'],'3')
+        scenario=first['replenishment_scenario']
+        self.assertIn('supplier_lead_time_missing',scenario['reasons'])
+        self.assertIsNone(scenario['supplier_lead_time_days'])
+        self.assertIsNone(scenario['order_date'])
+        self.assertIsNone(scenario['purchase_quantity'])
+        project=next(p for p in review['priorities'] if p.get('code')=='hub1_crm27_idle_stock_review')
+        self.assertIn('№55',project['action'])
+        self.assertEqual(project['hub1_proposal']['purchase_document_ids'],['55'])
+        self.assertFalse(project['hub1_proposal']['can_execute'])
+        candidate=Path(os.environ['HUB1_CANDIDATE_DIR'])
+        view=candidate/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('№55 / строка №201',rendered.stdout)
+        self.assertNotIn('№57 / строка №203',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+        case={'scope':purchase['execution']['request_scope'],'action':{'proposal':{'strategy_review':review}}}
+        php=candidate/'felice_hub/classes/hub_v100/proposal_review.php'
+        rendered=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        item=next(iter(json.loads(rendered.stdout).values()))
+        self.assertIn('52:55',item['evidence_refs'])
+        self.assertFalse(item['can_execute'])
+        self.assertIsNone(item['after']['purchase_quantity'])
+        self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),documents_before)
+        self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
+
+
 if __name__ == '__main__':
     unittest.main()
