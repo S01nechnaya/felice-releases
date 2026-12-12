@@ -612,6 +612,105 @@ def _direct_strategy_candidate(result: dict, scope: dict, site: dict,
         draft=draft)
 
 
+
+def _direct_geography_candidate(result: dict, scope: dict, site: dict,
+                                settings: dict, draft=None) -> dict | None:
+    """Review one measured presence region, never rewrite group targeting."""
+    from hub1_yandex_import import saved_geography_snapshot
+    periods = scope.get('periods') or []
+    selected = {str(x) for x in (scope.get('objects') or [])}
+    metrics = (result.get('evidence') or {}).get('metrics') or []
+    if not selected or len(periods) != 1 or not isinstance(metrics, list):
+        return None
+    period = periods[0]
+    try:
+        duration = (date.fromisoformat(period['to']) - date.fromisoformat(period['from'])).days + 1
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not 1 <= duration <= 91:
+        return None
+    choices = []
+    for cid in sorted(selected):
+        setting_rows = settings.get(cid, [])
+        campaign_rows = [r for r in _evidence(result, scope, 'campaign_snapshot')
+                         if str(r.get('object_id') or '') == cid]
+        if len(setting_rows) != 1 or len(campaign_rows) != 1:
+            continue
+        setting, campaign = setting_rows[0], campaign_rows[0]
+        sd, cd = setting['data'], campaign['data']
+        if (str(setting.get('object_id') or '') != cid or
+                str(sd.get('campaign_external_id') or '') != cid or
+                str(cd.get('external_id') or '') != cid or
+                sd.get('state') != 'ON' or sd.get('status') != 'ACCEPTED' or
+                cd.get('status') != 'ON' or cd.get('enabled') not in (1, True, '1') or
+                not KITCHEN_CAMPAIGN.search(_safe_text(sd.get('campaign_name'), 160))):
+            continue
+        try:
+            snap = saved_geography_snapshot(json.loads(cd.get('geography_observation_json') or 'null'))
+        except (ValueError, TypeError):
+            snap = None
+        if (not snap or snap['from'] != period['from'] or snap['to'] != period['to']
+                or len(snap['saved_days']) != duration):
+            continue
+        # Independently recheck the selected campaign's saved totals. A
+        # later conflicting daily refresh cannot justify a stale observation.
+        refs = [setting['evidence_id'], campaign['evidence_id'], site['evidence_id']]
+        for field in ('impressions', 'clicks', 'spend', 'conversions'):
+            matches = [m for m in metrics if isinstance(m, dict)
+                       and m.get('definition_id') == 'direct.saved.campaign.' + field
+                       and m.get('object_id') == cid and m.get('period') == period
+                       and m.get('source') == 'yandex_direct' and m.get('account_id') == scope['account_id']
+                       and m.get('account_external_id') == scope['account_external_id']]
+            if len(matches) != 1:
+                break
+            m = matches[0]
+            cov = m.get('coverage') or {}
+            value = _decimal(m.get('value'))
+            total = sum((Decimal(str(row[field])) for row in snap['regions']), Decimal(0))
+            if (not isinstance(cov, dict) or m.get('state') not in ('unverified', 'confirmed', 'verified')
+                    or m.get('unit') != ('RUB' if field == 'spend' else 'count')
+                    or m.get('is_partial_sum') is not False
+                    or cov.get('saved_calendar_complete') is not True
+                    or cov.get('expected_days') != duration or cov.get('observed_days') != duration
+                    or m.get('provenance') != {'kind':'saved_table','table':'hub_metrics_daily'}
+                    or value is None or value != total
+                    or not isinstance(m.get('evidence_id'), str) or not m['evidence_id']):
+                break
+            refs.append(m['evidence_id'])
+        if len(set(refs)) != 7:
+            continue
+        comparable = [x for x in snap['regions'] if x['region_id'] != 'unknown'
+                      and x['clicks'] > 0 and Decimal(x['spend']) > 0]
+        positive = [x for x in comparable if Decimal(x['conversions']) > 0]
+        if not positive:
+            continue
+        reference = min(positive, key=lambda x: (-Decimal(x['conversions']), x['region_id']))
+        for region in comparable:
+            if Decimal(region['conversions']) == 0:
+                choices.append((Decimal(region['spend']), cid, region, reference, refs))
+    if not choices:
+        return None
+    _, cid, region, reference, refs = min(choices, key=lambda x: (-x[0], x[1], x[2]['region_id']))
+    name, other = region['region_name'], reference['region_name']
+    return _proposal(scope, code='hub1_direct_geography_review', object_id=cid,
+        title=f'Директ, кампания {cid}: проверить географию трафика — {name}',
+        rationale=(f'За {period["from"]} — {period["to"]} сохранено для местонахождения «{name}»: '
+                   f'{region["clicks"]} кликов, {region["spend"]} ₽, {region["conversions"]} конверсий. '
+                   f'Для «{other}»: {reference["clicks"]} кликов, {reference["spend"]} ₽, '
+                   f'{reference["conversions"]} конверсий. Суммы регионов сверены с сохранённой кампанией, '
+                   'но полнота провайдера и причинность не доказаны. Это местонахождение пользователя, '
+                   'не настройки таргетинга и не подтверждённые обращения. Нулевые конверсии не доказывают '
+                   'бесполезность региона. Не исключать регион по этому наблюдению.'),
+        before={'period':period,'observed_presence_region':region,'comparison_presence_region':reference,
+                'configured_targeting_region_ids':None},
+        after={'presence_region_id_to_review':region['region_id'],'presence_region_name_to_review':name,
+               'configured_targeting_region_ids':None,'manual_review_only':True},
+        evidence=refs,expected_kpi='confirmed_direct_contacts',
+        pending_checks=['Сверить актуальные RegionIds групп и географию обслуживания, включая расширенный геотаргетинг',
+                        'Проверить полноту импорта, качество целей и реальные обращения по региону',
+                        'Не исключать регион без точных настроек групп и отдельного решения руководителя'],
+        draft=draft)
+
 def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = (result.get('evidence') or {}).get('records') or []
     if not isinstance(records, list):
@@ -661,7 +760,8 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         eligible.append((spend or Decimal(0), cid, query, rec, settings_rows[0], existing))
     if not eligible:
         return (_direct_strategy_candidate(result,scope,site,per_campaign,draft) or
-                _direct_budget_candidate(result,scope,site,per_campaign,draft))
+                _direct_budget_candidate(result,scope,site,per_campaign,draft) or
+                _direct_geography_candidate(result,scope,site,per_campaign,draft))
     # Spend ranks observed queries, but never proves causal loss or conversion quality.
     _, cid, query, rec, setting, current = sorted(eligible, key=lambda x: (-x[0], x[1], x[2]))[0]
     before = {'negative_keywords': current}
