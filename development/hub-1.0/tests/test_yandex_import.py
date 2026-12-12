@@ -131,5 +131,46 @@ class ImportValidation(unittest.TestCase):
         self.assertIsNone(imp.saved_budget_snapshot(snap))
 
 
+    def test_geography_exact_window_and_reconciled_region_facts(self):
+        base = HEADER + START + '\t501\t10\t2\t20.50\t0\n' + END + '\t501\t15\t3\t30.50\t1.25\n'
+        geo_header = HEADER.rstrip('\n') + '\tLocationOfPresenceId\tLocationOfPresenceName\n'
+        geo = (geo_header + START + '\t501\t6\t1\t10.50\t0\t172\tУфа\n'
+               + START + '\t501\t4\t1\t10\t0\t--\t--\n'
+               + END + '\t501\t15\t3\t30.50\t1.25\t172\tУфа\n')
+        daily = imp.direct_rows(base, START, END)
+        snapshots = imp.geography_snapshots(geo, daily, START, END)
+        snap = snapshots['501']
+        self.assertEqual(snap['dimension'], 'LocationOfPresenceId')
+        self.assertEqual(snap['saved_days'], [START, END])
+        self.assertEqual(snap['regions'], [
+            {'region_id':'172','region_name':'Уфа','impressions':21,'clicks':4,'spend':'41.00','conversions':'1.25'},
+            {'region_id':'unknown','region_name':None,'impressions':4,'clicks':1,'spend':'10.00','conversions':'0'}])
+        self.assertEqual(imp.saved_geography_snapshot(snap), snap)
+        row = imp.project_campaign_budget({'settings_json':{'live_api':True,'direct_geography_snapshot':snap,'private':'omit'}})
+        import json
+        self.assertEqual(json.loads(row['geography_observation_json']),snap)
+        self.assertNotIn('private',row['geography_observation_json'])
+        self.assertIsNone(imp.project_campaign_budget({'settings_json':{'live_api':False,'direct_geography_snapshot':snap}})['geography_observation_json'])
+        self.assertIsNone(imp.saved_geography_snapshot(dict(snap,saved_days=[END,START])))
+        self.assertIsNone(imp.saved_geography_snapshot(dict(snap,regions=snap['regions']*2)))
+
+    def test_geography_missing_duplicate_or_mismatched_segments_are_not_zero(self):
+        daily = imp.direct_rows(HEADER + START + '\t501\t10\t2\t20.50\t0\n',START,END)
+        h = HEADER.rstrip('\n') + '\tLocationOfPresenceId\tLocationOfPresenceName\n'
+        row = START + '\t501\t10\t2\t20.50\t0\t172\tУфа\n'
+        for raw in (h, h+row+row, h+row.replace('\t501\t','\t502\t'),
+                    h+row.replace('\t20.50\t','\t20.49\t'),
+                    h+row.replace('\t172\tУфа','\t-1\tУфа'),
+                    h+row.replace('\t172\tУфа','\t172\t'),
+                    h+row.replace('\t0\t172','\t--\t172')):
+            with self.subTest(raw=raw), self.assertRaises(imp.IncompleteReport):
+                imp.geography_snapshots(raw,daily,START,END)
+        # One known day within a two-day request is not a two-day complete
+        # snapshot, and the missing day must never be filled with zero.
+        snap = imp.geography_snapshots(h+row,daily,START,END)['501']
+        self.assertEqual(snap['saved_days'],[START])
+        self.assertEqual(snap['to'],END)
+
+
 if __name__ == '__main__':
     unittest.main()
