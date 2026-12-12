@@ -592,7 +592,50 @@ def read_entity30_movements(session,scope:dict,*,page_limit:int=MAX_PER_PAGE,
     return output
 
 
-def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
+def _catalog_prefix_matches(session, checkpoint, fields, where, args):
+    """Validate all selected catalog rows, including rows with no idle fact."""
+    rows=checkpoint.get('catalog_prefix_rows')
+    last=checkpoint.get('last_catalog_id')
+    if (checkpoint.get('catalog_fields')!=fields or not isinstance(rows,list)
+            or not rows or type(last) is not int or last<=0
+            or checkpoint.get('rows_scanned')!=len(rows)):
+        return False
+    ids=[]
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!=set(fields):
+            return False
+        mid=row['id']
+        if type(mid) is not int or mid<=(ids[-1] if ids else 0):
+            return False
+        ids.append(mid)
+    if ids[-1]!=last:
+        return False
+    lower=0
+    for offset in range(0,len(rows),PREFIX_CHECK_BATCH):
+        batch=rows[offset:offset+PREFIX_CHECK_BATCH]
+        cases=[];values=[]
+        for row in batch:
+            values.append(row['id'])
+            conditions=[]
+            for field in fields[1:]:
+                if row[field] is None:
+                    conditions.append(field+' IS NULL')
+                else:
+                    conditions.append('HEX(CAST('+field+' AS CHAR))=HEX(CAST(%s AS CHAR))')
+                    values.append(row[field])
+            cases.append('WHEN %s THEN CASE WHEN '+' AND '.join(conditions)+' THEN 1 ELSE 0 END')
+        upper=batch[-1]['id']
+        sql=('SELECT COUNT(*) AS row_count, COALESCE(SUM(CASE id '+' '.join(cases)+
+             ' ELSE 0 END),0) AS matching_count FROM app_entity_27 WHERE '+where+' AND id<=%s')
+        result,cut=session.query(sql,values+[lower]+args+[upper],limit=2,label='crm_native_catalog_prefix_recheck')
+        if (cut or len(result)!=1 or int(result[0]['row_count'])!=len(batch)
+                or int(result[0]['matching_count'])!=len(batch)):
+            return False
+        lower=upper
+    return True
+
+
+def read_idle_catalog(session, scope, native_pages, *, page_limit=200, resume=None):
     """Current entity-27 stock for pairs absent from *complete dated* movement periods.
 
     Do not synthesize movement rows. Catalogue coverage has its own marker and
@@ -654,6 +697,26 @@ def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
         relevant=stock_fields+(['field_248'] if 'field_248' in cols else [])
         where+=' AND ('+' OR '.join("TRIM("+f+") NOT IN ('','0')" for f in relevant)+')'
     cursor=0;seen=set();complete=False;reason='catalog_page_budget_reached'
+    prefix=[];verified_rows=0;resume_job_id=None
+    # All eligible periods use one catalog selection. Recompute the idle pairs
+    # from the current journal, not from stale saved facts or warehouse labels.
+    candidates=[(resume or {}).get((item['period']['from'],item['period']['to']))
+                for item,_ in eligible]
+    candidates=[p for p in candidates if isinstance(p,dict)]
+    prior=max(candidates,key=lambda p:p.get('marker',{}).get('last_catalog_id',0),default=None)
+    if prior:
+        marker=prior['marker']
+        try:
+            verified=_catalog_prefix_matches(session,marker,fields,where,args)
+        except Exception as exc:
+            for item,_ in eligible:
+                item.update(status='partial',reason=_failure_code(exc,'catalog_prefix_recheck_failed'),
+                            catalog_prefix_recheck_failed=True)
+            return output
+        if verified:
+            prefix=deepcopy(marker['catalog_prefix_rows'])
+            cursor=prefix[-1]['id'];seen.update(str(row['id']) for row in prefix)
+            verified_rows=len(prefix);resume_job_id=prior.get('job_id')
     for _ in range(MAX_PAGES):
         try:
             rows,cut=session.query('SELECT '+','.join(fields)+' FROM app_entity_27 WHERE '+where+' ORDER BY id',
@@ -669,6 +732,13 @@ def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
         if (any(type(i) is not int or i<=cursor for i in ids) or ids!=sorted(set(ids))):
             reason='catalog_cursor_invalid';break
         cursor=ids[-1];seen.update(str(i) for i in ids)
+        prefix.extend({field:row.get(field) for field in fields} for row in batch)
+        if len(rows)<=page_limit and not cut:
+            complete=True;reason=None;break
+    # Enrich the complete verified prefix plus newly read rows together. The
+    # fallback unit is still subject to the existing unit-resolved check.
+    for offset in range(0,len(prefix),page_limit):
+        batch=prefix[offset:offset+page_limit]
         units=_read_choice_names(session,[_str(r.get('field_246')) for r in batch if r.get('field_246')],12)
         for row in batch:
             pid=str(row['id'])
@@ -692,8 +762,6 @@ def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
                         'unit':label or code or None,'unit_resolved':bool(label and not label.isdecimal()),
                         'dated_movement_count':0,'dated_movement_read_complete':True,
                         'current_snapshot_not_period_balance':True})
-        if len(rows)<=page_limit and not cut:
-            complete=True;reason=None;break
     for item,_ in eligible:
         unsupported=set(item['warehouse_names'])-set(item['stock_fields'])
         item.update(last_catalog_id=cursor,rows_scanned=len(seen),
@@ -701,5 +769,7 @@ def read_idle_catalog(session, scope, native_pages, *, page_limit=200):
                     status='ok' if complete and not unsupported else 'partial',
                     next_after_id=cursor if not complete and cursor else None,
                     reason=reason or ('catalog_stock_columns_unavailable' if unsupported else None),
-                    missing_requested_products=sorted(set(objects)-seen) if complete else [])
+                    missing_requested_products=sorted(set(objects)-seen) if complete else [],
+                    catalog_fields=fields,catalog_prefix_rows=prefix,
+                    resumed_verified_catalog_rows=verified_rows,catalog_resume_job_id=resume_job_id)
     return output

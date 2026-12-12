@@ -60,6 +60,7 @@ def _extract(prior,scope,job_id,owner):
              and r.get('dataset')==scope.get('dataset')
              and (r.get('provenance') or {}).get('table')=='app_entity_30']
     result={}
+    catalog={}
     needs_retry=False
     for period in scope['periods']:
         selected=[r for r in records if r.get('period')==period]
@@ -95,7 +96,31 @@ def _extract(prior,scope,job_id,owner):
             for f in opening)
         needs_retry=needs_retry or incomplete or (complete and (missing_enrichment or missing_opening))
         result[(period['from'],period['to'])]={'marker':deepcopy(page),'movements':deepcopy(rows),'job_id':job_id}
-    return {'scope':deepcopy(scope),'owner':owner,'periods':result} if needs_retry and result else None
+    # Catalog checkpoints use the same validated, owner-bound execution and
+    # scope as movement checkpoints, including completely empty journals.
+    catalog_records=[r for r in prior['evidence']['records'] if r.get('step_id') in step_ids
+             and r.get('source')=='inventory' and r.get('account_id')==scope.get('account_id')
+             and r.get('dataset')==scope.get('dataset')
+             and (r.get('provenance') or {}).get('table')=='app_entity_27'
+             and r.get('kind')=='crm_entity27_idle_page']
+    for period in scope['periods']:
+        pages=[r.get('data') for r in catalog_records if r.get('period')==period]
+        if len(pages)!=1 or not isinstance(pages[0],dict):
+            continue
+        page=pages[0]; rows=page.get('catalog_prefix_rows'); last=page.get('last_catalog_id')
+        if (page.get('movement_complete') is not True or not isinstance(rows,list) or not rows
+                or type(last) is not int or last<=0 or page.get('rows_scanned')!=len(rows)
+                or not isinstance(rows[-1],dict) or rows[-1].get('id')!=last):
+            continue
+        incomplete=page.get('catalog_complete') is False and page.get('next_after_id')==last
+        complete=page.get('catalog_complete') is True and page.get('next_after_id') is None
+        if not (complete or incomplete):
+            continue
+        # A partial catalog can be resumed even if all movements were read
+        # and enriched, or there were no dated movements at all.
+        needs_retry=needs_retry or incomplete
+        catalog[(period['from'],period['to'])]={'marker':deepcopy(page),'job_id':job_id}
+    return {'scope':deepcopy(scope),'owner':owner,'periods':result,'catalog':catalog} if needs_retry and (result or catalog) else None
 
 
 def attach_to_session(session,scope,actor_id,services):
@@ -104,6 +129,7 @@ def attach_to_session(session,scope,actor_id,services):
     if (isinstance(prior,dict) and prior.get('owner')==actor_id and prior.get('scope')==scope
             and scope.get('domain')=='inventory' and not scope.get('entity30_after_id')):
         session._hub1_inventory_resume=prior['periods']
+        session._hub1_catalog_resume=prior.get('catalog') or {}
 
 
 def preserve_checkpoint_on_failed_resume(prior, result):
@@ -138,6 +164,20 @@ def preserve_checkpoint_on_failed_resume(prior, result):
                    and r.get('source') == 'inventory'
                    and (r.get('data') or {}).get('movement_id') == paging['last_id']
                    for r in records):
+            return True
+    for bounds in prior.get('catalog',{}):
+        period={'from':bounds[0],'to':bounds[1]}
+        matching=[r for r in records if r.get('kind')=='crm_entity27_idle_page'
+                  and r.get('period')==period and r.get('source')=='inventory'
+                  and (r.get('provenance') or {}).get('table')=='app_entity_27']
+        if len(matching)!=1:
+            return True
+        marker=matching[0].get('data') or {}
+        if marker.get('catalog_complete') is True:
+            continue
+        if (marker.get('catalog_prefix_recheck_failed') or marker.get('movement_complete') is not True
+                or type(marker.get('next_after_id')) is not int or marker['next_after_id']<=0
+                or not marker.get('catalog_prefix_rows')):
             return True
     return False
 

@@ -211,6 +211,61 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(result['next_after_id'],27)
         self.assertEqual([r['product_id'] for r in result['facts']],['27'])
 
+    def test_catalog_resume_rechecks_prefix_and_rebuilds_idle_facts(self):
+        from hub1_entity30_reader import read_entity30_movements,read_idle_catalog
+        sc=scope(warehouses=['ЮГ'])
+        native=read_entity30_movements(self.db,sc)
+        query=self.db.query
+        def fail(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_idle_catalog' and args[0]>0:raise RuntimeError('test budget')
+            return query(sql,args,limit,label)
+        self.db.query=fail
+        first=read_idle_catalog(self.db,sc,native,page_limit=1)[0]
+        self.assertEqual(first['next_after_id'],27)
+        prior={(sc['periods'][0]['from'],sc['periods'][0]['to']):{'marker':first,'job_id':123}}
+        self.db.query=query
+        result=read_idle_catalog(self.db,sc,native,page_limit=1,resume=prior)[0]
+        self.assertTrue(result['catalog_complete'])
+        self.assertEqual(result['resumed_verified_catalog_rows'],1)
+        self.assertEqual(result['catalog_resume_job_id'],123)
+        self.assertEqual([r['product_id'] for r in result['facts']],['27','28'])
+        # Mutated earlier rows invalidate the prefix rather than combining
+        # obsolete current quantities with newly read rows.
+        self.db.con.execute("UPDATE app_entity_27 SET field_718='55' WHERE id=27")
+        changed=read_idle_catalog(self.db,sc,native,page_limit=1,resume=prior)[0]
+        self.assertEqual(changed['resumed_verified_catalog_rows'],0)
+        self.assertEqual(changed['facts'][0]['stock_quantity'],'55')
+        # A failed verification may not publish stale rows as current.
+        def deny(sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_catalog_prefix_recheck':raise RuntimeError('test budget')
+            return query(sql,args,limit,label)
+        self.db.query=deny
+        failed=read_idle_catalog(self.db,sc,native,page_limit=1,resume=prior)[0]
+        self.assertFalse(failed['catalog_complete'])
+        self.assertTrue(failed['catalog_prefix_recheck_failed'])
+        self.assertEqual(failed['facts'],[])
+
+    def test_catalog_only_checkpoint_is_owned_and_preserved_on_failed_retry(self):
+        from hub1_inventory_resume import _extract,attach_to_session,preserve_checkpoint_on_failed_resume
+        sc=scope(warehouses=['ЮГ'],account_id=1)
+        p=sc['periods'][0]
+        row={'id':27,'field_235':'test'}
+        marker={'movement_complete':True,'catalog_complete':False,'next_after_id':27,
+                'last_catalog_id':27,'rows_scanned':1,'catalog_prefix_rows':[row]}
+        record={'step_id':'stock','source':'inventory','account_id':1,'dataset':sc['dataset'],
+                'period':p,'kind':'crm_entity27_idle_page','provenance':{'table':'app_entity_27'},'data':marker}
+        run={'execution':{'steps':[{'id':'stock','capability':'inventory.movements_saved','status':'partial'}]},
+             'evidence':{'records':[record]}}
+        prior=_extract(run,sc,12,7)
+        self.assertEqual(prior['periods'],{})
+        self.assertIn((p['from'],p['to']),prior['catalog'])
+        attach_to_session(self.db,sc,8,{'hub1_inventory_resume':prior})
+        self.assertFalse(hasattr(self.db,'_hub1_catalog_resume'))
+        attach_to_session(self.db,sc,7,{'hub1_inventory_resume':prior})
+        self.assertTrue(self.db._hub1_catalog_resume)
+        self.assertTrue(preserve_checkpoint_on_failed_resume(prior,{'evidence':{'records':[]}}))
+        self.assertFalse(preserve_checkpoint_on_failed_resume(prior,run))
+
     def test_unavailable_source_is_not_empty_complete(self):
         db=SQLiteSession(native=False);self.addCleanup(db.con.close)
         x=enhance_inventory(self.old,context(db,scope()))

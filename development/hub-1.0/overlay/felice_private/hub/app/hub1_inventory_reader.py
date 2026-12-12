@@ -24,13 +24,18 @@ def attach(readers):
         # UI pages do not determine the analytical range.
         # Only the management host attaches an owner-validated checkpoint.
         native=read_entity30_movements(session,scope,resume=getattr(session,'_hub1_inventory_resume',None))
+        # Give an owned catalog continuation first use of the remaining budget.
+        # Ordinary first reads keep the existing priority for opening balances.
+        catalog_resume=getattr(session,'_hub1_catalog_resume',None)
+        idle=read_idle_catalog(session,scope,native,resume=catalog_resume) if catalog_resume else None
         # Order/purchase context is optional: never hide an actual movement.
         context=read_stock_context(session,scope,native)
         # Re-read opening aggregates after any owner-scoped continuation;
         # never reuse an old opening balance from a saved cursor.
         for period in native:
             period['opening_balances']=read_opening_balances(session,period)
-        idle=read_idle_catalog(session,scope,native)
+        if idle is None:
+            idle=read_idle_catalog(session,scope,native)
         # Catalog facts identify additional pairs, not artificial movements.
         # Preserve the priority of the existing movement aggregates and use
         # only remaining read budget for the independent idle openings.
