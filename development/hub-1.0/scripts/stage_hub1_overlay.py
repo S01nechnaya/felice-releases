@@ -153,6 +153,71 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
     reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
 
 
+def _patch_yandex_import(code: str) -> str:
+    """Keep the original collectors, credentials, SQL and connection lifecycle."""
+    anchor = "\ndef sync_yandex_direct_live("
+    if code.count(anchor) != 1 or 'import hub1_yandex_import' in code:
+        raise RuntimeError('Published Yandex collector changed')
+    code = code.replace(anchor, '\nimport hub1_yandex_import as _hub1_yandex_import\n' + anchor, 1)
+
+    def replace_once(body, old, new):
+        if body.count(old) != 1:
+            raise RuntimeError('Published Yandex collector anchor changed: ' + old[:100])
+        return body.replace(old, new, 1)
+
+    start = code.index('\ndef upsert_metric(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    # The strict collector already has exact ints/Decimals. Other historic
+    # callers of the shared helper retain their published conversion contract.
+    body = replace_once(body, 'i(impressions),i(views),i(clicks)',
+        "int(impressions) if provenance=='yandex_direct_live_api_v0922' else i(impressions),i(views),int(clicks) if provenance=='yandex_direct_live_api_v0922' else i(clicks)")
+    body = replace_once(body, 'n(conversions),n(orders),round(n(spend),2)',
+        "conversions if provenance=='yandex_direct_live_api_v0922' else n(conversions),n(orders),spend if provenance=='yandex_direct_live_api_v0922' else round(n(spend),2)")
+    code = code[:start] + body + code[end:]
+
+    start = code.index('\ndef sync_yandex_direct_live(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    body = replace_once(body,
+        'rows=_parse_tsv(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()));count=0',
+        'rows=_hub1_yandex_import.direct_rows(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()),date_from,date_to);count=0')
+    body = replace_once(body, "cv=0 if str(r.get('Conversions') or '') in ('','--') else n(r.get('Conversions'))",
+                        "cv=r['Conversions']")
+    body = replace_once(body,
+        'for qr in _parse_tsv(_direct_search_query_report_tsv(token,login,date_from.isoformat(),date_to.isoformat())):',
+        'for qr in _hub1_yandex_import.direct_rows(_direct_search_query_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()),date_from,date_to,search=True):')
+    body = replace_once(body, "cv=0 if str(qr.get('Conversions') or '') in ('','--') else n(qr.get('Conversions'))",
+                        "cv=qr['Conversions']")
+    body = replace_once(body, "i(qr.get('Impressions')),i(qr.get('Clicks')),n(qr.get('Cost')),cv",
+                        "qr['Impressions'],qr['Clicks'],qr['Cost'],cv")
+    # Granular failures must not erase a valid daily import or masquerade as
+    # successfully refreshed search-query statistics in the connection detail.
+    body = replace_once(body, "_set_yandex_connection(con,account_id,'yandex_direct_live_api','live',None);",
+        "_set_yandex_connection(con,account_id,'yandex_direct_live_api','live',('; '.join(granular['warnings'])[:1800] or None));")
+    code = code[:start] + body + code[end:]
+
+    start = code.index('\ndef sync_yandex_metrica_live(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    body = replace_once(body, "goals=[g for g in (goals_x.get('goals') or []) if isinstance(g,dict)]",
+                        "goals=_hub1_yandex_import.metrica_goals(goals_x)")
+    a = body.index("    base=report(['ym:s:visits'")
+    b = body.index('    for d,m in by.items():', a)
+    original = body[a:b]
+    if original.count('INSERT INTO hub_yandex_metrica_goal_daily') != 1 or original.count('goal_reaches') < 2:
+        raise RuntimeError('Published Metrica daily report loop changed')
+    # Preserve the native insert statement; only its fully validated inputs change.
+    sql_start = original.index('                exec1(con,')
+    insert = original[sql_start:]
+    insert = '\n'.join(line[8:] for line in insert.splitlines()) + '\n'
+    replacement = (
+        "    by,goal_rows=_hub1_yandex_import.metrica_daily(report,goals,date_from,date_to)\n"
+        "    for d,gid,reaches in goal_rows:\n" + insert)
+    body = body[:a] + replacement + body[b:]
+    return code[:start] + body + code[end:]
+
+
 def stage(target: Path) -> dict:
     target=target.resolve()
     if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
@@ -183,7 +248,7 @@ def stage(target: Path) -> dict:
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py',
                  'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py',
-                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py','hub1_avito_reader.py'):
+                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py','hub1_avito_reader.py','hub1_yandex_import.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     # Register the bounded reader and explicitly consented queue job. Ordinary
     # management analysis and existing collectors retain their own dispatch.
@@ -232,6 +297,7 @@ def stage(target: Path) -> dict:
             raise RuntimeError('Published reply style approval guard changed')
         style = style.replace(old, new, 1)
     worker_code = worker_code[:style_start] + style + worker_code[style_end:]
+    worker_code = _patch_yandex_import(worker_code)
     worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
     management=app/'agent_management.py'

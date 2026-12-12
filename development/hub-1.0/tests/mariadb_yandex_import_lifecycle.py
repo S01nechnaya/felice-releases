@@ -1,0 +1,157 @@
+"""C3: actual staged Yandex collectors, native SQL, replaced report transport."""
+import json
+from decimal import Decimal
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+import unified_agent as worker
+
+
+def verify_yandex_import_lifecycle(t):
+    con=t.con
+    # The published Direct daily table has NOT NULL numeric columns. The
+    # Metrica fixture follows the native collector's SQL column contract.
+    # No production database or credential is opened.
+    ddl="""
+    ALTER TABLE hub_accounts ADD COLUMN status VARCHAR(32) DEFAULT 'configured';
+    CREATE TABLE hub_sources(code VARCHAR(40) PRIMARY KEY,status VARCHAR(32),last_sync_at DATETIME);
+    CREATE TABLE hub_source_connections(source_code VARCHAR(40),account_id BIGINT,
+        connector_type VARCHAR(80),status VARCHAR(32),credential_ref VARCHAR(100),
+        settings_json LONGTEXT,last_success_at DATETIME,last_error TEXT,
+        PRIMARY KEY(source_code,account_id,connector_type));
+    CREATE TABLE hub_campaigns(source_code VARCHAR(40),account_id BIGINT,external_id VARCHAR(160),
+        name VARCHAR(255),status VARCHAR(32),enabled INT,settings_json LONGTEXT,
+        PRIMARY KEY(source_code,external_id));
+    CREATE TABLE hub_metrics_daily(metric_date DATE NOT NULL,source_code VARCHAR(40) NOT NULL,
+        scope_type VARCHAR(20) NOT NULL,scope_external_id VARCHAR(160) NOT NULL,
+        account_external_id VARCHAR(160) NOT NULL DEFAULT '',campaign_external_id VARCHAR(160) NOT NULL DEFAULT '',
+        impressions BIGINT NOT NULL DEFAULT 0,views BIGINT NOT NULL DEFAULT 0,clicks BIGINT NOT NULL DEFAULT 0,
+        contacts BIGINT NOT NULL DEFAULT 0,leads BIGINT NOT NULL DEFAULT 0,qualified_leads BIGINT NOT NULL DEFAULT 0,
+        conversions DECIMAL(18,4) NOT NULL DEFAULT 0,orders DECIMAL(18,4) NOT NULL DEFAULT 0,
+        spend DECIMAL(18,2) NOT NULL DEFAULT 0,revenue DECIMAL(18,2) NOT NULL DEFAULT 0,
+        profit DECIMAL(18,2) NOT NULL DEFAULT 0,currency VARCHAR(12) NOT NULL DEFAULT 'RUB',
+        provenance VARCHAR(80) NOT NULL DEFAULT '',source_updated_at DATETIME NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(metric_date,source_code,scope_type,scope_external_id));
+    CREATE TABLE hub_yandex_metrica_counters(account_id BIGINT,counter_id BIGINT,selected INT,
+        name VARCHAR(255),site VARCHAR(255),PRIMARY KEY(account_id,counter_id));
+    CREATE TABLE hub_yandex_metrica_goals(account_id BIGINT,counter_id BIGINT,goal_id BIGINT,
+        name VARCHAR(255),goal_type VARCHAR(64),status VARCHAR(32),
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(account_id,counter_id,goal_id));
+    CREATE TABLE hub_yandex_metrica_daily(metric_date DATE,account_id BIGINT,counter_id BIGINT,
+        visits BIGINT NOT NULL,users BIGINT NOT NULL,pageviews BIGINT NOT NULL,
+        bounce_rate DECIMAL(12,4) NOT NULL,goal_reaches BIGINT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(metric_date,account_id,counter_id));
+    CREATE TABLE hub_yandex_metrica_goal_daily(metric_date DATE,account_id BIGINT,counter_id BIGINT,
+        goal_id BIGINT,reaches BIGINT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(metric_date,account_id,counter_id,goal_id));
+    """
+    for stmt in ddl.split(';'):
+        if stmt.strip():t.execute(stmt)
+    t.execute("INSERT INTO hub_sources VALUES('yandex_direct','configured',NULL)")
+    t.execute("INSERT INTO hub_accounts(id,external_id,name,source_code,enabled,status) VALUES "
+              "(77,'direct-77','Test Direct','yandex_direct',1,'configured'),"
+              "(88,'foreign-direct','Foreign Direct','yandex_direct',1,'configured')")
+    for connector in ('yandex_direct_live_api','yandex_metrica_live_api'):
+        t.execute("INSERT INTO hub_source_connections VALUES('yandex_direct',77,%s,'configured','fixture',%s,NULL,NULL)",
+                  (connector,json.dumps({'counter_selected_explicitly':True})))
+    t.execute("INSERT INTO hub_yandex_metrica_counters VALUES(77,701,1,'Selected','kitchen.example'),"
+              "(77,702,0,'Not selected','other.example'),(88,703,1,'Foreign','foreign.example')")
+    t.execute("INSERT INTO hub_yandex_metrica_daily(metric_date,account_id,counter_id,visits,users,pageviews,bounce_rate,goal_reaches) "
+              "VALUES('2026-11-20',88,703,100,100,100,0,100)")
+    state={'bad_direct':False,'bad_query':False,'bad_metrica':False}
+    calls=[]
+    def campaigns(token,login):
+        t.assertEqual((token,login),('fixture-token','fixture-login'))
+        return [{'Id':501,'Name':'Kitchen campaign','State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN'}]
+    def direct(token,login,a,b):
+        calls.append(('direct',a,b))
+        return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
+                f'{a}\t501\t10\t2\t20.50\t0\n'
+                f'{b}\t501\t15\t3\t30.50\t'+('--' if state['bad_direct'] else '1.25')+'\n')
+    def queries(token,login,a,b):
+        calls.append(('queries',a,b))
+        return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tAdGroupId\tQuery\tMatchedKeyword\tMatchType\n'
+                f'{a}\t501\t3\t1\t5.50\t'+('--' if state['bad_query'] else '0.5')+'\t601\tkitchens\tkitchens\tEXACT\n')
+    def metrica(method,url,headers):
+        t.assertEqual(method,'GET')
+        t.assertEqual(headers,{'Authorization':'OAuth fixture-token'})
+        u=urlparse(url)
+        if '/management/v1/counter/' in u.path:
+            t.assertTrue(u.path.endswith('/701/goals'))
+            calls.append(('goals',701))
+            return {'goals':[{'id':i,'name':f'goal-{i}'} for i in range(1,17)]}
+        q=parse_qs(u.query)
+        t.assertEqual(q['ids'],['701'])
+        a,b=q['date1'][0],q['date2'][0]
+        fields=q['metrics'][0].split(',')
+        calls.append(('metrica',tuple(fields),a,b))
+        if fields[0]=='ym:s:visits':
+            aa,bb=[2,2,3,0],[3,2,5,12.5]
+        else:
+            aa,bb=[0]*len(fields),[1]*len(fields)
+            if state['bad_metrica'] and fields==['ym:s:goal16reaches']:
+                bb=[]
+        return {'sampled':False,'total_rows':2,'data':[
+            {'dimensions':[{'name':a}],'metrics':aa},
+            {'dimensions':[{'name':b}],'metrics':bb}]}
+    def connection(name):
+        return t.one(con,"SELECT status,last_success_at,last_error FROM hub_source_connections WHERE account_id=77 AND connector_type=%s",(name,))
+    def rows():
+        return (t.many("SELECT * FROM hub_metrics_daily ORDER BY metric_date"),
+                t.many("SELECT * FROM hub_yandex_search_query_daily ORDER BY metric_date"),
+                t.many("SELECT * FROM hub_yandex_metrica_daily ORDER BY account_id,metric_date"),
+                t.many("SELECT * FROM hub_yandex_metrica_goal_daily ORDER BY metric_date,goal_id"))
+
+    with patch.object(worker,'_yandex_cred',return_value={'token':'fixture-token','client_login':'fixture-login'}), \
+         patch.object(worker,'_direct_campaigns',side_effect=campaigns), \
+         patch.object(worker,'_direct_report_tsv',side_effect=direct), \
+         patch.object(worker,'_direct_keywords',return_value=[]), \
+         patch.object(worker,'_direct_search_query_report_tsv',side_effect=queries), \
+         patch.object(worker,'_http_json',side_effect=metrica):
+        result=worker.sync_yandex_live(con,days=2)
+        t.assertEqual(result,{'direct_rows':2,'metrica_rows':2,'errors':[]})
+        direct_rows, query_rows, metrica_rows, goals_rows=rows()
+        t.assertEqual([x['conversions'] for x in direct_rows],[Decimal(0),Decimal('1.25')])
+        t.assertEqual([x['conversions'] for x in query_rows],[Decimal('.5')])
+        t.assertEqual([x['goal_reaches'] for x in metrica_rows if x['account_id']==77],[0,16])
+        t.assertEqual(len(goals_rows),32)
+        t.assertEqual([x['goal_reaches'] for x in metrica_rows if x['account_id']==88],[100])
+        t.assertEqual(connection('yandex_direct_live_api')['status'],'live')
+        t.assertEqual(connection('yandex_metrica_live_api')['status'],'live')
+        # A missing conversion or final goal cell must not update a previous
+        # measurement, even when earlier cells/chunks were valid.
+        state.update(bad_direct=True,bad_metrica=True)
+        before=rows()
+        old_direct=connection('yandex_direct_live_api')
+        old_metrica=connection('yandex_metrica_live_api')
+        bad=worker.sync_yandex_live(con,days=2)
+        t.assertEqual((bad['direct_rows'],bad['metrica_rows']), (0,0))
+        t.assertEqual(len(bad['errors']),2)
+        t.assertEqual(rows(),before)
+        for name,old,reason in (
+                ('yandex_direct_live_api',old_direct,'Conversions'),
+                ('yandex_metrica_live_api',old_metrica,'missing daily metric cells')):
+            new=connection(name)
+            t.assertEqual(new['status'],'error')
+            t.assertEqual(new['last_success_at'],old['last_success_at'])
+            t.assertIn(reason,new['last_error'])
+        # Valid daily campaigns still refresh if only optional query report is
+        # incomplete; the query data are not refreshed and the warning is stored.
+        state.update(bad_direct=False,bad_metrica=False,bad_query=True)
+        a,b=str(direct_rows[0]['metric_date']),str(direct_rows[-1]['metric_date'])
+        query_before=rows()[1]
+        recovery=worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        t.assertEqual((recovery['rows'],recovery['query_rows']),(2,0))
+        t.assertIn('Conversions',recovery['warnings'][0])
+        t.assertEqual(rows()[1],query_before)
+        t.assertEqual(connection('yandex_direct_live_api')['status'],'live')
+        t.assertIn('search_queries',connection('yandex_direct_live_api')['last_error'])
+        state['bad_query']=False
+        recovery=worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        t.assertEqual(recovery['query_rows'],1)
+        t.assertIsNone(connection('yandex_direct_live_api')['last_error'])
+        # All report calls used only the replaced transport and selected counter.
+        t.assertTrue(any(x[0]=='goals' for x in calls))

@@ -765,6 +765,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)
+        from mariadb_yandex_import_lifecycle import verify_yandex_import_lifecycle
+        verify_yandex_import_lifecycle(self)
 
 
 if __name__ == '__main__':

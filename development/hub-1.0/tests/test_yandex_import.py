@@ -1,0 +1,89 @@
+import sys
+from pathlib import Path
+import unittest
+from decimal import Decimal
+
+APP=Path(__file__).resolve().parents[1]/'overlay/felice_private/hub/app'
+sys.path.insert(0,str(APP))
+import hub1_yandex_import as imp
+
+START, END = '2026-11-20', '2026-11-21'
+HEADER = 'Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
+
+
+def day(d, *metrics):
+    return {'dimensions':[{'name':d}], 'metrics':list(metrics)}
+
+
+class ImportValidation(unittest.TestCase):
+    def test_explicit_zero_and_decimal_are_preserved(self):
+        rows = imp.direct_rows(HEADER + START + '\t501\t0\t0\t0\t0\n' +
+                               END + '\t501\t20\t3\t21.50\t1.25\n', START, END)
+        self.assertEqual([x['Conversions'] for x in rows], [Decimal(0),Decimal('1.25')])
+        self.assertEqual(rows[1]['Cost'], Decimal('21.50'))
+        self.assertEqual(rows[1]['Clicks'], 3)
+        self.assertEqual(imp.direct_rows(HEADER, START, END), [])
+
+    def test_missing_duplicate_or_malformed_direct_cells_do_not_make_zero(self):
+        for cell in ('', '--', 'nan', 'inf', '-1', '0.00001', '100000000000000'):
+            with self.subTest(cell=cell), self.assertRaises(imp.IncompleteReport):
+                imp.direct_rows(HEADER + START + '\t501\t1\t1\t1\t0\n' +
+                                END + '\t501\t1\t1\t1\t' + cell + '\n', START, END)
+        for raw in ('', HEADER.replace('Conversions','Missing'),
+                    HEADER + START + '\t501\t1\t1\t1\t0\n' + START + '\t501\t1\t1\t1\t0\n',
+                    HEADER + '2026-11-22\t501\t1\t1\t1\t0\n',
+                    HEADER + START + '\t501\t1.2\t1\t1\t0\n',
+                    HEADER + START + '\t501\t1\t1\t1\t0\textra\n'):
+            with self.subTest(raw=raw), self.assertRaises(imp.IncompleteReport):
+                imp.direct_rows(raw, START, END)
+
+    def test_query_report_uses_same_nonzero_rules(self):
+        h = HEADER.rstrip('\n') + '\tAdGroupId\tQuery\tMatchedKeyword\tMatchType\n'
+        row = START + '\t501\t2\t1\t12\t0.5\t4\tкухни\tкухни\tEXACT\n'
+        self.assertEqual(imp.direct_rows(h+row,START,END,search=True)[0]['Conversions'],Decimal('.5'))
+        with self.assertRaises(imp.IncompleteReport):
+            imp.direct_rows(h+row.replace('\t0.5\t','\t--\t'),START,END,search=True)
+        with self.assertRaises(imp.IncompleteReport):
+            imp.direct_rows(h+row+row.replace('кухни','КУХНИ'),START,END,search=True)
+
+    def test_metrica_all_goal_chunks_validate_before_return(self):
+        goals=imp.metrica_goals({'goals':[{'id':i} for i in range(1,17)]})
+        def report(fields):
+            if fields[0]=='ym:s:visits':
+                return {'data':[day(START,2,2,3,0),day(END,3,2,5,12.5)],'total_rows':2,'sampled':False}
+            return {'data':[day(START,*([0]*len(fields))),day(END,*([1]*len(fields)))],
+                    'total_rows':2,'sampled':False}
+        by, rows=imp.metrica_daily(report,goals,START,END)
+        self.assertEqual(by[START]['goal_reaches'],0)
+        self.assertEqual(by[END]['goal_reaches'],16)
+        self.assertEqual(len(rows),32)
+        self.assertEqual(by[END]['bounce_rate'],Decimal('12.5'))
+
+    def test_metrica_missing_is_not_zero_and_empty_goals_are_explicit(self):
+        goals=imp.metrica_goals({'goals':[{'id':1}]})
+        def base(fields):
+            return {'data':[day(START,2,2,3,0),day(END,3,2,5,12.5)]}
+        for invalid in ({}, {'data':[day(START,0)]},
+                        {'data':[day(START,0),day(END)]},
+                        {'data':[day(START,0),day(END,None)]},
+                        {'data':[day(START,0),day(END,.5)]},
+                        {'data':[day(START,0),day(START,1)]},
+                        {'data':[day(START,0),day(END,1)],'sampled':True},
+                        {'data':[day(START,0),day(END,1)],'total_rows':3}):
+            def report(fields):
+                return base(fields) if fields[0]=='ym:s:visits' else invalid
+            with self.subTest(invalid=invalid), self.assertRaises(imp.IncompleteReport):
+                imp.metrica_daily(report,goals,START,END)
+        with self.assertRaises(imp.IncompleteReport):
+            imp.metrica_goals({})
+        with self.assertRaises(imp.IncompleteReport):
+            imp.metrica_goals({'goals':[{'id':1},{'id':'1'}]})
+        by, rows=imp.metrica_daily(base,imp.metrica_goals({'goals':[]}),START,END)
+        self.assertEqual(by[START]['goal_reaches'],0)
+        self.assertEqual(rows,[])
+        with self.assertRaises(imp.IncompleteReport):
+            imp.metrica_daily(lambda _: {'data':[day(START,2,2)]},[],START,END)
+
+
+if __name__ == '__main__':
+    unittest.main()
