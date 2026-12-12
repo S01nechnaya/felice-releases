@@ -12,7 +12,7 @@ def verify_yandex_import_lifecycle(t):
     # Metrica fixture follows the native collector's SQL column contract.
     # No production database or credential is opened.
     ddl="""
-    ALTER TABLE hub_accounts ADD COLUMN status VARCHAR(32) DEFAULT 'configured';
+    ALTER TABLE hub_accounts ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'configured';
     CREATE TABLE hub_sources(code VARCHAR(40) PRIMARY KEY,status VARCHAR(32),last_sync_at DATETIME);
     CREATE TABLE hub_source_connections(source_code VARCHAR(40),account_id BIGINT,
         connector_type VARCHAR(80),status VARCHAR(32),credential_ref VARCHAR(100),
