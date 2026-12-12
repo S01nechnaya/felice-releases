@@ -251,6 +251,58 @@ def verify_dialogue_lifecycle(t):
             u=understanding(aid)
             worker.enforce_actor_permissions(actor_for(aid),u)
             return worker._avito_messenger_reply_draft_answer(con,u)
+        # The existing job table and native classifier now exercise the same
+        # ordinary UI request. No synthetic flag or direct handler shortcut.
+        import hashlib
+        import agent_management_host as host
+        t.execute("INSERT INTO hub_accounts VALUES (2,'fixture-2','ФеличеПРО','avito',1)")
+        account_names = {1:'Фабрика мебели',2:'ФеличеПРО'}
+        account_external = {1:'avito-1',2:'fixture-2'}
+        def queued(jid, aid, *, permission=True, actor_id=None):
+            user = jid + 1000  # no previous request/learning context
+            actor = actor_for(actor_id or aid,permission)['actor_context']
+            actor['user_id'] = user
+            allowed = actor_id or aid
+            actor['allowed_accounts']['avito'][0]['account_external_id'] = account_external[allowed]
+            question = ('Авито '+account_names[aid]+': подготовь только черновик ответа клиенту: «'
+                        +style_query+'». Ничего не отправляй, задачи не создавай.')
+            payload = {'text':question,'actor_context':actor}
+            t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) "
+                      "VALUES (%s,%s,'user_request','pending',%s)",
+                      (jid,user,json.dumps(payload,ensure_ascii=False)))
+            with patch.object(host,'_services',return_value={}), \
+                 patch.object(worker,'agent_policy',return_value={'level':0}), \
+                 patch.object(worker,'sync_all',side_effect=AssertionError('ordinary draft refreshed all sources')):
+                t.assertEqual(worker.process_jobs(con),1)
+            job = t.job(jid)
+            saved = json.loads(job['payload_json'])
+            return job,saved
+
+        def assert_queued_draft(jid, aid, approved):
+            job,saved = queued(jid,aid)
+            t.assertEqual(job['status'],'done',(job['error_text'],saved.get('job_diagnostics')))
+            t.assertTrue(saved['answer_validation']['publishable'])
+            t.assertIn('messenger_reply_account_isolation',saved['answer_validation']['checks'])
+            t.assertIn('messenger_reply_no_side_effects',saved['answer_validation']['checks'])
+            t.assertEqual(saved['answer_sha256'],hashlib.sha256(job['result_text'].encode()).hexdigest())
+            u, meta = saved['understanding'],saved['answer_meta']
+            t.assertFalse(u.get('synthetic'))
+            t.assertEqual(u['intent'],'messenger_reply_draft')
+            t.assertEqual(u['account_id'],aid)
+            t.assertEqual(u['account_external_id'],account_external[aid])
+            t.assertEqual(meta['handler'],'avito_messenger_reply_draft')
+            t.assertEqual(meta['account_rules_account_id'],aid)
+            t.assertEqual(meta['account_rules_applied'],approved)
+            t.assertEqual(meta['customer_text'],style_query)
+            t.assertFalse(meta['new_api_requests'])
+            t.assertTrue(meta['no_side_effects'])
+            if approved:
+                t.assertEqual(meta['draft_text'],good)
+                t.assertIn(good,job['result_text'])
+            else:
+                t.assertNotIn(good,job['result_text'])
+            return saved
+
         with patch.object(worker,'_avito_http',side_effect=AssertionError('ordinary draft invoked HTTP')), \
              patch.object(worker,'queue_governed_action',side_effect=AssertionError('ordinary draft queued action')):
             answer,meta=ordinary(1)
@@ -269,10 +321,25 @@ def verify_dialogue_lifecycle(t):
             for payload in (actor_for(2),actor_for(1,False),{}):
                 with t.assertRaises(RuntimeError):
                     worker.enforce_actor_permissions(payload,understanding(1))
+            # Existing real request worker + route and answer validation + persisted
+            # result. Explicit draft-only policy must not queue a customer action.
+            before_drafts = t.many("SELECT * FROM hub_avito_reply_drafts ORDER BY id")
+            before_messages = t.many("SELECT * FROM hub_avito_messages ORDER BY account_id,chat_id,message_id")
+            assert_queued_draft(120,1,True)
+            assert_queued_draft(121,2,False)
+            denied, denied_payload = queued(122,1,permission=False)
+            t.assertEqual(denied['status'],'error',denied_payload.get('job_diagnostics'))
+            t.assertNotIn(good,denied.get('result_text') or '')
+            foreign, foreign_payload = queued(123,1,actor_id=2)
+            t.assertNotIn(good,foreign.get('result_text') or '')
+            t.assertNotEqual((foreign_payload.get('answer_meta') or {}).get('account_rules_account_id'),1)
+            t.assertEqual(t.many("SELECT * FROM hub_avito_reply_drafts ORDER BY id"),before_drafts)
+            t.assertEqual(t.many("SELECT * FROM hub_avito_messages ORDER BY account_id,chat_id,message_id"),before_messages)
             t.assertTrue(php_call(method='pattern',account=1,id=good_id,status='rejected',text='')['ok'])
             revoked,revoked_meta=ordinary(1)
             t.assertFalse(revoked_meta['account_rules_applied'])
             t.assertNotIn(good,revoked)
+            assert_queued_draft(124,1,False)
 
         # The system-only path has an independently approved, event-scoped rule.
         # Its actual SQL reservation and dedupe are checked at the fake transport
