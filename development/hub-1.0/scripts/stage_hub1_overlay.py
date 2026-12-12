@@ -111,7 +111,7 @@ def _patch_avito_saved_pages(app: Path) -> None:
     if code.count(anchor) != 1 or '_hub1_read_avito_pages' in code:
         raise RuntimeError('Published Avito reader import changed')
     code = code.replace(anchor, anchor +
-        'from hub1_avito_reader import read_pages as _hub1_read_avito_pages\n', 1)
+        'from hub1_avito_reader import read_pages as _hub1_read_avito_pages, checkpoint_records as _hub1_avito_checkpoint_records\n', 1)
     for function, label, keys in (
             ('avito_items', 'avito_items', ('item_id',)),
             ('avito_account_metrics_saved', 'avito_account_metrics_saved', ('metric_date', 'metric_code')),
@@ -124,7 +124,11 @@ def _patch_avito_saved_pages(app: Path) -> None:
             raise RuntimeError('Published Avito SELECT changed: ' + function)
         body = body.replace('session.query(', '_hub1_read_avito_pages(session, ', 1)
         body = body.replace(old, "label='" + label + "', keys=" + repr(keys) + ")", 1)
-        code = code[:start] + body + code[end:]
+        body = body.replace('def ' + function + '(', 'def _hub1_native_' + function + '(', 1)
+        wrapper = ('\n\ndef ' + function + '(session, scope):\n'
+                   '    outcome = _hub1_native_' + function + '(session, scope)\n'
+                   '    return _hub1_avito_checkpoint_records(outcome, session, scope, ' + repr(label) + ')\n')
+        code = code[:start] + body + wrapper + code[end:]
     reader.write_text(code, encoding='utf-8')
 
 
@@ -254,6 +258,13 @@ def stage(target: Path) -> dict:
         "    if not service_mode:\n"
         "        from hub1_inventory_resume import attach_to_session\n"
         "        attach_to_session(session, scope, actor_id, services)\n"+session_anchor,1)
+    avito_save_anchor = "    execution['read_policy']['internal_checkpoint_allowed'] = can_save\n"
+    if text.count(avito_save_anchor) != 1:
+        raise RuntimeError('Published management checkpoint policy changed')
+    text = text.replace(avito_save_anchor, avito_save_anchor +
+        "    if can_save and not service_mode:\n"
+        "        from hub1_avito_reader import attach_to_session as attach_avito_checkpoint\n"
+        "        attach_avito_checkpoint(session, scope, actor_id, services)\n", 1)
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
     host=app/'agent_management_host.py'
     host_code=host.read_text(encoding='utf-8')
@@ -265,7 +276,7 @@ def stage(target: Path) -> dict:
         from hub1_inventory_resume import load_owned_resume, preserve_checkpoint_on_failed_resume
         resume = load_owned_resume(runtime, con, text, u, case, actor, expected_scope, agent_management.validate_execution)
         if resume is not None:
-            services['hub1_inventory_resume'] = resume
+            services['hub1_avito_resume' if expected_scope.get('domain')=='avito' else 'hub1_inventory_resume'] = resume
         result = agent_management.run_management(con, u, text, actor, services,
                                                  context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)""",1)
     case_save_anchor = "        elif execution.get('steps') and any(s.get('status') in ('ok', 'empty', 'partial') for s in execution['steps']):"
@@ -274,8 +285,8 @@ def stage(target: Path) -> dict:
     host_code = host_code.replace(case_save_anchor, """        elif resume is not None and preserve_checkpoint_on_failed_resume(resume, result):
             # Keep the owned original for the next retry. This response contains
             # only new verified evidence and is still saved in question history.
-            meta.update(management_case_id=case_id, management_case_revision=case['revision'],
-                        inventory_resume_checkpoint_preserved=True)
+            meta.update(management_case_id=case_id, management_case_revision=case['revision'])
+            meta['avito_resume_checkpoint_preserved' if expected_scope.get('domain')=='avito' else 'inventory_resume_checkpoint_preserved'] = True
             body += '\\nИсходная карточка и сохранённая точка чтения не изменены: повторная проверка не дала пригодного продолжения.'
 """ + case_save_anchor, 1)
     # Forecast and subsequent fact belong to the existing completed question.

@@ -16,9 +16,16 @@ def load_owned_resume(runtime, con, text, request, case, actor, scope, validate_
     Client fields cannot choose the previous job ID or provide its result.
     Missing/legacy checkpoints fall back to a normal fresh read.
     """
-    if (not case or request.get('management_operation')=='recheck'
-            or not request.get('management_followup') or not _CONTINUE.fullmatch(str(text or ''))
-            or scope.get('domain')!='inventory' or scope.get('entity30_after_id')):
+    domain=scope.get('domain')
+    if not case or request.get('management_operation')=='recheck' or not request.get('management_followup'):
+        return None
+    if domain=='avito':
+        from hub1_avito_reader import is_continue
+        if (scope.get('source')!='avito' or scope.get('scope_kind')!='account' or not is_continue(text)
+                or request.get('no_state_save') or request.get('save_result') is False
+                or (request.get('task_contract') or {}).get('no_internal_save')):
+            return None
+    elif domain!='inventory' or scope.get('entity30_after_id') or not _CONTINUE.fullmatch(str(text or '')):
         return None
     baseline=case.get('baseline') or {}
     if baseline.get('scope')!=scope:
@@ -44,6 +51,9 @@ def load_owned_resume(runtime, con, text, request, case, actor, scope, validate_
                 or (prior.get('execution') or {}).get('read_policy',{}).get('internal_checkpoint_allowed') is not True
                 or validate_execution(prior,scope,owner)):
             return None
+        if domain=='avito':
+            from hub1_avito_reader import extract_owned
+            return extract_owned(prior,scope,job_id,owner)
         return _extract(prior,scope,job_id,owner)
     except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):
         return None
@@ -162,6 +172,9 @@ def preserve_checkpoint_on_failed_resume(prior, result):
     """
     if not prior:
         return False
+    if 'avito' in prior:
+        from hub1_avito_reader import preserve_failed_resume
+        return preserve_failed_resume(prior,result)
     records = (result.get('evidence') or {}).get('records') or []
     for bounds in prior['periods']:
         period = {'from': bounds[0], 'to': bounds[1]}

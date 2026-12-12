@@ -339,6 +339,120 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         self.assertNotIn('999999',result['answer'])
         self.assertTrue(all(m['state']!='confirmed' for m in result['evidence']['metrics'] if m.get('object_id')))
 
+    def test_owned_avito_case_prefix_and_retry_uses_native_dispatch(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        import agent_management as management
+        import agent_capabilities as capabilities
+        import agent_management_readers as readers
+        import hub1_inventory_resume as resume
+        request = self.seed_comparison()
+        request.pop('no_state_save')
+        actor = {'user_id':9,'is_admin':False,
+                 'permissions':{'layer_avito':True,'agent_analytics':True},
+                 'allowed_sources':['avito'],
+                 'allowed_accounts':{'avito':[{'account_id':27,'account_external_id':'synthetic-selected'}]}}
+        totals = {'2026-11-09':13,'2026-11-23':58}
+        calls = []
+        def broker(req):
+            calls.append(deepcopy(req))
+            self.assertTrue(req['saved_only'])
+            self.assertFalse(req['allow_api'])
+            args = {'source':'avito','scope_kind':'account','periods':deepcopy(req['periods']),
+                    'metrics':list(req['requested_metrics']),'account_id':req['account_id'],
+                    'account_external_id':req['account_external_id']}
+            def provider(query):
+                payload = {k:v for k,v in query.items() if k not in ('periods','metrics')}
+                payload.update(requested_periods=deepcopy(query['periods']),
+                    actual_periods=deepcopy(query['periods']), metrics=[],checks=[],read_only=True,
+                    limitations=[],pagination={'status':'complete','pages_read':1},
+                    freshness={'status':'known','observed_at':'2026-12-04T06:00:00Z',
+                               'saved_at':'2026-12-03T03:00:00Z','timestamp_timezone':'UTC'})
+                for period in query['periods']:
+                    contacts = totals[period['from']]
+                    expected = readers.days(period)
+                    for name in query['metrics']:
+                        value = contacts * {'contacts':1,'views':10,'spend':20}.get(name,1)
+                        payload['metrics'].append({'name':name,'period':dict(period),'state':'value',
+                            'value':value,'reliability':'confirmed','provenance':'hub_metrics_daily',
+                            'coverage':{'observed_dates':expected,'missing_dates':[],'metric_complete':True},
+                            'pagination':{'status':'complete','pages_read':1},'limitations':[]})
+                return payload
+            envelope = capabilities.execute('avito.metrics_quality',args,actor,args,
+                                            {'avito.metrics_quality':provider})
+            self.assertIn(envelope['status'],('ok','partial'),envelope)
+            return '999999 — не доказательство', {'tool_results':[envelope],'api_calls':0}
+        # The account broker is independent of the SQL detail budget.
+        # Native listing and item-cell queries must eventually exhaust the
+        # actual selection under the same small budget.
+        for iid in range(1,81):
+            self.con.execute('INSERT INTO hub_avito_items VALUES(?,?,?,?,?)',(27,iid,'Кухня на заказ','active',''))
+            for day in ('2026-11-09','2026-11-10','2026-11-23','2026-11-24'):
+                self.add_cell(iid,day,'contacts',iid)
+        self.con.execute('CREATE TABLE hub_agent_jobs(id INTEGER,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)')
+        scope=management.scope_for_request(request)
+        services={'avito.metrics_quality':broker}
+        budget={'budget':{'max_rows':150,'max_queries':80,'per_query_rows':37}}
+        first=management.run_management(self.con,request,'Анализ Авито',actor,services,context=budget)
+        self.assertEqual(management.validate_execution(first,scope,9),[],first.get('answer'))
+        def markers(result):
+            return [r['data'] for r in result['evidence']['records'] if r.get('kind')=='avito_saved_page_checkpoint']
+        def persist(jid,result):
+            self.con.execute('INSERT INTO hub_agent_jobs VALUES(?,?,?,?,?)',
+                (jid,9,'user_request','done',json.dumps({'management_run':result},ensure_ascii=False)))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        def owned(jid,result):
+            persist(jid,result)
+            case={'baseline':{'scope':scope,'analysis_job_id':jid}}
+            follow=dict(request,management_followup=True,current_job_id=jid+1)
+            trusted=resume.load_owned_resume({'one':one},self.con,'Продолжи анализ Авито',
+                follow,case,actor,scope,management.validate_execution)
+            self.assertIsNotNone(trusted,[(s['capability'],s['status'],s.get('truncated')) for s in result['execution']['steps']])
+            self.assertIsNone(resume.load_owned_resume({'one':one},self.con,'Продолжи анализ Авито',
+                follow,case,dict(actor,user_id=10),scope,management.validate_execution))
+            return follow,trusted
+        self.assertTrue(markers(first),first.get('answer'))
+        follow,trusted=owned(10,first)
+        with_services=dict(services,hub1_avito_resume=trusted)
+        real_query=readers.ReadSession.query
+        def interrupted(session,sql,args=(),limit=None,label='saved_read'):
+            if label.endswith('_prefix_recheck'):
+                raise readers.ReadFailure('not_run','row_budget_exhausted','isolated recheck failure')
+            return real_query(session,sql,args,limit=limit,label=label)
+        with patch.object(readers.ReadSession,'query',interrupted):
+            failed=management.run_management(self.con,follow,'Продолжи анализ Авито',actor,with_services,context=budget)
+        self.assertEqual(management.validate_execution(failed,scope,9),[])
+        self.assertTrue(resume.preserve_checkpoint_on_failed_resume(trusted,failed))
+        self.assertFalse(any(m.get('object_id') and m['state']=='confirmed' for m in failed['evidence']['metrics']))
+        result=management.run_management(self.con,follow,'Продолжи анализ Авито',actor,with_services,context=budget)
+        self.assertEqual(management.validate_execution(result,scope,9),[])
+        self.assertTrue(any(m['resumed_rows']>0 for m in markers(result)))
+        self.assertFalse(resume.preserve_checkpoint_on_failed_resume(trusted,result))
+        for jid in range(11,17):
+            detail=next(s for s in result['execution']['steps'] if s['capability']=='avito.item_metrics_saved')
+            if not detail['truncated'] and detail['status'] in ('ok','partial','empty'):
+                break
+            follow,trusted=owned(jid,result)
+            result=management.run_management(self.con,follow,'Продолжи анализ Авито',actor,
+                dict(services,hub1_avito_resume=trusted),context=budget)
+            self.assertEqual(management.validate_execution(result,scope,9),[],result.get('answer'))
+        detail=next(s for s in result['execution']['steps'] if s['capability']=='avito.item_metrics_saved')
+        self.assertFalse(detail['truncated'],detail)
+        self.assertEqual(len([r for r in result['evidence']['records'] if r.get('kind')=='listing']),81)
+        contacts=[m for m in result['evidence']['metrics'] if m['name']=='contacts' and m.get('object_id')]
+        self.assertEqual(len(contacts),162)
+        self.assertTrue(all(m['state']=='confirmed' for m in contacts))
+        account=[m for m in result['evidence']['metrics'] if m['name']=='contacts' and not m.get('object_id')]
+        self.assertEqual([(m['state'],m['value']) for m in account],[('confirmed',13),('confirmed',58)])
+        self.assertTrue(all(r['account_id']==27 for r in result['evidence']['records']))
+        self.assertIn('13 → 58',result['answer'])
+        # No-state-save policy cannot create a persisted prefix record.
+        transient=management.run_management(self.con,dict(request,no_state_save=True),'Анализ Авито',
+            actor,services,context=budget)
+        self.assertFalse(markers(transient))
+
     def test_native_ranked_project_uses_observed_loss_and_php_card(self):
         import agent_management as management
         import subprocess
