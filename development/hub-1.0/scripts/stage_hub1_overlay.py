@@ -229,11 +229,25 @@ def _patch_yandex_import(code: str) -> str:
     body = body.replace(fields, fields + ",'Currency'")
     code = code[:start] + body + code[end:]
 
+    # Use the same native Reports transport/policy and request parameters.
+    # Geography is a separate segmentation, never a search-query report.
+    start = code.index('\ndef _direct_report_tsv(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    body = replace_once(body, 'def _direct_report_tsv(token,client_login,date_from,date_to):',
+                        'def _direct_report_tsv(token,client_login,date_from,date_to,*,geography=False):')
+    body = replace_once(body, "    data=json.dumps(body,ensure_ascii=False,separators=(',',':')).encode('utf-8')",
+        "    if geography:\n"
+        "        body['params']['FieldNames'] += ['LocationOfPresenceId','LocationOfPresenceName']\n"
+        "        body['params']['OrderBy'].append({'Field':'LocationOfPresenceId'})\n"
+        "    data=json.dumps(body,ensure_ascii=False,separators=(',',':')).encode('utf-8')")
+    code = code[:start] + body + code[end:]
+
     start = code.index('\ndef sync_yandex_direct_live(')
     end = code.index('\ndef ', start + 1)
     body = code[start:end]
     body = replace_once(body, "'negative_keywords':neg,'live_api':True}",
-        "'negative_keywords':neg,'live_api':True,'direct_budget_snapshot':_hub1_yandex_import.campaign_budget_snapshot(x)}")
+        "'negative_keywords':neg,'live_api':True,'direct_budget_snapshot':_hub1_yandex_import.campaign_budget_snapshot(x),'direct_geography_snapshot':None}")
     body = replace_once(body,
         'rows=_parse_tsv(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()));count=0',
         'rows=_hub1_yandex_import.direct_rows(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()),date_from,date_to);count=0')
@@ -246,6 +260,20 @@ def _patch_yandex_import(code: str) -> str:
                         "cv=qr['Conversions']")
     body = replace_once(body, "i(qr.get('Impressions')),i(qr.get('Clicks')),n(qr.get('Cost')),cv",
                         "qr['Impressions'],qr['Clicks'],qr['Cost'],cv")
+    # Clear previous geometry on every native campaign upsert; then publish
+    # only a separately validated exact-window observation. Do not insert
+    # regional rows into hub_metrics_daily or alter its campaign totals.
+    body = replace_once(body, "    granular={'keywords':0,'query_rows':0,'warnings':[]}",
+                        "    granular={'keywords':0,'query_rows':0,'geography_campaigns':0,'warnings':[]}")
+    body = replace_once(body, "    if (date_to-date_from).days<=90:\n        try:",
+        "    if (date_to-date_from).days<=90:\n"
+        "        try:\n"
+        "            geo=_hub1_yandex_import.geography_snapshots(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat(),geography=True),rows,date_from,date_to)\n"
+        "            for cid in sorted(set(campaign_ids).intersection(geo)):\n"
+        "                exec1(con,\"UPDATE hub_campaigns SET settings_json=JSON_SET(settings_json,'$.direct_geography_snapshot',JSON_EXTRACT(%s,'$')) WHERE source_code='yandex_direct' AND account_id=%s AND external_id=%s\",(json.dumps(geo[cid],ensure_ascii=False,separators=(',',':')),int(account_id),cid))\n"
+        "                granular['geography_campaigns']+=1\n"
+        "        except Exception as exc:granular['warnings'].append('geography: '+str(exc)[:500])\n"
+        "        try:")
     # Granular failures must not erase a valid daily import or masquerade as
     # successfully refreshed search-query statistics in the connection detail.
     body = replace_once(body, "_set_yandex_connection(con,account_id,'yandex_direct_live_api','live',None);",
