@@ -125,7 +125,10 @@ class NativeDocumentIntegrationTests(unittest.TestCase):
             self.db.con.execute('INSERT INTO app_entity_53 VALUES (?,?,?,?,?,?,?,?)',
                 (2000+i,55,pid,'108','12','2','189.50',0))
         data=self.read()['hub1_native_stock_context']
-        self.assertEqual(data['product_count'],502)
+        # 502 moving products plus the independently observed catalogue
+        # product 28. It has no document rows in this fixture.
+        self.assertEqual(data['product_count'],503)
+        self.assertEqual(set(data['purchase_product_ids']),{'27','28'}|{str(1000+i) for i in range(501)})
         self.assertEqual(len(data['orders']),502)
         self.assertEqual(len(data['purchases']),502)
         self.assertFalse(data['order_lines_more'])

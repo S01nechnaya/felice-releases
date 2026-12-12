@@ -830,8 +830,13 @@ def _idle_catalog_project(report,result,draft):
     step_ids=[s['id'] for s in (result.get('execution') or {}).get('steps',[])
               if s.get('capability')=='inventory.movements_saved' and s.get('finished_at') and s.get('id')]
     purchase_line_ids=set(first['purchase_line_ids'])
+    scope=(result.get('execution') or {}).get('request_scope') or {}
     purchase_refs=[r['evidence_id'] for r in (result.get('evidence') or {}).get('records',[])
         if isinstance(r,dict) and r.get('kind')=='crm_purchase_line' and r.get('source')=='inventory'
+        and r.get('account_id')==scope.get('account_id') and r.get('dataset')==scope.get('dataset')
+        and (r.get('provenance') or {}).get('table')=='app_entity_53'
+        and str((r.get('data') or {}).get('product_id'))==first['product_id']
+        and (r.get('data') or {}).get('warehouse')==first['warehouse']
         and (r.get('data') or {}).get('line_id') in purchase_line_ids
         and r.get('evidence_id')]
     refs=list(dict.fromkeys(first['evidence_refs']+purchase_refs))[:12]
