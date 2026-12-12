@@ -111,6 +111,67 @@ class ProposalsTests(unittest.TestCase):
                 if mode in ('partial_cost','duplicate_metric','lower_cost','no_loss','no_site','no_selection'):
                     self.assertEqual(got,{'priorities':[]})
 
+    def _geography_result(self):
+        import json
+        r=result('direct',[binding(),settings(cid='501')],objects=['501'])
+        r['evidence']['records'][1]['data'].update(state='ON',status='ACCEPTED')
+        p={'from':'2026-11-09','to':'2026-11-10'}
+        r['execution']['request_scope']['periods']=[p]
+        snap={'schema':'felice.hub.direct_presence_regions.v1','dimension':'LocationOfPresenceId',
+              'currency':'RUB','from':p['from'],'to':p['to'],'saved_days':list(p.values()),
+              'regions':[{'region_id':'172','region_name':'Уфа','impressions':10,'clicks':2,
+                          'spend':'20.50','conversions':'0'},
+                         {'region_id':'54','region_name':'Екатеринбург','impressions':15,'clicks':3,
+                          'spend':'30.50','conversions':'1.25'}]}
+        r['evidence']['records'].append(record('campaign_snapshot','yandex_direct','hub_campaigns',
+            ext='direct-1',id='geo',oid='501',external_id='501',status='ON',enabled=1,
+            geography_observation_json=json.dumps(snap)))
+        r['evidence']['metrics']=[dict(definition_id='direct.saved.campaign.'+field,
+            source='yandex_direct',account_id=11,account_external_id='direct-1',object_id='501',
+            period=p,value=value,unit='RUB' if field=='spend' else 'count',state='unverified',
+            is_partial_sum=False,coverage={'saved_calendar_complete':True,'expected_days':2,'observed_days':2},
+            provenance={'kind':'saved_table','table':'hub_metrics_daily'},evidence_id='metric-'+field)
+            for field,value in [('impressions',25),('clicks',5),('spend',51),('conversions',1.25)]]
+        return r
+
+    def test_direct_geography_review_is_presence_not_targeting(self):
+        priority=h.enhance_proposals({'priorities':[]},self._geography_result())['priorities'][0]
+        self.assertEqual(priority['code'],'hub1_direct_geography_review')
+        p=priority['hub1_proposal']
+        self.assertEqual(p['before']['observed_presence_region']['region_id'],'172')
+        self.assertEqual(p['before']['comparison_presence_region']['region_id'],'54')
+        self.assertEqual(p['after']['presence_region_id_to_review'],'172')
+        self.assertIsNone(p['before']['configured_targeting_region_ids'])
+        self.assertIsNone(p['after']['configured_targeting_region_ids'])
+        self.assertEqual(len(p['evidence_refs']),7)
+        self.assertFalse(p['can_execute'])
+        self.assertIn('не подтверждённые обращения',priority['rationale'])
+        self.assertIn('Не исключать регион',priority['rationale'])
+
+    def test_direct_geography_review_rejects_mismatched_or_partial_evidence(self):
+        import json
+        for mode in ('foreign','duplicate','wrong_window','missing_day','cost_mismatch',
+                     'no_site','no_selection','unknown_region','bad_metric','no_conversions'):
+            with self.subTest(mode=mode):
+                r=self._geography_result()
+                records=r['evidence']['records']
+                geo=records[-1]['data']
+                snap=json.loads(geo['geography_observation_json'])
+                if mode=='foreign': records[-1]['account_id']=88
+                if mode=='duplicate': records.append(dict(records[-1],evidence_id='dup'))
+                if mode=='wrong_window': snap['to']='2026-11-11'
+                if mode=='missing_day': snap['saved_days'].pop()
+                if mode=='cost_mismatch': snap['regions'][0]['spend']='21'
+                if mode=='no_site': records[0]['data']['site']='foreign.example'
+                if mode=='no_selection': r['execution']['request_scope']['objects']=[]
+                if mode=='unknown_region': snap['regions'][0].update(region_id='unknown',region_name=None)
+                if mode=='bad_metric': r['evidence']['metrics'][0]['coverage']['saved_calendar_complete']=False
+                if mode=='no_conversions':
+                    snap['regions'][1]['conversions']='0'
+                    r['evidence']['metrics'][-1]['value']=0
+                geo['geography_observation_json']=json.dumps(snap)
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def test_direct_budget_review_uses_observed_spend_not_configured_limit(self):
         r=self._strategy_result()
         r['evidence']['events']=[]
