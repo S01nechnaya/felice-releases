@@ -491,5 +491,48 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         self.assertTrue(any(str(p['object_id'])=='902' and not p['can_execute'] for p in cards.values()))
 
 
+    def test_native_archived_listing_beats_editorial_and_renders_manual_project(self):
+        import agent_management as management
+        import subprocess
+        request = self.seed_comparison()
+        self.con.execute("INSERT INTO hub_avito_items VALUES(27,902,'Кухни на заказ в Уфе','old','')")
+        for day, contacts in [('2026-11-09',3),('2026-11-10',2),('2026-11-23',2),('2026-11-24',2)]:
+            self.con.execute("UPDATE hub_avito_item_metric_coverage SET metric_value=? WHERE account_id=27 AND item_id=701 AND metric_date=? AND metric_code='contacts'",(contacts,day))
+        for day, contacts in [('2026-11-09',4),('2026-11-10',4),('2026-11-23',0),('2026-11-24',0)]:
+            for metric,value in [('views',20),('contacts',contacts),('favorites',0)]:
+                self.add_cell(902,day,metric,value)
+        actor = management._issue_digest_principal(
+            {'enabled':1,'capability':'analytics_reports','autonomy_level':1,
+             'require_approval':0,'constraints_json':{'management_domains':['avito']}},
+            [{'id':27,'source_code':'avito','external_id':'synthetic-selected'}])
+        normalized = management.scope_for_request(request)
+        before = self.con.total_changes
+        result = management.run_management(self.con,request,'Почему изменилось число обращений Авито?',
+            actor,{},context={'no_state_save':True,'budget':{'max_rows':200,'max_queries':80,'per_query_rows':3}})
+        self.assertEqual(self.con.total_changes,before)
+        self.assertEqual(result['validation_errors'],[],result.get('answer'))
+        self.assertEqual(management.validate_execution(result,normalized,'service:management_digest'),[])
+        review = result['strategy_review']
+        project = next(p for p in review['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(project['code'],'hub1_avito_listing_restore_review')
+        self.assertEqual(project['hub1_proposal']['object_id'],'902')
+        self.assertIn('8 → 0',project['rationale'])
+        self.assertIn('13 → 58',result['answer'])
+        refs = {m['evidence_id'] for m in result['evidence']['metrics']
+                   if m['name']=='contacts' and m.get('object_id')=='902'}
+        self.assertEqual(len(refs),2)
+        self.assertTrue(refs<=set(project['hub1_proposal']['evidence_refs']))
+        case={'scope':normalized,'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        output=subprocess.run(['php','-r',
+            'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',
+            str(php)],input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        cards=json.loads(output.stdout)
+        card=next(p for p in cards.values() if str(p['object_id'])=='902')
+        self.assertEqual(card['before'],{'status':'old'})
+        self.assertEqual(card['after'],{'status':'active'})
+        self.assertFalse(card['can_execute'])
+
+
 if __name__ == '__main__':
     unittest.main()
