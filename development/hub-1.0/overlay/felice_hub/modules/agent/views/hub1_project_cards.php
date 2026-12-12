@@ -62,6 +62,15 @@ if($hub1Projects):
     if($hub1Project['source']==='avito'&&is_string($hub1Project['before']['title']??null)&&is_string($hub1Project['after']['title']??null)){
         $hub1Before=$hub1Project['before']['title'];$hub1After=$hub1Project['after']['title'];
     }
+    $hub1ManualRestore=$hub1Project['source']==='avito'&&
+        array_keys($hub1Project['before'])===['status']&&array_keys($hub1Project['after'])===['status']&&
+        is_string($hub1Project['before']['status'])&&
+        in_array(strtolower(trim($hub1Project['before']['status'])),['old','archived'],true)&&
+        $hub1Project['after']['status']==='active';
+    if($hub1ManualRestore){
+        $hub1Before='Неактивно (сохранённый статус: '.$hub1Project['before']['status'].')';
+        $hub1After='Активно — только после проверки и отдельного решения';
+    }
     if($hub1Project['source']==='yandex_direct'&&is_array($hub1Project['before']['negative_keywords']??null)&&is_array($hub1Project['after']['negative_keywords']??null)){
         $hub1Before='Минус-фраз сейчас: '.count($hub1Project['before']['negative_keywords']);
         $hub1Diff=array_values(array_diff($hub1Project['after']['negative_keywords'],$hub1Project['before']['negative_keywords']));
@@ -78,9 +87,10 @@ if($hub1Projects):
   </div>
   <?php if($hub1Project['rationale']!==''):?><p><?php echo nl2br(felice080_e($hub1Project['rationale']));?></p><?php endif;?>
   <div class="felice-hub1-project-kv">
-   <div><strong><?php echo $hub1Project['source']==='yandex_direct'?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
+   <div><strong><?php echo in_array($hub1Project['source'],['yandex_direct','avito'],true)?'На момент анализа':'Сейчас'; ?></strong><pre><?php echo felice080_e((string)$hub1Before); ?></pre></div>
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
+  <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
   <?php if($hub1CrossReview):?><p class="text-muted"><?php echo felice080_e((string)($hub1Project['ranking_basis']['risk_note']??''));?> <?php echo felice080_e((string)($hub1Project['ranking_basis']['cost_note']??''));?></p><?php endif;?>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
   <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Применение конкретного изменения подтверждается отдельно.</p>
