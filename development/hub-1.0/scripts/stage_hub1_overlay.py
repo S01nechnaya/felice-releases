@@ -1,0 +1,506 @@
+#!/usr/bin/env python3
+"""Rebuild an isolated code-only 0.9.84 candidate from published GitHub artifacts.
+
+Uses the full 0.9.81 source ZIP and exact 0.9.82 ... 0.9.84 patch chain.
+Rejects broken SHA256/before-SHA256 dependency. No production server/API/DB.
+This produces an internal CI source tree, NEVER an installable release.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import shutil
+import tarfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[3]
+RELEASES = ROOT / 'releases'
+DEV = ROOT / 'development' / 'hub-1.0'
+SOURCE_ZIP = ROOT / 'development' / 'hub-management-0.9.81-source.zip'
+CHAIN = ('0_9_82', '0_9_82_1', '0_9_82_2', '0_9_83', '0_9_83_1', '0_9_84')
+HOOK = 'import agent_management_readers as readers\n'
+INJECTION = ('import agent_management_readers as readers\n'
+             'import hub1_direct_reader as _hub1_direct_reader\n'
+             '_hub1_direct_reader.attach(readers)\n'
+             'import hub1_inventory_reader as _hub1_inventory_reader\n'
+             '_hub1_inventory_reader.attach(readers)\n'
+             'import hub1_approved_experience as _hub1_approved_experience\n')
+
+
+def _hash(contents: bytes) -> str:
+    return hashlib.sha256(contents).hexdigest()
+
+
+def _safe_name(name: str) -> PurePosixPath:
+    p = PurePosixPath(name)
+    if p.is_absolute() or '..' in p.parts or '\\' in name:
+        raise RuntimeError('Unsafe archive member')
+    return p
+
+
+def _load_base(target: Path) -> int:
+    copied=0
+    with zipfile.ZipFile(SOURCE_ZIP) as archive:
+        for entry in archive.infolist():
+            parts = _safe_name(entry.filename).parts
+            if entry.is_dir():
+                continue
+            if ((entry.external_attr >> 16) & 0o170000) == 0o120000:
+                raise RuntimeError('Symlink forbidden in public source ZIP')
+            start=next((i for i,p in enumerate(parts) if p in ('felice_hub','felice_private')),None)
+            if start is None:
+                continue
+            relative = Path(*parts[start:])
+            if not (relative.as_posix().startswith('felice_private/hub/') or
+                    relative.as_posix() == 'felice_private/module_manifest.json' or
+                    relative.as_posix().startswith('felice_hub/')):
+                continue
+            contents=archive.read(entry)
+            if len(contents)>8_000_000:
+                raise RuntimeError('Oversized code archive member')
+            out=target/relative
+            out.parent.mkdir(parents=True,exist_ok=True)
+            out.write_bytes(contents)
+            copied+=1
+    if copied<20 or not (target/'felice_private/hub/app/hub72_insights.py').is_file():
+        raise RuntimeError('The 0.9.81 source ZIP lacks required HUB files')
+    return copied
+
+
+def _apply_release(target: Path, version: str, expected_base: str) -> int:
+    report=json.loads((RELEASES/f'FELICE_HUB_v{version}_PACKAGE_CHECK.json').read_text(encoding='utf-8'))
+    if report['release'].replace('.','_')!=version or report['base_release']!=expected_base:
+        raise RuntimeError('Published update chain discontinuity')
+    pkg=RELEASES/report['archive']
+    if _hash(pkg.read_bytes())!=report['sha256']:
+        raise RuntimeError('Archive differs from published check: '+version)
+    with tarfile.open(pkg,'r:gz') as archive:
+        ms=archive.getmembers()
+        for item in ms:
+            if item.issym() or item.islnk() or item.name.startswith('/') or '..' in _safe_name(item.name).parts:
+                raise RuntimeError('Unsafe published archive')
+        for path,metadata in report['changed_files'].items():
+            _safe_name(path)
+            found=[m for m in ms if m.isfile() and (m.name.lstrip('./')==path or m.name.endswith('/'+path))]
+            if len(found)!=1:
+                raise RuntimeError('Expected exactly one code path in '+version+': '+path)
+            file=archive.extractfile(found[0]);assert file is not None
+            contents=file.read()
+            if len(contents)!=metadata['size'] or _hash(contents)!=metadata['sha256']:
+                raise RuntimeError('Published source content differs: '+path)
+            out=target/path
+            before=metadata.get('before_sha256')
+            if before is not None:
+                if not out.is_file() or _hash(out.read_bytes())!=before:
+                    raise RuntimeError(f'Update base collision at {version}: {path}')
+            elif out.exists():
+                raise RuntimeError(f'Update creates an existing file at {version}: {path}')
+            out.parent.mkdir(parents=True,exist_ok=True)
+            out.write_bytes(contents)
+    return len(report['changed_files'])
+
+
+
+def _patch_avito_saved_pages(app: Path) -> None:
+    """Keep the original reader calculations/proofs; replace only bounded SELECTs."""
+    reader = app / 'agent_management_readers.py'
+    code = reader.read_text(encoding='utf-8')
+    anchor = 'import agent_capabilities\n'
+    if code.count(anchor) != 1 or '_hub1_read_avito_pages' in code:
+        raise RuntimeError('Published Avito reader import changed')
+    code = code.replace(anchor, anchor +
+        'from hub1_avito_reader import read_pages as _hub1_read_avito_pages, checkpoint_records as _hub1_avito_checkpoint_records\n', 1)
+    for function, label, keys in (
+            ('avito_items', 'avito_items', ('item_id',)),
+            ('avito_account_metrics_saved', 'avito_account_metrics_saved', ('metric_date', 'metric_code')),
+            ('avito_item_metrics', 'avito_item_metrics', ('item_id', 'metric_date', 'metric_code'))):
+        start = code.index('\ndef ' + function + '(')
+        end = code.index('\ndef ', start + 1)
+        body = code[start:end]
+        old = "label='" + label + "')"
+        if body.count('session.query(') != 1 or body.count(old) != 1:
+            raise RuntimeError('Published Avito SELECT changed: ' + function)
+        body = body.replace('session.query(', '_hub1_read_avito_pages(session, ', 1)
+        body = body.replace(old, "label='" + label + "', keys=" + repr(keys) + ")", 1)
+        body = body.replace('def ' + function + '(', 'def _hub1_native_' + function + '(', 1)
+        wrapper = ('\n\ndef ' + function + '(session, scope):\n'
+                   '    outcome = _hub1_native_' + function + '(session, scope)\n'
+                   '    return _hub1_avito_checkpoint_records(outcome, session, scope, ' + repr(label) + ')\n')
+        code = code[:start] + body + wrapper + code[end:]
+    reader.write_text(code, encoding='utf-8')
+
+
+def _patch_saved_marketing_calendar(app: Path) -> None:
+    """Distinguish exact saved daily rows from complete external import."""
+    reader = app / 'agent_management_readers.py'
+    code = reader.read_text(encoding='utf-8')
+    anchor = 'import agent_capabilities\n'
+    if code.count(anchor) != 1 or '_hub1_mark_saved_daily_counter' in code:
+        raise RuntimeError('Published daily reader import changed')
+    code = code.replace(anchor, anchor +
+        'from hub1_interim_goals import mark_saved_daily_counter as _hub1_mark_saved_daily_counter\n', 1)
+    start = code.index('\ndef _daily_metrics(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    tail = '    return metrics\n'
+    if body.count(tail) != 1:
+        raise RuntimeError('Published daily reader return changed')
+    body = body.replace(tail,
+        '                _hub1_mark_saved_daily_counter(metrics[-1], selected, period, field, prefix, cut)\n'
+        + tail, 1)
+    reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
+
+
+def stage(target: Path) -> dict:
+    target=target.resolve()
+    if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
+        raise RuntimeError('Destination must be outside the repository')
+    if target.exists() and any(target.iterdir()):
+        raise RuntimeError('Source destination must be empty; never overwrite existing candidate')
+    target.mkdir(parents=True,exist_ok=True)
+    base_files=_load_base(target)
+    previous='0.9.81'
+    verified=[]
+    for key in CHAIN:
+        applied=_apply_release(target,key,previous)
+        verified.append({'release':key.replace('_','.'),'files':applied})
+        previous=key.replace('_','.')
+    app=target/'felice_private/hub/app'
+    _patch_avito_saved_pages(app)
+    _patch_saved_marketing_calendar(app)
+    # Also support test harnesses importing this script by file location.
+    import importlib.util
+    cross_spec=importlib.util.spec_from_file_location('hub1_cross_stage_patch', DEV/'scripts/patch_cross_review.py')
+    if cross_spec is None or cross_spec.loader is None:
+        raise RuntimeError('Cross-source staging patch unavailable')
+    cross_patch=importlib.util.module_from_spec(cross_spec)
+    cross_spec.loader.exec_module(cross_patch)
+    cross_patch.patch_cross_review(app)
+    shutil.copyfile(DEV/'core/agent_evidence.py',app/'agent_evidence.py')
+    for name in ('hub1_direct_reader.py','hub1_inventory_reader.py','hub1_entity30_reader.py',
+                 'hub1_strategy_enhance.py','hub1_interim_goals.py',
+                 'hub1_inventory_enhance.py','hub1_proposals.py',
+                 'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py',
+                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py','hub1_avito_reader.py'):
+        shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
+    # Register the bounded reader and explicitly consented queue job. Ordinary
+    # management analysis and existing collectors retain their own dispatch.
+    worker=app/'unified_agent.py'
+    worker_code=worker.read_text(encoding='utf-8')
+    worker_anchor="if __name__=='__main__':main()"
+    if worker_code.count(worker_anchor)!=1 or 'hub1_direct_live_reader' in worker_code:
+        raise RuntimeError('Published worker entry changed; no blind capability injection')
+    worker_code=worker_code.replace(worker_anchor,
+        "import hub1_direct_live_reader as _hub1_direct_live_reader\n"
+        "_hub1_direct_live_reader.attach(globals())\n"
+        "import hub1_direct_read_job as _hub1_direct_read_job\n"
+        "_hub1_direct_read_job.attach(globals())\n"
+        "import hub1_direct_execute_job as _hub1_direct_execute_job\n"
+        "_hub1_direct_execute_job.attach(globals())\n"
+        "import hub1_direct_effect_job as _hub1_direct_effect_job\n"
+        "_hub1_direct_effect_job.attach(globals())\n\n"+worker_anchor,1)
+    dispatch_anchor = ("            if j['job_type']!='refresh_analytics':\n"
+                       "                try:p=json.loads(j.get('payload_json') or '{}')")
+    if worker_code.count(dispatch_anchor) != 1:
+        raise RuntimeError('Published job dispatcher changed; no blind read-job injection')
+    worker_code = worker_code.replace(dispatch_anchor,
+        "            if j['job_type']=='hub1_direct_read':\n"
+        "                hub1_process_direct_read_job(con,j)\n"
+        "                continue\n"
+        "            if j['job_type']=='hub1_direct_execute':\n"
+        "                hub1_process_direct_execute_job(con,j)\n"
+        "                continue\n"
+        "            if j['job_type']=='hub1_direct_reconcile':\n"
+        "                hub1_process_direct_reconcile_job(con,j)\n"
+        "                continue\n"
+        "            if j['job_type']=='hub1_direct_effect':\n"
+        "                hub1_process_direct_effect_job(con,j)\n"
+        "                continue\n" + dispatch_anchor, 1)
+    # A rejected or system-generated example is never approved client style,
+    # even if a stale gold flag remains. Require a real approval/manager receipt.
+    style_start = worker_code.index('\ndef _approved_account_reply_style(')
+    style_end = worker_code.index('\ndef ', style_start + 1)
+    style = worker_code[style_start:style_end]
+    for old, new in (
+            ("status='approved' AND source_type='customer'",
+             "status='approved' AND approved_by>0 AND source_type='customer'"),
+            ("status='sent' AND sent_text IS NOT NULL AND (is_gold=1 OR feedback_type='approved')",
+             "status='sent' AND sent_by>0 AND sent_text IS NOT NULL AND COALESCE(feedback_type,'') NOT IN ('wrong','auto_system') AND (is_gold=1 OR feedback_type='approved')")):
+        if style.count(old) != 1:
+            raise RuntimeError('Published reply style approval guard changed')
+        style = style.replace(old, new, 1)
+    worker_code = worker_code[:style_start] + style + worker_code[style_end:]
+    worker.write_text(worker_code,encoding='utf-8')
+    shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')
+    management=app/'agent_management.py'
+    text=management.read_text(encoding='utf-8')
+    if text.count(HOOK)!=1 or 'hub1_direct_reader' in text:
+        raise RuntimeError('Published management reader import changed')
+    # The native inventory reader and forecast already support 366 inclusive
+    # days. Keep the published 93-day bound for other domains.
+    period_guard = "if start > end or (end - start).days > 92:"
+    period_error = "Периоды должны иметь точные даты и длину не более 93 дней."
+    if text.count(period_guard) != 1 or text.count(period_error) != 1:
+        raise RuntimeError('Published management period guard changed')
+    text = text.replace(period_guard,
+        "if start > end or (end - start).days > (365 if domain == 'inventory' else 92):",1)
+    text = text.replace("'" + period_error + "'",
+        "('Периоды склада должны иметь точные даты и длину не более 366 дней.' if domain == 'inventory' else '" + period_error + "')",1)
+    # Extend the actual 0.9.84 scope normalizer rather than relying on a fixture-only
+    # field. A continuation token is data scope, not an authority grant.
+    cursor_anchor = "positive_only=raw.get('positive_only') is True)\n    return scope"
+    if text.count(cursor_anchor) != 1 or text.count('def normalize_scope(request):') != 1:
+        raise RuntimeError('Published inventory scope normalization changed')
+    cursor_hook = """positive_only=raw.get('positive_only') is True)
+        raw_cursor = raw.get('entity30_after_id', 0)
+        if isinstance(raw_cursor, str) and raw_cursor.isdecimal() and len(raw_cursor) <= 19:
+            raw_cursor = int(raw_cursor)
+        if (type(raw_cursor) is not int or raw_cursor < 0 or raw_cursor > 9223372036854775807
+                or (raw_cursor > 0 and len(normalized) != 1)):
+            raise readers.ReadFailure('denied', 'invalid_movement_cursor', 'Некорректная страница истории склада.')
+        scope['entity30_after_id'] = raw_cursor
+    return scope"""
+    text = text.replace(cursor_anchor, cursor_hook, 1)
+    # Approved observations are scoped data in the existing read budget. The
+    # current verified actor is supplied by the dispatcher, never request JSON.
+    experience_label = "    'direct.history_saved': 'История наблюдений настроек кампаний',"
+    experience_plan = "'direct.settings_saved', 'direct.history_saved', 'metrica.binding_saved'"
+    experience_dispatch = "            elif capability == 'avito.collection_queue_saved':"
+    experience_render = "    lines.extend(collection_diagnostic_lines(collection_diagnostics(result)))"
+    for anchor in (experience_label, experience_plan, experience_dispatch, experience_render):
+        if text.count(anchor) != 1:
+            raise RuntimeError('Published approved-experience integration anchor changed')
+    text = text.replace(experience_label, experience_label + "\n    'direct.approved_experience_saved': 'Утверждённые наблюдения этого аккаунта',", 1)
+    text = text.replace(experience_plan, "'direct.settings_saved', 'direct.history_saved', 'direct.approved_experience_saved', 'metrica.binding_saved'", 1)
+    text = text.replace(experience_dispatch,
+        "            elif capability == 'direct.approved_experience_saved':\n"
+        "                read_result = _hub1_approved_experience.read(session, deepcopy(step['scope']), actor_id)\n"
+        "                step['row_count_measured'] = True\n"
+        "                step['statement_timeout_enforced'] = session.native_timeout\n" + experience_dispatch, 1)
+    text = text.replace(experience_render, experience_render + "\n    lines.extend(_hub1_approved_experience.render_lines(result))", 1)
+    review_hook = "    result['strategy_review'] = agent_management_priorities.build_priorities(result)"
+    if text.count(review_hook) != 1:
+        raise RuntimeError('Published management proposal projection changed')
+    # hub1_strategy_enhance includes the history projection in the canonical
+    # builder, so first and repeated validate_execution() compare the same view.
+    # Do not mutate strategy_review after the published validation boundary.
+    # Reuse an owner-scoped completed job only after current authorization.
+    session_anchor = "    if service_mode:\n        execution['api_policy_enforcement']"
+    if text.count(session_anchor) != 1:
+        raise RuntimeError('Published management session anchor changed')
+    text = text.replace(session_anchor,
+        "    if not service_mode:\n"
+        "        from hub1_inventory_resume import attach_to_session\n"
+        "        attach_to_session(session, scope, actor_id, services)\n"+session_anchor,1)
+    avito_save_anchor = "    execution['read_policy']['internal_checkpoint_allowed'] = can_save\n"
+    if text.count(avito_save_anchor) != 1:
+        raise RuntimeError('Published management checkpoint policy changed')
+    text = text.replace(avito_save_anchor, avito_save_anchor +
+        "    if can_save and not service_mode:\n"
+        "        from hub1_avito_reader import attach_to_session as attach_avito_checkpoint\n"
+        "        attach_avito_checkpoint(session, scope, actor_id, services)\n", 1)
+    management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
+    host=app/'agent_management_host.py'
+    host_code=host.read_text(encoding='utf-8')
+    host_anchor = """        result = agent_management.run_management(con, u, text, actor, _services(runtime, con, text, u, actor),
+                                                 context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)"""
+    if host_code.count(host_anchor)!=1:
+        raise RuntimeError('Published management host continuation anchor changed')
+    host_code=host_code.replace(host_anchor, """        services = _services(runtime, con, text, u, actor)
+        from hub1_inventory_resume import load_owned_resume, preserve_checkpoint_on_failed_resume
+        resume = load_owned_resume(runtime, con, text, u, case, actor, expected_scope, agent_management.validate_execution)
+        if resume is not None:
+            services['hub1_avito_resume' if expected_scope.get('domain')=='avito' else 'hub1_inventory_resume'] = resume
+        result = agent_management.run_management(con, u, text, actor, services,
+                                                 context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)""",1)
+    case_save_anchor = "        elif execution.get('steps') and any(s.get('status') in ('ok', 'empty', 'partial') for s in execution['steps']):"
+    if host_code.count(case_save_anchor) != 1:
+        raise RuntimeError('Published management host case persistence anchor changed')
+    host_code = host_code.replace(case_save_anchor, """        elif resume is not None and preserve_checkpoint_on_failed_resume(resume, result):
+            # Keep the owned original for the next retry. This response contains
+            # only new verified evidence and is still saved in question history.
+            meta.update(management_case_id=case_id, management_case_revision=case['revision'])
+            meta['avito_resume_checkpoint_preserved' if expected_scope.get('domain')=='avito' else 'inventory_resume_checkpoint_preserved'] = True
+            body += '\\nИсходная карточка и сохранённая точка чтения не изменены: повторная проверка не дала пригодного продолжения.'
+""" + case_save_anchor, 1)
+    # Forecast and subsequent fact belong to the existing completed question.
+    # Preserve the canonical evidence and its repeated validation unchanged.
+    host_code = host_code.replace(case_save_anchor, case_save_anchor + """
+            from hub1_inventory_resume import forecast_history, render_forecast_history
+            forecast_record = forecast_history(runtime, con, u, actor, result, agent_management.validate_execution)
+            if forecast_record is not None:
+                meta['inventory_forecast_history'] = forecast_record
+                forecast_text = render_forecast_history(forecast_record)
+                if forecast_text:
+                    body += '\\n' + forecast_text
+""", 1)
+    host.write_text(host_code,encoding='utf-8')
+    strategy=app/'agent_hub1_strategy.py'
+    code=strategy.read_text(encoding='utf-8')
+    if '\ndef build(' not in code or 'hub1_strategy_enhance' in code:
+        raise RuntimeError('Published strategy function changed')
+    strategy.write_text(code+'''
+
+# 1.0 development overlay: read-only enrichment of proven Direct contact events.
+from hub1_strategy_enhance import enhance as _hub1_enhance
+_hub1_legacy_build = build
+
+def build(result, pair, steps, refs, draft):
+    baseline = _hub1_legacy_build(result, pair, steps, refs, draft)
+    return _hub1_enhance(baseline, result, draft=draft)
+''',encoding='utf-8')
+    # Keep the legacy case and its actions available. When valid object projects
+    # exist, their cards are the primary decision path; the general case stays
+    # in collapsed history/details instead of a second visible approval chain.
+    view=target/'felice_hub/modules/agent/views/management_case.php'
+    html=view.read_text(encoding='utf-8')
+    anchor = "<?php endif;?>\n<?php if(is_string($mcProposal['action']??null)"
+    if html.count(anchor)!=1 or 'hub1_stock_history.php' in html:
+        raise RuntimeError('Published management-case PHP view changed')
+    replacements = [
+        ("$mcStatus=(string)($mc['status']??'proposed');",
+         "$mcStatus=(string)($mc['status']??'proposed');\n"
+         "require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';\n"
+         "$hub1HasProjects=(bool)felice_hub1_case_projects($mc);"),
+        ("echo$mc?'Проверка и решение':'Что проверил Agent';",
+         "echo$hub1HasProjects?'Проверка и предложения':($mc?'Проверка и решение':'Что проверил Agent');"),
+        ('<?php if($mc):?><span class="label label-',
+         '<?php if($mc&&!$hub1HasProjects):?><span class="label label-'),
+        ('Это не команды на изменение рекламы, отправку клиентам или изменение CRM. Кнопки решения относятся к поручению ниже.',
+         '<?php if($hub1HasProjects):?>Выберите решение в карточке конкретного предложения.<?php else:?>'
+         'Это не команды на изменение рекламы, отправку клиентам или изменение CRM. Кнопки решения относятся к поручению ниже.<?php endif;?>'),
+        (anchor, "<?php endif;?>\n<?php require __DIR__.'/hub1_stock_history.php'; ?>\n"
+         "<?php require __DIR__.'/hub1_project_cards.php'; ?>\n"
+         '<?php if($hub1HasProjects):?><details class="felice-management-legacy">'
+         '<summary>История и детали общего поручения</summary>\n'
+         '<p class="text-muted">Статус поручения: <?php echo felice080_e($mcLabels[$mcStatus]??\'Состояние уточняется\');?></p>\n'
+         "<?php endif;?>\n<?php if(is_string($mcProposal['action']??null)"),
+        ('<div class="felice-management-message" role="status" aria-live="polite"></div>\n<?php endif;?>\n</section>',
+         '<?php if($hub1HasProjects):?></details><?php endif;?>\n'
+         '<div class="felice-management-message" role="status" aria-live="polite"></div>\n<?php endif;?>\n</section>'),
+    ]
+    for old, new in replacements:
+        if html.count(old) != 1:
+            raise RuntimeError('Published management-case decision layout changed')
+        html = html.replace(old, new, 1)
+    view.write_text(html,encoding='utf-8')
+    for name in ('hub1_stock_history.php','hub1_project_cards.php','hub1_project_progress.php','hub1_execution_intent.php','hub1_provider_read.php','hub1_direct_execution.php','hub1_direct_effect.php'):
+        shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,view.parent/name)
+    # Reuse the authenticated normal and polling question renderer. Cross
+    # reviews have no legacy management_case and must never manufacture one.
+    question_view=view.parent/'question_renderer.php'
+    question_code=question_view.read_text(encoding='utf-8')
+    cross_actor_anchor="$managementCases=is_array($felice_agent_management_cases??null)?$felice_agent_management_cases:[];"
+    cross_closure_anchor="$feliceRenderAnswerText,$managementCases):void{"
+    cross_view_anchor="    if((string)($q['status']??'')==='done'&&($managementCase||$managementExecution))require __DIR__.'/management_case.php';"
+    for marker in (cross_actor_anchor,cross_closure_anchor,cross_view_anchor):
+        if question_code.count(marker)!=1:
+            raise RuntimeError('Published cross question renderer anchor changed')
+    question_code=question_code.replace(cross_actor_anchor,cross_actor_anchor+"\n"
+        "require_once dirname(__DIR__,3).'/classes/hub_v100/proposal_review.php';\n"
+        "$hub1CrossActor=[];if(isset($access))try{$hub1CrossActor=$access->permissionSnapshot();}catch(Throwable $e){}\n",1)
+    question_code=question_code.replace(cross_closure_anchor,"$feliceRenderAnswerText,$managementCases,$hub1CrossActor):void{",1)
+    question_code=question_code.replace(cross_view_anchor,cross_view_anchor+"\n"
+        "    if(!$managementCase&&$canAsk){\n"
+        "        $hub1CrossCase=felice_hub1_cross_case($q,$hub1CrossActor);\n"
+        "        if($hub1CrossCase){$mc=$hub1CrossCase;require __DIR__.'/hub1_project_cards.php';$mc=[];}\n"
+        "    }\n",1)
+    question_view.write_text(question_code,encoding='utf-8')
+    proposal_class=target/'felice_hub/classes/hub_v100/proposal_review.php'
+    proposal_class.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/proposal_review.php', proposal_class)
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/project_progress.php', proposal_class.parent/'project_progress.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/execution_intent.php', proposal_class.parent/'execution_intent.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/provider_preflight.php', proposal_class.parent/'provider_preflight.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/provider_read.php', proposal_class.parent/'provider_read.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/direct_execution.php', proposal_class.parent/'direct_execution.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/classes/hub_v100/direct_effect.php', proposal_class.parent/'direct_effect.php')
+    shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/cli_read_actor.php', view.parent.parent/'cli_read_actor.php')
+    # Authenticated stock-page POST is an independent read-only module action.
+    actions=target/'felice_hub/modules/agent/actions/index.php'
+    action_code=actions.read_text(encoding='utf-8')
+    anchor="require_once dirname(__DIR__,3).'/classes/hub_v0979/management.php';"
+    if action_code.count(anchor)!=1 or 'hub1_history_page' in action_code:
+        raise RuntimeError('Published action controller entry changed; no blind patch')
+    action_code=action_code.replace(anchor,anchor+'''
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_history_page'){
+    require __DIR__.'/hub1_stock_page.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_proposal_decision'){
+    require __DIR__.'/hub1_proposal_decision.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_provider_read_request','hub1_provider_read_status'],true)){
+    require __DIR__.'/hub1_provider_read.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile'],true)){
+    require __DIR__.'/hub1_direct_execution.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_direct_effect_request','hub1_direct_effect_status','hub1_direct_experience_decide'],true)){
+    require __DIR__.'/hub1_direct_effect.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_project_progress'){
+    require __DIR__.'/hub1_project_progress.php';
+    exit;
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='hub1_execution_request'){
+    require __DIR__.'/hub1_execution_request.php';
+    exit;
+}
+''',1)
+    actions.write_text(action_code,encoding='utf-8')
+    for name in ('hub1_stock_page.php','hub1_stock_page_lib.php','hub1_proposal_decision.php','hub1_project_progress.php','hub1_execution_request.php','hub1_provider_read.php','hub1_direct_execution.php','hub1_direct_effect.php'):
+        shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/actions'/name,actions.parent/name)
+    ui=target/'felice_hub/modules/agent/views/index.php'
+    ui_code=ui.read_text(encoding='utf-8')
+    footer_anchor="<?php require_once dirname(__DIR__,3).'/classes/hub_v0944/ui_position.php'; felice_hub_render_ui_position_keeper_v0944(); ?>"
+    if ui_code.count(footer_anchor)!=1 or 'hub1_stock_navigation.php' in ui_code:
+        raise RuntimeError('Published Agent UI footer changed; no blind patch')
+    ui_code=ui_code.replace(footer_anchor,
+        "<?php require __DIR__.'/hub1_stock_navigation.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_proposal_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_provider_read_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_direct_execution_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_direct_effect_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_project_progress_actions.php'; ?>\n"
+        "<?php require __DIR__.'/hub1_execution_intent_actions.php'; ?>\n"+footer_anchor,1)
+    ui.write_text(ui_code,encoding='utf-8')
+    for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php','hub1_project_progress_actions.php','hub1_execution_intent_actions.php','hub1_provider_read_actions.php','hub1_direct_execution_actions.php','hub1_direct_effect_actions.php'):
+        shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,ui.parent/name)
+    report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
+            'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
+            'verified_release_chain':verified,
+            'patched_modules':['agent_management.py','agent_hub1_strategy.py',
+                               'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py','hub1_direct_effect_job.py','unified_agent.py',
+                               'hub1_strategy_enhance.py', 'hub1_proposals.py',
+                               'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
+                               'hub1_stock_context.py','hub1_management_view.py','hub1_approved_experience.py',
+                               'management_case.php','question_renderer.php','hub1_stock_history.php',
+                               'actions/index.php','views/index.php','hub1_stock_page.php',
+                               'hub1_stock_page_lib.php','hub1_stock_navigation.php',
+                               'proposal_review.php','hub1_project_cards.php',
+                               'hub1_proposal_decision.php','hub1_proposal_actions.php',
+                               'provider_read.php','actions/hub1_provider_read.php','views/hub1_provider_read.php',
+                               'hub1_provider_read_actions.php','cli_read_actor.php',
+                               'direct_execution.php','actions/hub1_direct_execution.php','views/hub1_direct_execution.php','hub1_direct_execution_actions.php',
+                               'direct_effect.php','actions/hub1_direct_effect.php','views/hub1_direct_effect.php','hub1_direct_effect_actions.php',
+                               'project_progress.php','hub1_project_progress.php',
+                               'hub1_project_progress_actions.php',
+                               'execution_intent.php','provider_preflight.php','hub1_execution_intent.php','hub1_execution_request.php',
+                               'hub1_execution_intent_actions.php'],
+            'warning':'Native inventory, order and purchase lines are read from existing CRM entities 27/29/30/37/52/53; code-only, no installation package or production deployment'}
+    (target/'HUB1_STAGING_REPORT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    return report
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--destination',default='/tmp/felice_hub_1_candidate')
+    args=parser.parse_args()
+    print(json.dumps(stage(Path(args.destination)),ensure_ascii=False))

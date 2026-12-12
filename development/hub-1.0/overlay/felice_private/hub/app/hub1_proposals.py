@@ -1,0 +1,447 @@
+"""FELICE HUB 1.0: evidence-bound and strictly NON-executable proposals.
+
+Uses only read-only management evidence already authorized by the caller.
+A proposal is not an approval, executor request, campaign modification, or
+prediction of results. Historical/current snapshots must not be used to claim
+when a listing or campaign changed.
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import re
+from urllib.parse import urlparse
+from typing import Any, Mapping
+
+SCHEMA = 'felice.hub.proposal_draft.v1'
+TRUSTED_PROVENANCE = {
+    'listing': 'hub_avito_items',
+    'service_charge': 'hub_avito_spend_detail_daily',
+    'search_query': 'hub_yandex_search_query_daily',
+    'site_binding': 'hub_yandex_metrica_counters',
+    'campaign_settings_snapshot': 'hub_yandex_campaign_settings',
+}
+UNWANTED_FITTINGS = re.compile(r'(?iu)(?:^|\W)(?:петл\w*|фурнитур\w*|доводчик\w*|направляющ\w*|ручк\w*\s+для\s+мебели)(?:\W|$)')
+KITCHEN_CAMPAIGN = re.compile(r'кухн', re.I)
+AVITO_REWRITE = re.compile(r'^(\s*)кухня\s+на\s+заказ(?=\W|$)', re.I)
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        val = Decimal(str(value))
+        return val if val.is_finite() and val >= 0 else None
+    except (ValueError, InvalidOperation):
+        return None
+
+
+def _scope(result: Mapping[str, Any]) -> dict:
+    s = (result.get('execution') or {}).get('request_scope') or {}
+    return s if isinstance(s, dict) else {}
+
+
+def _safe_text(value: Any, limit: int = 170) -> str:
+    if not isinstance(value, str):
+        return ''
+    return ' '.join(value.strip().split())[:limit]
+
+
+def _eligible_record(record: Any, scope: Mapping[str, Any], kind: str) -> bool:
+    if not isinstance(record, dict) or record.get('kind') != kind:
+        return False
+    if record.get('source') != ('avito' if scope.get('domain') == 'avito' else 'yandex_direct'):
+        # Binding records from Metrica are the sole permitted exception.
+        if kind != 'site_binding' or record.get('source') != 'yandex_metrica':
+            return False
+    if (record.get('account_id') != scope.get('account_id') or
+            str(record.get('account_external_id')) != str(scope.get('account_external_id')) or
+            not scope.get('account_external_id')):
+        return False
+    proof = record.get('provenance') or {}
+    if not isinstance(proof, dict) or proof.get('kind') != 'saved_table' or proof.get('table') != TRUSTED_PROVENANCE[kind]:
+        return False
+    if not isinstance(record.get('data'), dict):
+        return False
+    # An unlinked record must never generate a project or a clickable action.
+    return isinstance(record.get('evidence_id'), str) and bool(record['evidence_id'].strip())
+
+
+def _evidence(result: Mapping[str, Any], scope: Mapping[str, Any], kind: str) -> list[dict]:
+    records = (result.get('evidence') or {}).get('records') or []
+    return [r for r in records if _eligible_record(r, scope, kind)] if isinstance(records, list) else []
+
+
+def _selected_site(records: list[dict], scope: Mapping[str, Any]) -> dict | None:
+    bindings = _evidence({'evidence': {'records': records}}, scope, 'site_binding')
+    # Account may have multiple counters; avoid claiming an unambiguous kitchen campaign.
+    if len(bindings) != 1:
+        return None
+    r = bindings[0]
+    data = r['data']
+    if data.get('selected') not in (True, 1, '1'):
+        return None
+    domain = _safe_text(data.get('site'), 180)
+    host = urlparse(domain if '://' in domain else 'https://' + domain).hostname
+    return r if host == 'kitchen.felice.ru' else None
+
+
+def _on_requested_days(record: dict, scope: Mapping[str, Any]) -> bool:
+    try:
+        d = date.fromisoformat(str(record['data']['metric_date'])[:10])
+        periods = scope['periods']
+        return isinstance(periods, list) and 1 <= len(periods) <= 2 and any(
+            isinstance(p, dict) and date.fromisoformat(p['from']) <= d <= date.fromisoformat(p['to'])
+            for p in periods
+        )
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
+def _parse_negatives(raw: Any) -> list[str] | None:
+    if raw is None:
+        return None
+    try:
+        val = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return None
+    if isinstance(val, dict):
+        val = val.get('negative_keywords')
+    if not isinstance(val, list) or len(val) > 400:
+        return None
+    if any(not isinstance(s, str) or not s.strip() or len(s) > 200 for s in val):
+        return None
+    return list(val)
+
+
+def _draft_id(source: str, account_external_id: str, object_id: str, before: dict, after: dict) -> str:
+    raw = json.dumps([SCHEMA, source, account_external_id, object_id, before, after],
+                     ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return 'hp1_' + hashlib.sha256(raw.encode('utf-8')).hexdigest()[:20]
+
+
+def _proposal(scope: dict, *, code: str, object_id: str, title: str, rationale: str,
+              before: dict, after: dict, evidence: list[str], expected_kpi: str,
+              pending_checks: list[str], draft=None) -> dict | None:
+    source = 'avito' if scope['domain'] == 'avito' else 'yandex_direct'
+    ext = scope['account_external_id']
+    object_id = str(object_id).strip()
+    if not re.fullmatch(r'[A-Za-z0-9._:-]{1,120}', object_id) or not isinstance(evidence, list) or not evidence or not before or not after or before == after:
+        return None
+    descriptor = dict(
+        schema=SCHEMA, source=source, account_id=scope['account_id'],
+        account_external_id=ext, object_id=object_id, before=before, after=after,
+        evidence_refs=sorted(set(evidence)), expected_kpi=expected_kpi,
+        outcome_prediction='hypothesis_to_measure_not_guaranteed',
+        pending_checks=pending_checks, approval_status='not_requested',
+        execution_status='not_started', can_execute=False,
+        requires_separate_admin_approval=True, read_only=True,
+        external_writes_performed=False,
+        proposal_id=_draft_id(source, str(ext), object_id, before, after),
+    )
+    if draft is not None:
+        base = draft(code, title, rationale,
+                     'Проект сравнения исходного и предлагаемого варианта с последующей оценкой обращений.',
+                     'Точное подтверждение объекта, текущего состояния, прав и отдельное согласование до любых действий.',
+                     descriptor['evidence_refs'], [])
+        if not isinstance(base, dict):
+            return None
+    else:
+        base = {'code': code, 'title': title, 'rationale': rationale, 'status': 'draft'}
+    base = dict(base)
+    # Explicit namespaces prevent using legacy case confirmations as execution permission.
+    base['hub1_proposal'] = descriptor
+    base['code'] = code
+    base['status'] = 'draft'
+    base['action'] = title
+    base['rationale'] = rationale
+    base['approval_status'] = 'not_requested'
+    base['execution_status'] = 'not_started'
+    base['can_execute'] = False
+    return base
+
+
+def _avito_contact_comparison(result: dict, scope: dict, object_id: str) -> tuple | None:
+    """Compare only complete, separately evidenced, equal non-overlapping windows."""
+    periods = scope.get('periods') or []
+    if len(periods) != 2 or not all(isinstance(p, dict) for p in periods):
+        return None
+    try:
+        ordered = sorted(periods, key=lambda p: p['from'])
+        starts = [date.fromisoformat(p['from']) for p in ordered]
+        ends = [date.fromisoformat(p['to']) for p in ordered]
+    except (ValueError, KeyError, TypeError):
+        return None
+    duration = (ends[0] - starts[0]).days + 1
+    if duration <= 0 or duration != (ends[1] - starts[1]).days + 1 or ends[0] >= starts[1]:
+        return None
+    values, refs = [], []
+    for period in ordered:
+        candidates = [m for m in (result.get('evidence') or {}).get('metrics', [])
+                      if isinstance(m, dict) and m.get('name') == 'contacts'
+                      and m.get('object_id') == object_id and m.get('period') == period
+                      and m.get('source') == 'avito' and m.get('account_id') == scope['account_id']
+                      and m.get('account_external_id') == scope['account_external_id']]
+        if len(candidates) != 1:
+            return None
+        m = candidates[0]
+        coverage, provenance = m.get('coverage') or {}, m.get('provenance') or {}
+        value = _decimal(m.get('value'))
+        if (m.get('state') != 'confirmed' or m.get('definition_id') != 'avito.item.contacts'
+                or m.get('unit') != 'count' or m.get('is_partial_sum') is not False
+                or coverage.get('complete') is not True
+                or coverage.get('expected_days') != duration or coverage.get('observed_days') != duration
+                or provenance.get('kind') != 'saved_item_metric_proof'
+                or provenance.get('table') != 'hub_avito_item_metric_coverage'
+                or (m.get('source_proof') or {}).get('kind') != 'avito_item_cells'
+                or value is None or value != value.to_integral_value()
+                or not isinstance(m.get('evidence_id'), str) or not m['evidence_id'].strip()):
+            return None
+        values.append(int(value))
+        refs.append(m['evidence_id'])
+    if len(set(refs)) != 2:
+        return None
+    return values[0], values[1], refs
+
+
+def _avito_observed_promotion(result: dict, scope: dict) -> tuple | None:
+    """One observed account-level charge in the later comparison window.
+
+    Never sum category and service views, infer item attribution, infer dates of
+    activation, or use a historical debit as a quote for a new service.
+    """
+    periods = scope.get('periods') or []
+    if len(periods) != 2 or not all(isinstance(p, dict) for p in periods):
+        return None
+    try:
+        late = max(periods, key=lambda p: p['from'])
+        start, end = date.fromisoformat(late['from']), date.fromisoformat(late['to'])
+    except (ValueError, KeyError, TypeError):
+        return None
+    groups = {}
+    for record in _evidence(result, scope, 'service_charge'):
+        data = record['data']
+        if data.get('category_code') != 'promotion' or record.get('object_id') not in (None, ''):
+            continue
+        day = data.get('metric_date')
+        slug = data.get('service_slug') or ''
+        if not isinstance(day, str) or not isinstance(slug, str):
+            continue
+        try:
+            when = date.fromisoformat(day)
+        except ValueError:
+            continue
+        if not start <= when <= end or day != when.isoformat():
+            continue
+        if slug and not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}', slug):
+            continue
+        if record.get('period') != {'from': day, 'to': day}:
+            continue
+        groups.setdefault((day, slug), []).append(record)
+    eligible = []
+    for (day, slug), rows in groups.items():
+        if len(rows) != 1:
+            continue
+        record = rows[0]
+        data = record['data']
+        amount = _decimal(data.get('amount'))
+        if (amount is None or amount <= 0 or data.get('account_day_proof_matched') is not True
+                or data.get('item_attribution_verified') is not False
+                or data.get('temporal_kind') != 'charge_date'
+                or data.get('breakdown') != ('service' if slug else 'category')):
+            continue
+        eligible.append((day, slug, amount, record))
+    if not eligible:
+        return None
+    # Prefer a named service over the category total; select one observed row,
+    # not a purported complete period total or an optimal service.
+    return max(eligible, key=lambda row: (bool(row[1]), row[0], row[2], row[1]))
+
+
+def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
+    records = _evidence(result, scope, 'listing')
+    choices = []
+    promotion = _avito_observed_promotion(result, scope)
+    selected = {str(x) for x in (scope.get('objects') or [])}
+    # A duplicate listing snapshot is not a unique before-state. Keep IDs
+    # exact, even if one of the duplicates is not an eligible candidate.
+    counts: dict[str, int] = {}
+    for r in records:
+        oid = str(r['data'].get('item_id') or r.get('object_id') or '')
+        counts[oid] = counts.get(oid, 0) + 1
+    for r in records:
+        d = r['data']
+        object_id = str(d.get('item_id') or r.get('object_id') or '')
+        if (not object_id or counts[object_id] != 1
+                or str(r.get('object_id') or '') != object_id
+                or (selected and object_id not in selected)):
+            continue
+        old = _safe_text(d.get('title'), 128)
+        if not old or len(old) < 14 or d.get('segment') == 'vacancy':
+            continue
+        status = str(d.get('status') or '').strip().lower()
+        comparison = _avito_contact_comparison(result, scope, object_id)
+        # An archived/expired snapshot and a confirmed loss to zero justify a
+        # conditional manual restoration project, not a claim about when or
+        # why the listing stopped. Blocked/removed listings are not candidates.
+        if status in {'old', 'archived'}:
+            if comparison and comparison[0] > 0 and comparison[1] == 0:
+                choices.append((object_id, r, 'restore', None, comparison))
+            continue
+        if status in {'removed', 'blocked', 'deleted', 'closed', 'rejected'}:
+            continue
+        new = AVITO_REWRITE.sub(lambda m: m.group(1) + 'Кухни на заказ', old, count=1)
+        if new != old and len(new) <= 100:
+            choices.append((object_id, r, 'title', new, comparison))
+        elif (status == 'active' and promotion and comparison and comparison[0] > comparison[1]):
+            choices.append((object_id, r, 'promotion', None, comparison))
+
+    observed = [c for c in choices if c[4] and c[4][0] > c[4][1]]
+    metric_refs = []
+    context = ''
+    if observed:
+        # Rank the manual alternatives by measured contact loss. For equal
+        # loss prefer availability, then the no-paid-service copy edit.
+        object_id, record, kind, new, comparison = min(
+            observed, key=lambda c: (-(c[4][0] - c[4][1]), {'restore': 0, 'title': 1, 'promotion': 2}[c[2]], c[0]))
+        before_count, after_count, metric_refs = comparison
+        loss = before_count - after_count
+        context = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
+                   f'{before_count} → {after_count} (−{loss}). '
+                   'Наибольшая наблюдаемая потеря среди подходящих кандидатов с падением '
+                   f'(проверено: {len(observed)}); полный рейтинг аккаунта не доказан. ')
+    elif len(choices) == 1 and choices[0][2] == 'title':
+        object_id, record, kind, new, _ = choices[0]
+        context = 'Единственный наблюдаемый подходящий вариант, без сравнительного ранга. '
+    else:
+        return None
+
+    if kind == 'restore':
+        return _proposal(scope, code='hub1_avito_listing_restore_review', object_id=object_id,
+            title=f'Авито, объявление {object_id}: проверить возможность восстановления размещения',
+            rationale=context + 'Сохранённый статус объявления неактивен. Он не устанавливает дату '
+                      'прекращения размещения или причину потери обращений. Восстановление — '
+                      'условный ручной проект, только если предложение актуально; цена неизвестна.',
+            before={'status': record['data']['status']}, after={'status': 'active'},
+            evidence=[record['evidence_id']] + metric_refs, expected_kpi='account_contacts',
+            pending_checks=['В выбранном аккаунте сверить актуальный статус, категорию и актуальность предложения',
+                            'Проверить причину неактивности, допустимость восстановления и точную стоимость/лимит; без отдельного согласования ничего не оплачивать',
+                            'При отдельном одобрении выполнить вручную; проверить статус и обращения в сопоставимых периодах'],
+            draft=draft)
+
+    if kind == 'promotion':
+        day, slug, amount, charge = promotion
+        observed_charge = {'date': day, 'category': 'promotion', 'service_slug': slug or None,
+                           'amount_rub': format(amount, 'f')}
+        service = f'услуга {slug}' if slug else 'категория продвижения'
+        return _proposal(scope, code='hub1_avito_promotion_quote_review', object_id=object_id,
+            title=f'Авито, объявление {object_id}: подготовить вариант продвижения без подключения',
+            rationale=context + f'В аккаунте сохранено списание {day}: {service}, '
+                      f'{format(amount, "f")} ₽. Это отдельное историческое списание аккаунта, '
+                      'не стоимость продвижения этого объявления и не доказательство эффекта услуги. '
+                      'Текущая услуга, цена нового подключения и лимит неизвестны. '
+                      'Предлагается ручной проект проверки применимости и цены, без подключения.',
+            before={'status': record['data']['status'], 'promotion_status': None,
+                    'observed_account_charge': observed_charge},
+            after={'proposal_to_prepare': 'promotion_quote', 'service_slug': slug or None,
+                   'promotion_status': None, 'new_cost_rub': None, 'max_cost_rub': None},
+            evidence=[record['evidence_id'], charge['evidence_id']] + metric_refs,
+            expected_kpi='account_contacts',
+            pending_checks=['В выбранном аккаунте проверить актуальность объявления и уже подключённые услуги',
+                            'Проверить применимость указанной услуги или подобрать вариант по категории, получить цену, срок и лимит',
+                            'Не подключать и не оплачивать без отдельного согласования точного действия; сравнить обращения за сопоставимые периоды'],
+            draft=draft)
+
+    old = _safe_text(record['data']['title'], 128)
+    rationale = context
+    if metric_refs:
+        rationale += 'Падение не доказывает, что его вызвал заголовок. '
+    rationale += ('В сохранённом названии конкретного объявления употреблено единственное число. '
+                  'Предлагается редакционный вариант с общепринятой формулировкой «Кухни на заказ». '
+                  'Влияние на обращения пока не установлено.')
+    return _proposal(scope, code='hub1_avito_title_variant', object_id=object_id,
+        title=f'Авито, объявление {object_id}: подготовить вариант заголовка «{new}»',
+        rationale=rationale,
+        before={'title': old}, after={'title': new},
+        evidence=[record['evidence_id']] + metric_refs, expected_kpi='account_contacts',
+        pending_checks=['Сверить актуальный заголовок и категорию в выбранном аккаунте',
+                        'Подтвердить изменение отдельно; измерить обращения в сопоставимых периодах'],
+        draft=draft)
+
+
+def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
+    records = (result.get('evidence') or {}).get('records') or []
+    if not isinstance(records, list):
+        return None
+    site = _selected_site(records, scope)
+    if site is None:
+        return None
+    settings = _evidence(result, scope, 'campaign_settings_snapshot')
+    per_campaign: dict[str, list[dict]] = {}
+    for s in settings:
+        cid = str(s['data'].get('campaign_external_id') or s.get('object_id') or '')
+        per_campaign.setdefault(cid, []).append(s)
+    eligible = []
+    for rec in _evidence(result, scope, 'search_query'):
+        data = rec['data']
+        cid = str(data.get('campaign_external_id') or '')
+        query = _safe_text(data.get('query_text'), 160)
+        camp = _safe_text(data.get('campaign_name'), 160)
+        if not cid or not query or not KITCHEN_CAMPAIGN.search(camp) or not UNWANTED_FITTINGS.search(query):
+            continue
+        if not _on_requested_days(rec, scope):
+            continue
+        selected = {str(x) for x in (scope.get('objects') or [])}
+        if selected and cid not in selected:
+            continue
+        settings_rows = per_campaign.get(cid, [])
+        if len(settings_rows) != 1:
+            # Without a unique saved campaign configuration, there is no real settings diff.
+            continue
+        existing = _parse_negatives(settings_rows[0]['data'].get('negative_keywords_json'))
+        if existing is None or query.casefold() in {w.casefold() for w in existing}:
+            continue
+        spend = _decimal(data.get('spend'))
+        eligible.append((spend or Decimal(0), cid, query, rec, settings_rows[0], existing))
+    if not eligible:
+        return None
+    # Spend ranks observed queries, but never proves causal loss or conversion quality.
+    _, cid, query, rec, setting, current = sorted(eligible, key=lambda x: (-x[0], x[1], x[2]))[0]
+    before = {'negative_keywords': current}
+    after = {'negative_keywords': current + [query]}
+    return _proposal(scope, code='hub1_direct_negative_query_review', object_id=cid,
+        title=f'Директ, кампания {cid}: рассмотреть исключение запроса «{query}»',
+        rationale='Запрос о фурнитуре сохранён для кампании по кухням и при наличии выбранной '
+                  'привязки kitchen.felice.ru. Это кандидат на точное исключение, '
+                  'а не доказательство бесполезности всей кампании или гарантированная экономия.',
+        before=before, after=after,
+        evidence=[rec['evidence_id'], setting['evidence_id'], site['evidence_id']],
+        expected_kpi='confirmed_direct_contacts',
+        pending_checks=['Проверить смысл полного поискового запроса и правила синтаксиса минус-фраз Директа',
+                        'Проверить актуальную конфигурацию кампании и право её изменения',
+                        'Отдельно согласовать проект и его предполагаемые расходы/риски'],
+        draft=draft)
+
+
+def enhance_proposals(built: dict, result: dict, draft=None) -> dict:
+    """Add at most one grounded object-specific project; retain legacy reporting."""
+    if not isinstance(built, dict) or not isinstance(result, dict):
+        return built
+    scope = _scope(result)
+    if (scope.get('domain') not in ('avito', 'direct') or
+        not isinstance(scope.get('account_id'), int) or isinstance(scope.get('account_id'), bool) or
+        scope.get('account_id', 0) <= 0 or not isinstance(scope.get('account_external_id'), str) or
+        not scope['account_external_id'].strip()):
+        return built
+    candidate = _avito_candidate(result, scope, draft) if scope['domain'] == 'avito' else _direct_candidate(result, scope, draft)
+    if not candidate:
+        return built
+    old = built.get('priorities') or []
+    priorities = [candidate] + [dict(p) for p in old if isinstance(p, dict) and p.get('code') != candidate['code']][:2]
+    for idx, item in enumerate(priorities, 1):
+        item['priority'] = idx
+    enriched = dict(built, priorities=priorities, read_only=True, external_writes_performed=False)
+    enriched['hub1_grounded_project_count'] = 1
+    return enriched

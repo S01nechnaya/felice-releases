@@ -1,0 +1,163 @@
+name: FELICE HUB 1.0 - development evidence gate
+
+on:
+  pull_request:
+    paths:
+      - 'development/hub-1.0/**'
+      - 'docs/FELICE_HUB_1_0_WORK_CHARTER.md'
+      - '.github/workflows/felice-hub-1-0-dev-ci.yml'
+  push:
+    branches:
+      - 'feature/felice-hub-1.0'
+    paths:
+      - 'development/hub-1.0/**'
+      - 'docs/FELICE_HUB_1_0_WORK_CHARTER.md'
+      - '.github/workflows/felice-hub-1-0-dev-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: hub1_test
+          MARIADB_USER: hub1_test
+          MARIADB_PASSWORD: hub1_fixture_only
+          MARIADB_ROOT_PASSWORD: hub1_fixture_root_only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: python3 -m compileall -q development/hub-1.0
+      - name: Behavioral regression (no external services)
+        run: python3 -m unittest discover -s development/hub-1.0/tests -p 'test_*.py' -v
+      - name: Proposal decision transitions without page reload
+        run: |
+          node development/hub-1.0/tests/test_hub1_proposal_ui.js
+          node development/hub-1.0/tests/test_hub1_provider_read_ui.js
+          node development/hub-1.0/tests/test_hub1_direct_execution_ui.js
+          node development/hub-1.0/tests/test_hub1_direct_effect_ui.js
+      - name: Verify published 0.9.84 source and manifest
+        run: python3 development/hub-1.0/scripts/check_084_basis.py
+      - name: Stage 0.9.84 source with isolated 1.0 development integration
+        run: python3 development/hub-1.0/scripts/stage_hub1_overlay.py --destination "$RUNNER_TEMP/hub1_candidate"
+      - name: Syntax check staged integration
+        run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
+      - name: 'PHP stock history: UI, owned cursor endpoint, security and syntax'
+        env:
+          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
+        run: |
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/management_case.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/question_renderer.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/index.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/index.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_stock_history.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_stock_navigation.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_stock_page.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_stock_page_lib.php"
+          php -n development/hub-1.0/tests/test_hub1_php_history.php
+          php -n development/hub-1.0/tests/test_hub1_php_stock_page.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/proposal_review.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_cards.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_proposal_actions.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_proposal_decision.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_proposal_review.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/project_progress.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_progress.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_progress_actions.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_project_progress.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_project_progress.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/execution_intent.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_execution_intent.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_execution_intent_actions.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_execution_request.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_execution_intent.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/provider_preflight.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_project_cards.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_proposal_actions.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_provider_preflight.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/provider_read.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_provider_read.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/cli_read_actor.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_provider_read.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_provider_read_actions.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_provider_read.php
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_read_actor.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/direct_execution.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_direct_execution.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_execution.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_execution_actions.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_direct_execution.php
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/classes/hub_v100/direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/actions/hub1_direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_effect.php"
+          php -n -l "$HUB1_CANDIDATE_DIR/felice_hub/modules/agent/views/hub1_direct_effect_actions.php"
+          php -n -d error_reporting=E_ALL development/hub-1.0/tests/test_hub1_php_direct_effect.php
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_stock_navigation.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Navigation JavaScript not found'
+          Path('/tmp/hub1-stock-navigation.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-stock-navigation.js
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_proposal_actions.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Proposal action JavaScript not found'
+          Path('/tmp/hub1-proposal-actions.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-proposal-actions.js
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_project_progress_actions.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Project progress JavaScript not found'
+          Path('/tmp/hub1-project-progress.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-project-progress.js
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          source=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/modules/agent/views/hub1_execution_intent_actions.php'
+          m=re.search(r'<script>(.*?)</script>',source.read_text(),re.S)
+          assert m, 'Execution intent JavaScript not found'
+          Path('/tmp/hub1-execution-intent.js').write_text(m.group(1))
+          PY
+          node --check /tmp/hub1-execution-intent.js
+      - name: Native baseline ReadSession and strategy integration tests
+        env:
+          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
+        run: python3 -m unittest discover -s development/hub-1.0/tests -p 'test_*.py' -v
+      - name: MariaDB native inventory, owned checkpoint and cross review lifecycle
+        env:
+          HUB1_CANDIDATE_DIR: ${{ runner.temp }}/hub1_candidate
+          HUB1_TEST_MARIADB_PORT: ${{ job.services.mariadb.ports[3306] }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/hub1-db-venv"
+          "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1
+          php -r 'if(!extension_loaded("mysqli")){fwrite(STDERR,"mysqli is required for the native cross-review integration\n");exit(1);}'
+          "$RUNNER_TEMP/hub1-db-venv/bin/python" development/hub-1.0/tests/mariadb_inventory_lifecycle.py -v
+      - name: Guard update channel during development
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          feed = json.loads(Path('latest-hub.json').read_text(encoding='utf-8'))
+          assert feed['release'] == '0.9.84', 'Development must not publish the 1.0 release channel early'
+          print('Publishing gate held; installed feed remains 0.9.84')
+          PY
