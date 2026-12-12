@@ -150,6 +150,68 @@ class ProposalsTests(unittest.TestCase):
         p = h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']
         self.assertEqual(p['object_id'],'101')
 
+    def test_avito_restore_beats_editorial_when_confirmed_loss_is_greater(self):
+        r = self._compared_avito()
+        r['evidence']['records'][1] = avito(title='Кухни на заказ в Уфе', status='old',
+                                            oid='902', id='listing-902')
+        r['evidence']['metrics'][3]['value'] = 0
+        priority = h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        self.assertEqual(priority['code'],'hub1_avito_listing_restore_review')
+        p = priority['hub1_proposal']
+        self.assertEqual(p['object_id'],'902')
+        self.assertEqual(p['before'],{'status':'old'})
+        self.assertEqual(p['after'],{'status':'active'})
+        self.assertEqual(p['evidence_refs'],['listing-902','metric-902-0','metric-902-1'])
+        self.assertIn('8 → 0',priority['rationale'])
+        self.assertIn('цена неизвестна',priority['rationale'])
+        self.assertIn('не устанавливает дату',priority['rationale'])
+        self.assertFalse(p['can_execute'])
+        self.assertFalse(p['external_writes_performed'])
+        self.assertEqual(p['execution_status'],'not_started')
+
+    def test_avito_restore_needs_zero_with_complete_evidence_and_unambiguous_status(self):
+        for mode in ('missing','partial','foreign','duplicate','nonzero','blocked','removed','rejected',
+                     'no_loss','mismatched_id','selected_other'):
+            with self.subTest(mode=mode):
+                r = self._compared_avito()
+                r['evidence']['records'][1] = avito(title='Кухни на заказ в Уфе',
+                    status='archived', oid='902', id='listing-902')
+                m = r['evidence']['metrics']
+                m[3]['value'] = 0
+                if mode == 'missing':
+                    m.pop()
+                elif mode == 'partial':
+                    m[3]['coverage']['complete'] = False
+                elif mode == 'foreign':
+                    m[3]['account_id'] = 99
+                elif mode == 'duplicate':
+                    r['evidence']['records'].append(avito(oid='902',id='dup'))
+                elif mode == 'nonzero':
+                    m[3]['value'] = 1
+                elif mode in ('blocked','removed','rejected'):
+                    r['evidence']['records'][1]['data']['status'] = mode
+                elif mode == 'no_loss':
+                    m[2]['value'] = 0
+                elif mode == 'mismatched_id':
+                    r['evidence']['records'][1]['object_id'] = '999'
+                elif mode == 'selected_other':
+                    r['execution']['request_scope']['objects'] = ['101']
+                got = h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+                self.assertEqual(got['code'],'hub1_avito_title_variant')
+                self.assertEqual(got['hub1_proposal']['object_id'],'101')
+
+    def test_avito_restore_not_automatic_even_with_only_one_inactive_listing(self):
+        r = result(records=[avito(status='archived')])
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
+    def test_avito_smaller_restore_loss_does_not_displace_larger_editorial_loss(self):
+        r = self._compared_avito()
+        r['evidence']['records'][0] = avito(status='old',oid='101',id='listing-101')
+        r['evidence']['metrics'][1]['value'] = 0
+        got = h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        self.assertEqual(got['code'],'hub1_avito_title_variant')
+        self.assertEqual(got['hub1_proposal']['object_id'],'902')
+
     def test_direct_is_exact_campaign_with_config_diff(self):
         r=result('direct',[direct(),binding(),settings()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)
