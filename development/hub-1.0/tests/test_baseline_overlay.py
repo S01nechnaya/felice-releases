@@ -924,6 +924,63 @@ class BaselineIntegrationTests(unittest.TestCase):
                             for v in result['interim_marketing_comparisons']))
         self.assertFalse(result['external_writes_performed'])
 
+    def test_native_saved_direct_and_metrica_calendar_comparison(self):
+        import agent_management_readers as readers
+        import agent_hub1_strategy as original
+        from test_entity30_reader import SQLiteSession
+        from test_interim_goals import scope
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.con.executescript("""
+        CREATE TABLE hub_metrics_daily(source_code TEXT, account_external_id TEXT,
+            scope_type TEXT, scope_external_id TEXT, metric_date TEXT,
+            impressions INTEGER, clicks INTEGER, spend NUMERIC, conversions NUMERIC,
+            provenance TEXT, source_updated_at TEXT, updated_at TEXT);
+        CREATE TABLE hub_yandex_metrica_counters(account_id INTEGER,counter_id TEXT,name TEXT,site TEXT,selected INTEGER);
+        CREATE TABLE hub_yandex_metrica_daily(account_id INTEGER,counter_id TEXT,metric_date TEXT,
+            visits INTEGER,users INTEGER,pageviews INTEGER,goal_reaches NUMERIC,bounce_rate NUMERIC);
+        INSERT INTO hub_yandex_metrica_counters VALUES(7,'counter-2','Кухни','https://kitchen.felice.ru',1),
+            (7,'unselected','Чужой сайт','https://example.invalid',0),(8,'counter-2','Чужой аккаунт','https://example.invalid',1);
+        INSERT INTO hub_metrics_daily VALUES
+            ('yandex_direct','direct-1','account','direct-1','2026-11-20',100,10,50,16,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','account','direct-1','2026-11-21',100,10,50,0,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','account','direct-1','2026-11-23',100,10,50,3,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','account','direct-1','2026-11-24',100,10,50,5,'fixture',NULL,NULL),
+            ('yandex_direct','direct-1','campaign','campaign-1','2026-11-20',100,10,50,999,'fixture',NULL,NULL),
+            ('yandex_direct','foreign','account','foreign','2026-11-20',100,10,50,999,'fixture',NULL,NULL);
+        INSERT INTO hub_yandex_metrica_daily VALUES
+            (7,'counter-2','2026-11-20',10,10,10,40,0),(7,'counter-2','2026-11-21',10,10,10,37,0),
+            (7,'counter-2','2026-11-23',10,10,10,40,0),(7,'counter-2','2026-11-24',10,10,10,40,0),
+            (7,'unselected','2026-11-20',10,10,10,999,0),(8,'counter-2','2026-11-20',10,10,10,999,0);
+        """)
+        x=scope();sc=x['execution']['request_scope']
+        sc.update(objects=[],counter_ids=['counter-2'],goal_ids=[],
+                  periods=[{'from':'2026-11-20','to':'2026-11-21'},
+                           {'from':'2026-11-23','to':'2026-11-24'}])
+        def build():
+            session=readers.ReadSession(db.con,budget={'max_rows':200,'max_queries':30,'per_query_rows':100})
+            direct=readers.READERS['direct.metrics_saved'](session,sc)
+            metrica=readers.metrica_metrics(session,sc)
+            x['execution'].update(scope_hash='native-marketing-calendar',steps=[])
+            x['evidence'].update(metrics=direct['metrics']+metrica['metrics'],records=[])
+            draft=lambda *args: {'code':args[0],'status':'draft'}
+            return original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        r=build()
+        self.assertIn('16 → 8 (-8)',r['headline'])
+        self.assertIn('77 → 80 (+3)',r['headline'])
+        self.assertIn('полнота импорта не подтверждена',r['headline'])
+        self.assertNotIn('verified_direct_contacts',r)
+        self.assertEqual({q['coverage_kind'] for q in r['interim_marketing_comparisons']},{'saved_calendar_only'})
+        # Real zero is a known value, SQL NULL is not. Keep Metrica independent.
+        db.con.execute("UPDATE hub_metrics_daily SET conversions=NULL WHERE account_external_id='direct-1' AND scope_type='account' AND metric_date='2026-11-21'")
+        r=build()
+        self.assertEqual([q['kind'] for q in r['interim_marketing_comparisons']],['metrica_goal_reaches'])
+        # Duplicate a stored day deliberately in the unconstrained fixture.
+        db.con.execute("INSERT INTO hub_yandex_metrica_daily SELECT * FROM hub_yandex_metrica_daily WHERE account_id=7 AND counter_id='counter-2' AND metric_date='2026-11-20'")
+        r=build()
+        self.assertNotIn('interim_marketing_comparisons',r)
+        self.assertFalse(any(q['kind']=='metrica_goal_reaches' and q['period']['from']=='2026-11-20'
+                             for q in r['interim_marketing_signals']))
+
     def test_native_entity30_reader_uses_existing_readsession(self):
         from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
         import agent_management_readers as old

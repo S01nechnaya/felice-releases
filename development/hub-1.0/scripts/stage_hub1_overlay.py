@@ -132,6 +132,27 @@ def _patch_avito_saved_pages(app: Path) -> None:
     reader.write_text(code, encoding='utf-8')
 
 
+def _patch_saved_marketing_calendar(app: Path) -> None:
+    """Distinguish exact saved daily rows from complete external import."""
+    reader = app / 'agent_management_readers.py'
+    code = reader.read_text(encoding='utf-8')
+    anchor = 'import agent_capabilities\n'
+    if code.count(anchor) != 1 or '_hub1_mark_saved_daily_counter' in code:
+        raise RuntimeError('Published daily reader import changed')
+    code = code.replace(anchor, anchor +
+        'from hub1_interim_goals import mark_saved_daily_counter as _hub1_mark_saved_daily_counter\n', 1)
+    start = code.index('\ndef _daily_metrics(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    tail = '    return metrics\n'
+    if body.count(tail) != 1:
+        raise RuntimeError('Published daily reader return changed')
+    body = body.replace(tail,
+        '                _hub1_mark_saved_daily_counter(metrics[-1], selected, period, field, prefix, cut)\n'
+        + tail, 1)
+    reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
+
+
 def stage(target: Path) -> dict:
     target=target.resolve()
     if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
@@ -148,6 +169,7 @@ def stage(target: Path) -> dict:
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
     _patch_avito_saved_pages(app)
+    _patch_saved_marketing_calendar(app)
     # Also support test harnesses importing this script by file location.
     import importlib.util
     cross_spec=importlib.util.spec_from_file_location('hub1_cross_stage_patch', DEV/'scripts/patch_cross_review.py')

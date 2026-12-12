@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 APP=Path(__file__).resolve().parents[1]/'overlay/felice_private/hub/app'
 sys.path.insert(0,str(APP))
-from hub1_interim_goals import append_interim_goals
+from hub1_interim_goals import append_interim_goals, mark_saved_daily_counter
 
 
 def scope(period='2026-11-20'):
@@ -158,6 +158,35 @@ class InterimTest(unittest.TestCase):
         r=append_interim_goals(self.base,self.data)
         self.assertEqual(len(r['interim_marketing_signals']),1)
         self.assertNotIn('interim_marketing_comparisons',r)
+
+    def test_native_saved_calendar_compares_observations_without_import_claim(self):
+        a,b=self.paired()
+        for item,n in ((a,0),(b,16)):
+            item['coverage']['complete']=False
+            mark_saved_daily_counter(item,[{'metric_date':item['period']['from'],'conversions':n}],
+                                     item['period'],'conversions','direct.saved.account',False)
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual(r['interim_marketing_comparisons'][0]['coverage_kind'],'saved_calendar_only')
+        self.assertEqual(r['interim_marketing_comparisons'][0]['delta'],16)
+        self.assertTrue(all(x['coverage']['partial'] for x in r['interim_marketing_signals']))
+        self.assertIn('полнота импорта не подтверждена',r['headline'])
+        self.assertNotIn('verified_direct_contacts',r)
+        b['coverage']['observed_dates']=['2026-11-21']
+        self.assertNotIn('interim_marketing_comparisons',append_interim_goals(self.base,self.data))
+
+    def test_native_unknown_duplicate_negative_and_truncated(self):
+        period={'from':'2026-11-20','to':'2026-11-20'}
+        for rows,cut,expected in (([{'metric_date':'2026-11-20','conversions':None}],False,None),
+                                 ([{'metric_date':'2026-11-20','conversions':-1}],False,None),
+                                 ([{'metric_date':'2026-11-20','conversions':1.5}],False,None),
+                                 ([{'metric_date':'2026-11-20','conversions':1}]*2,False,None),
+                                 ([{'metric_date':'2026-11-20','conversions':0}],True,0)):
+            with self.subTest(rows=rows,cut=cut):
+                m=signal(n=99)
+                mark_saved_daily_counter(m,rows,period,'conversions','direct.saved.account',cut)
+                self.assertEqual(m['value'],expected)
+                self.assertFalse(m['coverage']['saved_calendar_complete'])
+                self.assertTrue(m['is_partial_sum'])
 
     def test_explicit_counters_all_preserved(self):
         a,b=self.paired('metrica',1,2)

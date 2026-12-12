@@ -6,7 +6,7 @@ The inputs are the metrics already collected by authorized HUB readers.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -46,11 +46,64 @@ def _days(p: tuple[str, str]) -> int:
     return (date.fromisoformat(p[1])-date.fromisoformat(p[0])).days+1
 
 
-def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict]:
-    """Compare only complete, equally long, disjoint calendar windows.
+def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
+                             field: str, prefix: str, cut: bool) -> None:
+    """Native daily reader hook: exact saved-row coverage, not import proof.
 
-    This compares stored observations, not contacts, attribution or causal
-    effect. Different counters or definitions are never combined.
+    The published reader always leaves metric_complete/complete false. A
+    unique, valid saved value per calendar day still allows a comparison of
+    stored observations. Never promote it to complete import or contacts.
+    """
+    if (prefix,field) not in {
+            ('direct.saved.account','conversions'),
+            ('direct.saved.campaign','conversions'),
+            ('metrica.saved.counter','goal_reaches')}:
+        return
+    p=_period(period)
+    if p is None:
+        return
+    expected=[(date.fromisoformat(p[0])+timedelta(days=i)).isoformat() for i in range(_days(p))]
+    expected_set=set(expected)
+    seen=set()
+    values={}
+    invalid=False
+    for row in rows:
+        day=str(row.get('metric_date') or '')
+        if day not in expected_set or day in seen:
+            invalid=True
+            break
+        seen.add(day)
+        raw=row.get(field)
+        if raw is None or raw=='':
+            continue
+        v=_int_counter(raw)
+        if v is None:
+            invalid=True
+            break
+        values[day]=v
+    if invalid:
+        values={}
+        metric['limitations']=list(metric.get('limitations') or [])+[
+            'Дублирующиеся дни или некорректное значение сохранённого счётчика; сумма не определена.']
+    observed=sorted(values)
+    coverage=dict(metric.get('coverage') or {})
+    coverage.update(expected_days=len(expected),observed_days=len(observed),
+                    observed_dates=observed,missing_dates=sorted(expected_set-set(observed)),
+                    day_coverage_complete=len(observed)==len(expected),
+                    saved_calendar_complete=not cut and not invalid and len(observed)==len(expected))
+    # Do not mutate the source rows and do not claim a complete external import.
+    metric['coverage']=coverage
+    metric['value']=sum(values.values()) if values else None
+    metric['state']='unverified' if values else 'missing'
+    metric['is_partial_sum']=bool(cut or invalid or len(observed)!=len(expected))
+
+
+def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict]:
+    """Compare equal, disjoint windows with complete metric or saved-day coverage.
+
+    The latter is explicitly a comparison of stored observations, not proof
+    that the external import was complete. No contacts or causal attribution.
+    Different counters or definitions are never combined.
     """
     if len(wanted)!=2:
         return []
@@ -59,7 +112,7 @@ def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict
         return []
     pairs={}
     for s in signals:
-        if s['coverage']['partial']:
+        if s['coverage']['partial'] and not s['coverage']['saved_calendar_complete']:
             continue
         p=_period(s['period'])
         pairs.setdefault((s['kind'],s['counter_id']),{})[p]=s
@@ -74,6 +127,8 @@ def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict
                        'before_count':a['observed_count'],'after_count':b['observed_count'],
                        'delta':b['observed_count']-a['observed_count'],
                        'days_per_period':_days(first),'is_confirmed_contacts':False,
+                       'coverage_kind':('saved_calendar_only' if a['coverage']['partial'] or b['coverage']['partial']
+                                        else 'complete_metric'),
                        'causality_established':False,'can_execute':False})
     return result
 
@@ -150,14 +205,19 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             continue
         item=records[0]
         detail=item['metric']
-        partial=(item['observed'] < item['expected'] or detail.get('is_partial_sum') is True or
-                 (detail.get('coverage') or {}).get('complete') is not True or
-                 (detail.get('coverage') or {}).get('truncated') is True)
+        cov=detail.get('coverage') or {}
+        cut=detail.get('is_partial_sum') is True or cov.get('truncated') is True
+        partial=(item['observed'] < item['expected'] or cut or cov.get('complete') is not True)
+        expected_dates=[(date.fromisoformat(p[0])+timedelta(days=i)).isoformat() for i in range(_days(p))]
+        calendar_complete=(not cut and item['observed']==item['expected'] and
+                           cov.get('saved_calendar_complete') is True and
+                           cov.get('observed_dates')==expected_dates and cov.get('missing_dates')==[])
         signals.append({'schema':SCHEMA,'kind':kind,'source':detail['source'],
            'counter_id':counter or None,'period':{'from':p[0],'to':p[1]},
            'observed_count':item['value'],'coverage':{
                'expected_days':item['expected'],'observed_days':item['observed'],
-               'partial':partial},'status':'partial_observation' if partial else 'stored_goal_observation',
+               'partial':partial,'saved_calendar_complete':calendar_complete},
+           'status':'partial_observation' if partial else 'stored_goal_observation',
            'definition_id':detail['definition_id'],'is_confirmed_contacts':False,
            'can_execute':False,'label':item['label']})
     if not signals:
@@ -169,6 +229,8 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             name+=' (счётчик '+str(s['counter_id'])[:30]+')'
         suffix=(f'за {s["coverage"]["observed_days"]}/{s["coverage"]["expected_days"]} дней'
                 if s['coverage']['partial'] else 'по сохранённым данным')
+        if s['coverage']['partial'] and s['coverage']['saved_calendar_complete']:
+            suffix+='; полнота импорта не доказана'
         p=s['period']
         display.append(f'{name}: {s["observed_count"]} ({p["from"]}—{p["to"]}, {suffix})')
     enhanced=dict(built)
@@ -184,7 +246,10 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             changes.append(f'{name}: {comparison["before_count"]} → {comparison["after_count"]} '
                            f'({comparison["delta"]:+d})')
         enhanced['interim_marketing_comparisons']=comparisons
-        enhanced['headline']+=' Сравнение полных равных периодов: '+ '; '.join(changes)+'. Изменение показателя не доказывает причину или рост обращений.'
+        enhanced['headline']+=' Сравнение сохранённых значений за равные непересекающиеся периоды: '+ '; '.join(changes)+'.'
+        if any(c['coverage_kind']=='saved_calendar_only' for c in comparisons):
+            enhanced['headline']+=' Все календарные дни соответствующего сравнения сохранены, но полнота импорта не подтверждена.'
+        enhanced['headline']+=' Изменение показателя не доказывает причину или рост обращений.'
     enhanced['read_only']=True
     enhanced['external_writes_performed']=False
     return enhanced
