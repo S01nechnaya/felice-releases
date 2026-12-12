@@ -129,6 +129,50 @@ class ManagementTests(unittest.TestCase):
             if r['kind']=='crm_entity30_page':r['data']['complete_read']=False
         self.assertEqual(enhance_inventory(self.old,ctx)['hub1_native_idle_catalog']['rows'],[])
 
+    def test_idle_historical_balance_and_forecast_use_opening_not_today(self):
+        # Prior stock and later receipts are distinct from the chosen period.
+        self.db.movement(1,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
+        self.db.movement(2,'4','153','99',frm=None,dest='101',day='2026-11-01',prod='28')
+        sc=scope(warehouses=['ЮГ'],objects=['28'])
+        report=enhance_inventory(self.old,context(self.db,sc))
+        self.assertEqual(report['hub1_native_entity30_summary']['movement_ids'],[])
+        row=report['hub1_native_idle_catalog']['rows'][0]
+        self.assertEqual(row['stock_quantity'],'2')
+        t=row['historical_turnover']
+        self.assertEqual(t['opening_quantity'],'12')
+        self.assertEqual(t['closing_quantity'],'12')
+        self.assertEqual(t['average_daily_closing_quantity'],'12.00')
+        self.assertEqual(t['turns'],'0.0000')
+        self.assertIsNone(t['days_per_turn'])
+        self.assertEqual(row['forecast']['expected_14d'],'0.00')
+        self.assertEqual(row['forecast']['expected_30d'],'0.00')
+        self.assertIsNone(row['forecast_reason'])
+        self.assertIn('начальный и конечный остаток периода',report['priorities'][0]['reason'])
+        self.assertIsNone(report['priorities'][0]['hub1_proposal']['purchase_quantity'])
+        self.assertFalse(report['priorities'][0]['hub1_proposal']['can_execute'])
+
+    def test_idle_opening_unknown_or_partial_never_becomes_zero_forecast(self):
+        self.db.movement(1,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
+        sc=scope(warehouses=['ЮГ'],objects=['28'])
+        query=self.db.query
+        def partial(sql,args=(),limit=None,label='saved_read'):
+            rows,cut=query(sql,args,limit,label)
+            return (rows,True) if label=='crm_native_opening_balance' else (rows,cut)
+        self.db.query=partial
+        row=enhance_inventory(self.old,context(self.db,sc))['hub1_native_idle_catalog']['rows'][0]
+        self.assertIsNone(row['historical_turnover'])
+        self.assertEqual(row['historical_turnover_reason'],'opening_read_incomplete')
+        self.assertIsNone(row['forecast'])
+        self.db.query=query
+        self.db.con.execute('UPDATE app_entity_30 SET field_277=0 WHERE id=1')
+        row=enhance_inventory(self.old,context(self.db,sc))['hub1_native_idle_catalog']['rows'][0]
+        self.assertEqual(row['historical_turnover_reason'],'opening_quantity_or_date_invalid')
+        self.assertIsNone(row['forecast'])
+        self.db.con.execute('DELETE FROM app_entity_30 WHERE id=1')
+        row=enhance_inventory(self.old,context(self.db,sc))['hub1_native_idle_catalog']['rows'][0]
+        self.assertEqual(row['historical_turnover_reason'],'zero_average_historical_balance')
+        self.assertIsNone(row['forecast'])
+
     def test_catalog_filter_and_incomplete_read_never_claim_complete(self):
         from hub1_entity30_reader import read_entity30_movements,read_idle_catalog
         sc=scope(warehouses=['ЮГ'],objects=['28'])

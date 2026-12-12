@@ -31,6 +31,14 @@ def attach(readers):
         for period in native:
             period['opening_balances']=read_opening_balances(session,period)
         idle=read_idle_catalog(session,scope,native)
+        # Catalog facts identify additional pairs, not artificial movements.
+        # Preserve the priority of the existing movement aggregates and use
+        # only remaining read budget for the independent idle openings.
+        for period in native:
+            matching=[p for p in idle if p['period']==period.get('period') and p['movement_complete']]
+            if len(matching)==1:
+                period['opening_balances'].extend(
+                    read_opening_balances(session,period,idle_facts=matching[0]['facts']))
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}

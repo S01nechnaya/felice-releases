@@ -486,12 +486,13 @@ def _read_one(session,period,warehouse_names,native_ids,objects,after,tz,page_li
 BALANCE_NUMBER_PATTERN = r'^[+-]?[0-9]{1,34}([.][0-9]{1,30})?$'
 
 
-def read_opening_balances(session,page):
+def read_opening_balances(session,page,*,idle_facts=None):
     """Opening CRM-formula stock at the start of one complete selected period.
 
     Read only aggregate balances before the requested period, not pre-period
     movement details. Restrict to products and resolved warehouses observed in
-    that period. Unknown date or numeric value invalidates that exact pair.
+    that period, or explicitly selected native idle-catalog pairs. Unknown
+    date or numeric value invalidates that exact pair.
     """
     if page.get('complete_read') is not True:return []
     period=page.get('period') or {}
@@ -500,11 +501,23 @@ def read_opening_balances(session,page):
     except (ValueError,KeyError,TypeError):return []
     names=page.get('warehouse_names') or {}
     pairs={}
-    for row in page.get('movements') or []:
-        pid=_str(row.get('product_id'))
-        if not pid:continue
-        for wid in (row.get('native_from_id'),row.get('native_to_id')):
-            if wid in names:pairs.setdefault(wid,set()).add(pid)
+    if idle_facts is None:
+        for row in page.get('movements') or []:
+            pid=_str(row.get('product_id'))
+            if not pid:continue
+            for wid in (row.get('native_from_id'),row.get('native_to_id')):
+                if wid in names:pairs.setdefault(wid,set()).add(pid)
+    else:
+        observed={(str(m.get('product_id')),str(wid)) for m in page.get('movements') or []
+                  for wid in (m.get('native_from_id'),m.get('native_to_id')) if wid is not None}
+        for row in idle_facts:
+            pid,wid=_str(row.get('product_id')),_str(row.get('warehouse_id'))
+            if (pid.isdecimal() and int(pid)>0 and wid in names
+                    and row.get('source_table')==PRODUCTS
+                    and row.get('warehouse')==names[wid]
+                    and row.get('dated_movement_read_complete') is True
+                    and row.get('dated_movement_count')==0 and (pid,wid) not in observed):
+                pairs.setdefault(wid,set()).add(pid)
     out=[]
     valid="field_277 > 0 AND TRIM(field_265) REGEXP %s"
     sql_head=("SELECT field_264 AS product_id,COUNT(*) AS movement_count,"

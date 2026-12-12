@@ -111,7 +111,7 @@ $hub1Idle=(array)($sr['hub1_native_idle_catalog']??[]);
 if(!empty($hub1Idle['pages'])):?>
 <details class="felice-management-checks">
 <summary>Номенклатура без датированных движений · <?php echo count((array)($hub1Idle['rows']??[]));?></summary>
-<p class="text-muted">Выборка охватывает выбранные товары либо товары с ненулевым/неизвестным остатком или положительным критическим порогом. Текущий остаток из карточки товара CRM (27), а не остаток на конец выбранного периода. Полное чтение датированных движений не доказывает наличие товара на протяжении всего периода; прогноз и количество заказа не рассчитаны по одному этому факту.</p>
+<p class="text-muted">Выборка охватывает выбранные товары либо товары с ненулевым/неизвестным остатком или положительным критическим порогом. Текущий остаток из карточки товара CRM (27), а не остаток на конец выбранного периода. Полное чтение датированных движений само по себе не доказывает наличие товара на протяжении всего периода. Нулевой прогноз показывается только при достаточной истории и положительном независимо прочитанном начальном остатке по формуле CRM. Это не количество заказа.</p>
 <?php foreach((array)$hub1Idle['pages'] as $p):?>
 <p><?php echo $hub1Cell($p['period']['from']??null);?> — <?php echo $hub1Cell($p['period']['to']??null);?>: <?php echo !empty($p['catalog_complete'])?'Выборка номенклатуры прочитана полностью':'Выборка номенклатуры прочитана не полностью';?>; строк проверено <?php echo $hub1Cell($p['rows_scanned']??null);?>
 <?php if(!empty($p['reason'])):?> · <?php echo $hub1Cell($p['reason']);?><?php endif;?>
@@ -119,14 +119,26 @@ if(!empty($hub1Idle['pages'])):?>
 <?php if(!empty($p['missing_requested_products'])):?> · Не найдены товары №<?php echo $hub1Cell(implode(', ',(array)$p['missing_requested_products']));?><?php endif;?></p>
 <?php endforeach;?>
 <div class="table-responsive"><table class="table table-condensed table-striped">
-<thead><tr><th>Товар / артикул</th><th>Склад / период</th><th>Текущий остаток</th><th>Критический остаток</th><th>Сигнал</th></tr></thead><tbody>
+<thead><tr><th>Товар / артикул</th><th>Склад / период</th><th>Текущий остаток</th><th>Критический остаток</th><th>Сигнал</th><th>Исторический остаток / обороты</th><th>Прогноз 14 / 30 дн.</th></tr></thead><tbody>
 <?php foreach((array)($hub1Idle['rows']??[]) as $s):
 $idleLabels=['below_critical'=>'Ниже критического остатка','negative_stock'=>'Отрицательный остаток','positive_stock_without_dated_movement'=>'Проверить запас без датированных движений'];?>
 <tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['article']??null);?> · №<?php echo $hub1Cell($s['product_id']??null);?></td>
 <td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
 <td><?php echo $hub1Cell($s['stock_quantity']??null);?> <?php echo !empty($s['unit_resolved'])?$hub1Cell($s['unit']??null):'единица не установлена';?></td>
 <td><?php echo $hub1Cell($s['critical_stock']??null);?></td>
-<td><?php echo $hub1Cell($idleLabels[$s['candidate']??'']??'Недостаточно данных для сигнала');?></td></tr>
+<td><?php echo $hub1Cell($idleLabels[$s['candidate']??'']??'Недостаточно данных для сигнала');?></td>
+<td><?php $idleTurn=(array)($s['historical_turnover']??[]);
+if($idleTurn):?>Начало / конец: <?php echo $hub1Cell($idleTurn['opening_quantity']??null);?> / <?php echo $hub1Cell($idleTurn['closing_quantity']??null);?>; обороты: <?php echo $hub1Cell($idleTurn['turns']??null);?>
+<?php else:
+$idleTurnReasons=['zero_average_historical_balance'=>'Нет положительного исторического остатка',
+'negative_historical_balance'=>'Отрицательный исторический остаток',
+'opening_read_incomplete'=>'Начальный остаток прочитан не полностью',
+'opening_read_unavailable'=>'Не удалось прочитать начальный остаток',
+'opening_quantity_or_date_invalid'=>'Некорректное количество или дата до периода',
+'movement_quantity_unit_or_kind_invalid'=>'Не установлена единица измерения'];
+echo $hub1Cell($idleTurnReasons[$s['historical_turnover_reason']??'']??'Исторический остаток не установлен');endif;?></td>
+<td><?php if(!empty($s['forecast'])):?><?php echo $hub1Cell($s['forecast']['expected_14d']??null);?> / <?php echo $hub1Cell($s['forecast']['expected_30d']??null);?> <?php echo $hub1Cell($s['unit']??null);?>
+<?php else:?>Не рассчитан<?php endif;?></td></tr>
 <?php endforeach;?></tbody></table></div></details>
 <?php endif;
 if($hub1Signals):?>

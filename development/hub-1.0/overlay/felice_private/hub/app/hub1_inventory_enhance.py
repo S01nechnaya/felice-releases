@@ -735,10 +735,20 @@ def _idle_catalog_review(records, scope):
             candidate=('below_critical' if gap is not None and gap>0 else
                        'negative_stock' if unit_ok and stock is not None and stock<0 else
                        'positive_stock_without_dated_movement' if unit_ok and stock is not None and stock>0 and days>=28 else None)
+            # Full dated journal plus an independently read positive opening
+            # establishes the same CRM-formula stock for every day in this
+            # period. Today's catalog stock alone never establishes this.
+            historical=_historical_turnover([],period,fact['warehouse'],pid,pages,complete,
+                                            [] if unit_ok else ['unit_unknown'])
+            turnover=historical['historical_turnover']
+            forecast=_forecast({},period) if turnover is not None else None
+            reason=(None if forecast is not None else
+                    'forecast_history_not_sufficient' if turnover is not None else
+                    'historic_stock_presence_not_established')
             report.append(dict(fact,period=period,period_days=days,
                 gap_to_critical_stock=str(gap) if gap is not None else None,
-                candidate=candidate,forecast=None,
-                forecast_reason='historic_stock_presence_not_established',
+                candidate=candidate,forecast=forecast,forecast_reason=reason,
+                **historical,
                 evidence_refs=[x for x in [r.get('evidence_id'),marker.get('evidence_id'),*motion_refs] if x]))
     return {'rows':report,'pages':markers,'read_only':True,'can_execute':False,
             'catalog_complete':bool(markers and len(markers)==len(scope.get('periods') or [])
@@ -755,8 +765,14 @@ def _idle_catalog_project(report,result,draft):
     reason=(f'Номенклатура CRM №{first["product_id"]}, текущий остаток {first["stock_quantity"]} '
             f'{first["unit"]}; за {first["period"]["from"]} — {first["period"]["to"]} датированных '
             'движений по этому складу не найдено при полном чтении периода. '
-            'Не доказано, что товар был в наличии весь период. Проверить историю остатка и документы; '
-            'количество и срок новой закупки не определены.')
+            'Количество и срок новой закупки не определены.')
+    if first.get('historical_turnover') is not None:
+        t=first['historical_turnover']
+        reason+=(f' По формуле CRM начальный и конечный остаток периода: '
+                 f'{t["opening_quantity"]} / {t["closing_quantity"]} {first["unit"]}; '
+                 'выдач клиентам не было. Проверить причину отсутствия расхода.')
+    else:
+        reason+=' Не доказано, что товар был в наличии весь период. Проверить историю остатка и документы.'
     if first['candidate']=='below_critical':
         reason+=f' Текущий остаток ниже критического порога на {first["gap_to_critical_stock"]} {first["unit"]}.'
     elif first['candidate']=='negative_stock':
@@ -777,7 +793,7 @@ def _idle_catalog_project(report,result,draft):
         'catalog_idle_evidence':{k:first[k] for k in ('product_id','warehouse_id','warehouse','stock_field',
             'period','dated_movement_count','dated_movement_read_complete','current_snapshot_not_period_balance')},
         'stock_quantity':first['stock_quantity'],'critical_stock':first['critical_stock'],
-        'gap_to_critical_stock':first['gap_to_critical_stock'],'forecast':None,'purchase_document_ids':[],
+        'gap_to_critical_stock':first['gap_to_critical_stock'],'forecast':first['forecast'],'purchase_document_ids':[],
         'purchase_quantity':None,'approval_status':'not_requested','execution_status':'not_started','can_execute':False})
     return project
 
