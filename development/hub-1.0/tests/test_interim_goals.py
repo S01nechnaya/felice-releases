@@ -63,6 +63,8 @@ class InterimTest(unittest.TestCase):
         self.assertIs(append_interim_goals(self.base,self.data),self.base)
     def test_partial_days_not_full_total(self):
         item=signal(n=50);item['coverage'].update(expected_days=30,observed_days=15)
+        item['period']={'from':'2026-11-01','to':'2026-11-30'}
+        self.data['execution']['request_scope']['periods']=[dict(item['period'])]
         self.data['evidence']['metrics']=[item]
         r=append_interim_goals(self.base,self.data)
         self.assertIn('15/30',r['headline'])
@@ -79,5 +81,93 @@ class InterimTest(unittest.TestCase):
         self.data['evidence']['metrics']=[signal()]
         self.data['execution']['request_scope']['domain']='avito'
         self.assertIs(append_interim_goals(self.base,self.data),self.base)
+
+    def paired(self, kind='direct', first=0, second=16):
+        a,b=signal(kind,first),signal(kind,second)
+        b['period']={'from':'2026-11-22','to':'2026-11-22'}
+        self.data['execution']['request_scope']['periods']=[b['period'],a['period']]
+        for x in (a,b):
+            x['coverage']['complete']=True
+        self.data['evidence']['metrics']=[a,b]
+        return a,b
+
+    def test_compare_full_periods_chronologically_zero_is_observed(self):
+        a,b=self.paired()
+        m,n=signal('metrica',22),signal('metrica',11)
+        n['period']=dict(b['period'])
+        for x in (m,n):
+            x['coverage']['complete']=True
+        self.data['evidence']['metrics'] += [m,n]
+        r=append_interim_goals(self.base,self.data)
+        comparisons=r['interim_marketing_comparisons']
+        self.assertEqual([(x['before_count'],x['after_count'],x['delta']) for x in comparisons],
+                         [(0,16,16),(22,11,-11)])
+        self.assertTrue(all(not x['is_confirmed_contacts'] and not x['causality_established'] for x in comparisons))
+        self.assertIn('0 → 16 (+16)',r['headline'])
+        self.assertIn('22 → 11 (-11)',r['headline'])
+        self.assertIn('не доказывает причину',r['headline'])
+        self.assertIn('2026-11-22',r['headline'])
+        self.assertNotIn('verified_direct_contacts',r)
+
+    def test_no_comparison_on_partial_truncated_or_duplicate(self):
+        for flag in ('incomplete','truncated','partial_sum','duplicate','unknown'):
+            with self.subTest(flag=flag):
+                a,b=self.paired()
+                if flag=='incomplete':
+                    b['coverage']['complete']=False
+                elif flag=='truncated':
+                    b['coverage']['truncated']=True
+                elif flag=='partial_sum':
+                    b['is_partial_sum']=True
+                elif flag=='duplicate':
+                    self.data['evidence']['metrics'].append(dict(b))
+                else:
+                    b['value']=None
+                r=append_interim_goals(self.base,self.data)
+                self.assertNotIn('interim_marketing_comparisons',r)
+                self.assertIn('interim_marketing_signals',r)
+
+    def test_coverage_must_match_exact_calendar_window(self):
+        a,b=self.paired()
+        b['coverage'].update(expected_days=30,observed_days=30)
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual(len(r['interim_marketing_signals']),1)
+        self.assertNotIn('interim_marketing_comparisons',r)
+
+    def test_no_comparison_between_overlapping_or_unequal_windows(self):
+        for second in ({'from':'2026-11-21','to':'2026-11-22'},
+                       {'from':'2026-11-24','to':'2026-11-26'}):
+            with self.subTest(second=second):
+                a,b=self.paired()
+                a['period'].update(to='2026-11-21')
+                a['coverage'].update(expected_days=2,observed_days=2)
+                b['period'].update(second)
+                days=2 if second['from']=='2026-11-21' else 3
+                b['coverage'].update(expected_days=days,observed_days=days)
+                r=append_interim_goals(self.base,self.data)
+                self.assertEqual(len(r['interim_marketing_signals']),2)
+                self.assertNotIn('interim_marketing_comparisons',r)
+
+    def test_no_comparison_across_counters_and_conflicting_identity(self):
+        a,b=self.paired('metrica')
+        b['counter_id']=b['object_id']='counter-3'
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual(len(r['interim_marketing_signals']),2)
+        self.assertNotIn('interim_marketing_comparisons',r)
+        b['counter_id']='counter-2'
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual(len(r['interim_marketing_signals']),1)
+        self.assertNotIn('interim_marketing_comparisons',r)
+
+    def test_explicit_counters_all_preserved(self):
+        a,b=self.paired('metrica',1,2)
+        allowed=['counter-2','counter-3','counter-4']
+        self.data['execution']['request_scope']['counter_ids']=allowed
+        for counter in allowed[1:]+['foreign']:
+            self.data['evidence']['metrics'] += [dict(x,counter_id=counter,object_id=counter) for x in (a,b)]
+        r=append_interim_goals(self.base,self.data)
+        self.assertEqual(len(r['interim_marketing_signals']),6)
+        self.assertEqual({x['counter_id'] for x in r['interim_marketing_comparisons']},set(allowed))
+        self.assertNotIn('foreign',r['headline'])
 
 if __name__=='__main__':unittest.main()

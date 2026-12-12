@@ -899,6 +899,31 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertNotIn('verified_direct_contacts',result)
         self.assertTrue(all(not v['is_confirmed_contacts'] for v in result['interim_marketing_signals']))
 
+    def test_baseline_direct_metrica_comparison_remains_non_lead(self):
+        import agent_hub1_strategy as original
+        from test_interim_goals import scope,signal
+        x=scope();x['execution'].update(scope_hash='interim-comparison',steps=[])
+        earlier={'from':'2026-11-20','to':'2026-11-20'}
+        later={'from':'2026-11-22','to':'2026-11-22'}
+        x['execution']['request_scope']['periods']=[earlier,later]
+        metrics=[]
+        for kind,before,after in [('direct',16,8),('metrica',77,80)]:
+            for period,value in [(earlier,before),(later,after)]:
+                m=signal(kind,value)
+                m['period']=period
+                m['coverage']['complete']=True
+                metrics.append(m)
+        x['evidence'].update(metrics=metrics,records=[])
+        draft=lambda *args: {'code':args[0],'status':'draft'}
+        result=original.build(x,lambda *args:None,lambda *args:[],lambda *args:[],draft)
+        self.assertIn('16 → 8 (-8)',result['headline'])
+        self.assertIn('77 → 80 (+3)',result['headline'])
+        self.assertNotIn('verified_direct_contacts',result)
+        self.assertEqual(len(result['interim_marketing_comparisons']),2)
+        self.assertTrue(all(not v['is_confirmed_contacts'] and not v['causality_established']
+                            for v in result['interim_marketing_comparisons']))
+        self.assertFalse(result['external_writes_performed'])
+
     def test_native_entity30_reader_uses_existing_readsession(self):
         from test_entity30_reader import SQLiteSession as NativeDB, scope as native_scope
         import agent_management_readers as old

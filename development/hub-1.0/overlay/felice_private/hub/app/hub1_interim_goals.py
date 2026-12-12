@@ -42,6 +42,42 @@ def _period(item: Any) -> tuple[str,str] | None:
     return a,b
 
 
+def _days(p: tuple[str, str]) -> int:
+    return (date.fromisoformat(p[1])-date.fromisoformat(p[0])).days+1
+
+
+def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict]:
+    """Compare only complete, equally long, disjoint calendar windows.
+
+    This compares stored observations, not contacts, attribution or causal
+    effect. Different counters or definitions are never combined.
+    """
+    if len(wanted)!=2:
+        return []
+    first,second=sorted(wanted)
+    if first[1]>=second[0] or _days(first)!=_days(second):
+        return []
+    pairs={}
+    for s in signals:
+        if s['coverage']['partial']:
+            continue
+        p=_period(s['period'])
+        pairs.setdefault((s['kind'],s['counter_id']),{})[p]=s
+    result=[]
+    for group in pairs.values():
+        if first not in group or second not in group:
+            continue
+        a,b=group[first],group[second]
+        result.append({'schema':SCHEMA,'kind':a['kind'],'source':a['source'],
+                       'definition_id':a['definition_id'],'counter_id':a['counter_id'],
+                       'label':a['label'],'before_period':a['period'],'after_period':b['period'],
+                       'before_count':a['observed_count'],'after_count':b['observed_count'],
+                       'delta':b['observed_count']-a['observed_count'],
+                       'days_per_period':_days(first),'is_confirmed_contacts':False,
+                       'causality_established':False,'can_execute':False})
+    return result
+
+
 def append_interim_goals(built: dict, result: dict) -> dict:
     """Show exact stored signals, never combine them or use them as a lead KPI.
 
@@ -59,7 +95,7 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         return built
     periods=scope.get('periods') or []
     wanted=[_period(p) for p in periods]
-    if not 1<=len(wanted)<=2 or None in wanted:
+    if not 1<=len(wanted)<=2 or None in wanted or len(set(wanted))!=len(wanted):
         return built
     evidence=(result.get('evidence') or {}).get('metrics') or []
     if not isinstance(evidence,list):
@@ -85,7 +121,10 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         if spec[0]=='yandex_metrica':
             # Keep each counter separate; there is NO cross-counter deduplication.
             counter=item.get('counter_id') or item.get('object_id')
-            if counter is None or not str(counter).strip():
+            if counter is None or isinstance(counter,bool) or not str(counter).strip():
+                continue
+            if (item.get('counter_id') not in (None,'') and item.get('object_id') not in (None,'')
+                    and str(item['counter_id'])!=str(item['object_id'])):
                 continue
             allowed=scope.get('counter_ids') or []
             if allowed and str(counter) not in {str(c) for c in allowed}:
@@ -98,7 +137,7 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             continue
         expected=cov.get('expected_days')
         observed=cov.get('observed_days')
-        if (not isinstance(expected,int) or isinstance(expected,bool) or expected<=0 or
+        if (not isinstance(expected,int) or isinstance(expected,bool) or expected!=_days(p) or
                 not isinstance(observed,int) or isinstance(observed,bool) or not 1<=observed<=expected):
             continue
         key=(spec[1],str(counter or ''),p)
@@ -112,7 +151,8 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         item=records[0]
         detail=item['metric']
         partial=(item['observed'] < item['expected'] or detail.get('is_partial_sum') is True or
-                 (detail.get('coverage') or {}).get('complete') is not True)
+                 (detail.get('coverage') or {}).get('complete') is not True or
+                 (detail.get('coverage') or {}).get('truncated') is True)
         signals.append({'schema':SCHEMA,'kind':kind,'source':detail['source'],
            'counter_id':counter or None,'period':{'from':p[0],'to':p[1]},
            'observed_count':item['value'],'coverage':{
@@ -123,16 +163,28 @@ def append_interim_goals(built: dict, result: dict) -> dict:
     if not signals:
         return built
     display=[]
-    for s in signals[:4]:
+    for s in signals:
         name=s['label']
         if s['counter_id']:
             name+=' (счётчик '+str(s['counter_id'])[:30]+')'
         suffix=(f'за {s["coverage"]["observed_days"]}/{s["coverage"]["expected_days"]} дней'
                 if s['coverage']['partial'] else 'по сохранённым данным')
-        display.append(f'{name}: {s["observed_count"]} ({suffix})')
+        p=s['period']
+        display.append(f'{name}: {s["observed_count"]} ({p["from"]}—{p["to"]}, {suffix})')
     enhanced=dict(built)
-    enhanced['interim_marketing_signals']=signals[:4]
+    enhanced['interim_marketing_signals']=signals
     enhanced['headline']=str(built.get('headline') or '').rstrip()+' Дополнительные сигналы: '+ '; '.join(display)+'. Это достижения целей/конверсии, не число подтверждённых обращений.'
+    comparisons=_comparisons(signals,wanted)
+    if comparisons:
+        changes=[]
+        for comparison in comparisons:
+            name=comparison['label']
+            if comparison['counter_id']:
+                name+=' (счётчик '+str(comparison['counter_id'])[:30]+')'
+            changes.append(f'{name}: {comparison["before_count"]} → {comparison["after_count"]} '
+                           f'({comparison["delta"]:+d})')
+        enhanced['interim_marketing_comparisons']=comparisons
+        enhanced['headline']+=' Сравнение полных равных периодов: '+ '; '.join(changes)+'. Изменение показателя не доказывает причину или рост обращений.'
     enhanced['read_only']=True
     enhanced['external_writes_performed']=False
     return enhanced
