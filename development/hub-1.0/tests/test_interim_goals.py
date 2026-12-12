@@ -178,7 +178,6 @@ class InterimTest(unittest.TestCase):
         period={'from':'2026-11-20','to':'2026-11-20'}
         for rows,cut,expected in (([{'metric_date':'2026-11-20','conversions':None}],False,None),
                                  ([{'metric_date':'2026-11-20','conversions':-1}],False,None),
-                                 ([{'metric_date':'2026-11-20','conversions':1.5}],False,None),
                                  ([{'metric_date':'2026-11-20','conversions':1}]*2,False,None),
                                  ([{'metric_date':'2026-11-20','conversions':0}],True,0)):
             with self.subTest(rows=rows,cut=cut):
@@ -187,6 +186,34 @@ class InterimTest(unittest.TestCase):
                 self.assertEqual(m['value'],expected)
                 self.assertFalse(m['coverage']['saved_calendar_complete'])
                 self.assertTrue(m['is_partial_sum'])
+
+    def test_native_fractional_direct_conversions_are_not_missing(self):
+        a,b=self.paired('direct',0,0)
+        for item,raw in ((a,'1.25'),(b,'1.75')):
+            item['coverage']['complete']=False
+            mark_saved_daily_counter(item,[{'metric_date':item['period']['from'],'conversions':raw}],
+                                     item['period'],'conversions','direct.saved.account',False)
+            self.assertTrue(item['coverage']['saved_calendar_complete'])
+        r=append_interim_goals(self.base,self.data)
+        c=r['interim_marketing_comparisons'][0]
+        self.assertEqual((c['before_count'],c['after_count'],c['delta']),(1.25,1.75,0.5))
+        self.assertIn('1.25 → 1.75 (+0.5)',r['headline'])
+        self.assertFalse(c['is_confirmed_contacts'])
+        # Direct campaigns use the same decimal-valued metric, not integer contacts.
+        campaign=signal(n=0)
+        mark_saved_daily_counter(campaign,[{'metric_date':'2026-11-20','conversions':'0.5'}],
+                                 campaign['period'],'conversions','direct.saved.campaign',False)
+        self.assertEqual(campaign['value'],0.5)
+        self.assertTrue(campaign['coverage']['saved_calendar_complete'])
+
+    def test_metrica_goal_reaches_remain_integer_counts(self):
+        m=signal('metrica',99)
+        mark_saved_daily_counter(m,[{'metric_date':'2026-11-20','goal_reaches':1.5}],
+                                 m['period'],'goal_reaches','metrica.saved.counter',False)
+        self.assertIsNone(m['value'])
+        self.assertFalse(m['coverage']['saved_calendar_complete'])
+        self.data['evidence']['metrics']=[signal('metrica',1.5)]
+        self.assertIs(append_interim_goals(self.base,self.data),self.base)
 
     def test_explicit_counters_all_preserved(self):
         a,b=self.paired('metrica',1,2)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from math import isfinite
 from typing import Any
 
 SCHEMA = 'felice.hub.interim_marketing.v1'
@@ -17,16 +18,25 @@ FIELDS = {
 }
 
 
-def _int_counter(value: Any) -> int | None:
+def _counter_decimal(value: Any, *, integral: bool) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
     try:
         v = Decimal(str(value))
-        if v.is_finite() and v >= 0 and v == v.to_integral_value():
-            return int(v)
-    except (InvalidOperation, ValueError, TypeError):
+        if (v.is_finite() and v >= 0 and isfinite(float(v)) and
+                (not integral or v == v.to_integral_value())):
+            return v
+    except (InvalidOperation, ValueError, TypeError, OverflowError):
         pass
     return None
+
+
+def _json_number(v: Decimal) -> int | float:
+    return int(v) if v == v.to_integral_value() else float(v)
+
+
+def _signed_number(v: int | float) -> str:
+    return ('+' if v >= 0 else '-') + format(abs(Decimal(str(v))), 'f')
 
 
 def _period(item: Any) -> tuple[str,str] | None:
@@ -76,7 +86,7 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
         raw=row.get(field)
         if raw is None or raw=='':
             continue
-        v=_int_counter(raw)
+        v=_counter_decimal(raw, integral=field=='goal_reaches')
         if v is None:
             invalid=True
             break
@@ -93,7 +103,7 @@ def mark_saved_daily_counter(metric: dict, rows: list[dict], period: dict,
                     saved_calendar_complete=not cut and not invalid and len(observed)==len(expected))
     # Do not mutate the source rows and do not claim a complete external import.
     metric['coverage']=coverage
-    metric['value']=sum(values.values()) if values else None
+    metric['value']=_json_number(sum(values.values(), Decimal(0))) if values else None
     metric['state']='unverified' if values else 'missing'
     metric['is_partial_sum']=bool(cut or invalid or len(observed)!=len(expected))
 
@@ -125,7 +135,7 @@ def _comparisons(signals: list[dict], wanted: list[tuple[str,str]]) -> list[dict
                        'definition_id':a['definition_id'],'counter_id':a['counter_id'],
                        'label':a['label'],'before_period':a['period'],'after_period':b['period'],
                        'before_count':a['observed_count'],'after_count':b['observed_count'],
-                       'delta':b['observed_count']-a['observed_count'],
+                       'delta':_json_number(Decimal(str(b['observed_count']))-Decimal(str(a['observed_count']))),
                        'days_per_period':_days(first),'is_confirmed_contacts':False,
                        'coverage_kind':('saved_calendar_only' if a['coverage']['partial'] or b['coverage']['partial']
                                         else 'complete_metric'),
@@ -169,9 +179,10 @@ def append_interim_goals(built: dict, result: dict) -> dict:
         p=_period(item.get('period'))
         if p not in wanted:
             continue
-        value=_int_counter(item.get('value'))
+        value=_counter_decimal(item.get('value'), integral=spec[0]=='yandex_metrica')
         if value is None:
             continue
+        value=_json_number(value)
         counter=None
         if spec[0]=='yandex_metrica':
             # Keep each counter separate; there is NO cross-counter deduplication.
@@ -244,7 +255,7 @@ def append_interim_goals(built: dict, result: dict) -> dict:
             if comparison['counter_id']:
                 name+=' (счётчик '+str(comparison['counter_id'])[:30]+')'
             changes.append(f'{name}: {comparison["before_count"]} → {comparison["after_count"]} '
-                           f'({comparison["delta"]:+d})')
+                           f'({_signed_number(comparison["delta"])})')
         enhanced['interim_marketing_comparisons']=comparisons
         enhanced['headline']+=' Сравнение сохранённых значений за равные непересекающиеся периоды: '+ '; '.join(changes)+'.'
         if any(c['coverage_kind']=='saved_calendar_only' for c in comparisons):
