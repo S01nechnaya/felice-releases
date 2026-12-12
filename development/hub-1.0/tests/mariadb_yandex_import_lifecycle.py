@@ -531,6 +531,74 @@ def verify_yandex_import_lifecycle(t):
         budget_data=t.one(con,"SELECT settings_json FROM hub_campaigns WHERE account_id=77 AND external_id='501'")
         t.assertIsNone(json.loads(budget_data['settings_json'])['direct_budget_snapshot'])
 
+        # A complete exact-window presence report grounds a specific manual
+        # geographic review. Keep the existing negative-query priority and
+        # make that independent test query ambiguous in this fixture.
+        t.execute("UPDATE hub_yandex_search_query_daily SET query_text='кухни и петли' WHERE account_id=77")
+        geography_request=dict(request,objects=['501'],periods=[{'from':a,'to':b}])
+        geography_scope=management.scope_for_request(geography_request)
+        before_geo=rows()
+        checkpoint=t.start_job(96)
+        geography_review=management.run_management(con,dict(geography_request,no_state_save=False),
+            'Проверь географию кампании 501.',actor,{},
+            context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},checkpoint=checkpoint)
+        t.assertEqual(geography_review['validation_errors'],[],geography_review.get('answer'))
+        t.assertEqual(management.validate_execution(geography_review,geography_scope,1),[])
+        t.finish_job(96)
+        gp=next(p for p in geography_review['strategy_review']['priorities'] if p.get('hub1_proposal'))
+        t.assertEqual(gp['code'],'hub1_direct_geography_review')
+        gd=gp['hub1_proposal']
+        t.assertEqual(gd['before']['observed_presence_region']['region_id'],'172')
+        t.assertEqual(gd['before']['comparison_presence_region']['region_id'],'54')
+        t.assertEqual(gd['after']['presence_region_id_to_review'],'172')
+        t.assertIsNone(gd['before']['configured_targeting_region_ids'])
+        t.assertIsNone(gd['after']['configured_targeting_region_ids'])
+        t.assertEqual(len(gd['evidence_refs']),7)
+        t.assertFalse(gd['can_execute'])
+        t.assertIn('не подтверждённые обращения',gp['rationale'])
+        case=cases.save_analysis(con,1,96,geography_review,{'mode':'saved_only'})
+        jid=97
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],geography_scope,1),[])
+        stored_geo=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities']
+                        if p.get('hub1_proposal'))
+        t.assertEqual(stored_geo['proposal_id'],gd['proposal_id'])
+        t.assertEqual(stored_geo['before'],gd['before'])
+        t.assertEqual(stored_geo['after'],gd['after'])
+        t.assertFalse(stored_geo['can_execute'])
+        page=render(1)
+        t.assertIn('Уфа (ID 172): 2 кликов, 20.50 ₽, 0 конверсий.',page)
+        t.assertIn('Екатеринбург (ID 54): 3 кликов, 30.50 ₽, 1.25 конверсий.',page)
+        t.assertIn('Настройки геотаргетинга неизвестны',page)
+        t.assertIn('Ручная проверка географии: Уфа (ID 172)',page)
+        t.assertIn('Не исключать регион по этому наблюдению',page)
+        t.assertIn('name="hub1_proposal_id" value="'+gd['proposal_id']+'"',page)
+        t.assertNotIn('data-hub1-execute-confirm',page)
+        t.assertNotIn('data-hub1-execution-state',page)
+        t.assertEqual(render(2),'')
+        t.assertEqual(rows(),before_geo)
+        # An independently changed daily observation invalidates the region
+        # comparison instead of allowing an old campaign snapshot to win.
+        t.execute("UPDATE hub_metrics_daily SET spend=spend+1 WHERE source_code='yandex_direct' AND scope_type='campaign' AND scope_external_id='501' AND metric_date=%s",(a,))
+        inconsistent=management.run_management(con,geography_request,'Проверь географию кампании 501.',
+            actor,{},context={'no_state_save':True,'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}})
+        t.assertEqual(inconsistent['validation_errors'],[],inconsistent.get('answer'))
+        t.assertFalse(any(p.get('code')=='hub1_direct_geography_review' for p in inconsistent['strategy_review']['priorities']))
+        t.execute("UPDATE hub_metrics_daily SET spend=spend-1 WHERE source_code='yandex_direct' AND scope_type='campaign' AND scope_external_id='501' AND metric_date=%s",(a,))
         # Removing the selected site's binding must suppress the proposed
         # exclusion, not suppress the independent saved advertising data.
         t.execute("UPDATE hub_yandex_metrica_counters SET site='other.example' WHERE account_id=77 AND counter_id=701")
