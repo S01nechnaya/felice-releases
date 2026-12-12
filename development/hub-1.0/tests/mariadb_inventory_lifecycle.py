@@ -76,7 +76,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
             memory_type VARCHAR(80), title VARCHAR(512), hypothesis TEXT,
             baseline_json LONGTEXT, action_json LONGTEXT, outcome_json LONGTEXT,
             conclusion TEXT, status VARCHAR(32), confidence DECIMAL(8,4),
-            source_ref VARCHAR(190), created_by INTEGER,
+            source_ref VARCHAR(190), created_by INTEGER, approved_by INTEGER DEFAULT 0,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             INDEX owner_case (created_by,memory_type,source_ref));
@@ -220,6 +220,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
             self.assertEqual(code.count(old),1)
             code=code.replace(old,new,1)
         db.write_text(code)
+        self.php_fixture_root=root
         script=Path(__file__).with_name('php_cross_review_lifecycle.php')
         csrf='fixture-csrf'
         def php(mode,uid=1,admin=True,token=csrf,post=None):
@@ -430,11 +431,23 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         review=result['strategy_review']
         project=next(p for p in review['priorities'] if p.get('hub1_proposal'))
         self.assertEqual(project['hub1_proposal']['object_id'],'80')
-        php=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/classes/hub_v100/proposal_review.php'
-        output=subprocess.run(['php','-r',
-            'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
-            input=json.dumps(readers.plain(cases.load_case(self.con,cid,1)),ensure_ascii=False),text=True,capture_output=True,check=True)
-        self.assertTrue(any(str(p['object_id'])=='80' and not p['can_execute'] for p in json.loads(output.stdout).values()))
+        # The Python row is not the PHP UI contract. Load the real owned
+        # question and its normalized case via the published PHP service.
+        script=Path(__file__).with_name('php_cross_review_lifecycle.php')
+        def render(owner):
+            output=subprocess.run(['php',str(script),str(self.php_fixture_root),'render_native'],
+                input=json.dumps({'job_id':jid,'uid':owner,'admin':True,'csrf':'fixture-csrf'},ensure_ascii=False),
+                text=True,capture_output=True,check=True)
+            self.assertNotIn('render fallback',output.stderr)
+            return output.stdout
+        page=render(1)
+        self.assertIn('Авито · Объект 80',page)
+        self.assertIn('name="hub1_proposal_id"',page)
+        self.assertIn('name="case_id" value="'+str(cid)+'"',page)
+        self.assertIn('data-hub1-review-form',page)
+        self.assertNotIn('name="agent_action" value="hub1_direct_execute_confirm"',page)
+        self.assertNotIn('name="decision_status"',page)
+        self.assertEqual(render(2),'')
         self.assertEqual(self.job(50)['payload_json'],original)
         self.assertEqual(self.many("SELECT * FROM hub_avito_item_metric_coverage ORDER BY account_id,item_id,metric_date"),rows_before)
         # Native SQL must detect an actual case-only change despite CI collation.

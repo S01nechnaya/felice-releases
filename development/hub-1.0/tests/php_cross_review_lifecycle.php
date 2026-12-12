@@ -27,9 +27,9 @@ if($mode==='decision'){
     require $root.'/modules/agent/actions/hub1_proposal_decision.php';
     exit(3);
 }
-if($mode!=='render')exit(2);
+if(!in_array($mode,['render','render_native'],true))exit(2);
 $history=new FeliceHub09661QuestionHistory();
 $felice_agent_questions=$history->byIds($app_user['id'],[(int)$input['job_id']]);
-$felice_agent_management_cases=[];
+$felice_agent_management_cases=$mode==='render_native'?(new FeliceHubManagementV0979($app_user['id'],$GLOBALS['hub1FixtureActor']))->forJobs($felice_agent_questions):[];
 require $root.'/modules/agent/views/question_renderer.php';
 foreach($felice_agent_questions as $q)$renderQuestion($q,true);
