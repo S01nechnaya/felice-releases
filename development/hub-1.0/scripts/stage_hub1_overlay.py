@@ -251,6 +251,17 @@ def stage(target: Path) -> dict:
                         inventory_resume_checkpoint_preserved=True)
             body += '\\nИсходная карточка и сохранённая точка чтения не изменены: повторная проверка не дала пригодного продолжения.'
 """ + case_save_anchor, 1)
+    # Forecast and subsequent fact belong to the existing completed question.
+    # Preserve the canonical evidence and its repeated validation unchanged.
+    host_code = host_code.replace(case_save_anchor, case_save_anchor + """
+            from hub1_inventory_resume import forecast_history, render_forecast_history
+            forecast_record = forecast_history(runtime, con, u, actor, result, agent_management.validate_execution)
+            if forecast_record is not None:
+                meta['inventory_forecast_history'] = forecast_record
+                forecast_text = render_forecast_history(forecast_record)
+                if forecast_text:
+                    body += '\\n' + forecast_text
+""", 1)
     host.write_text(host_code,encoding='utf-8')
     strategy=app/'agent_hub1_strategy.py'
     code=strategy.read_text(encoding='utf-8')
