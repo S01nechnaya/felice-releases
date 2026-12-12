@@ -289,6 +289,167 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(self.job(jid),job)
         print('Saved cross worker → PHP renderer/POST → MariaDB decision: OK')
 
+    def assert_avito_owned_worker_continuation(self):
+        # The existing lifecycle already owns the disposable MariaDB service.
+        # These synthetic rows use native DATE, DATETIME and DECIMAL; no live
+        # Avito or CRM transport is involved in the new worker path.
+        from copy import deepcopy
+        import agent_capabilities as capabilities
+        import hub1_avito_reader as avito
+        self.execute("INSERT INTO hub_accounts VALUES (27,'synthetic-selected','Тест Авито','avito',1),(28,'foreign','Другой аккаунт','avito',1)")
+        self.execute("CREATE TABLE hub_avito_items (account_id INTEGER,item_id BIGINT,title VARCHAR(255),status VARCHAR(40),url VARCHAR(255),PRIMARY KEY(account_id,item_id)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci")
+        self.execute("CREATE TABLE hub_avito_item_metric_coverage (account_id INTEGER,item_id BIGINT,metric_date DATE,metric_code VARCHAR(40),metric_value DECIMAL(18,2),coverage_status VARCHAR(40),verified_at DATETIME,origin VARCHAR(80),run_id BIGINT,details_json LONGTEXT,PRIMARY KEY(account_id,item_id,metric_date,metric_code)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci")
+        request={'domain':'avito','source':'avito','skill':'avito','platform':'avito',
+                 'account_id':27,'account_external_id':'synthetic-selected','dataset':None,'objects':[],
+                 'periods':[{'from':'2026-11-09','to':'2026-11-10'},{'from':'2026-11-23','to':'2026-11-24'}],
+                 'timezone':'unconfirmed'}
+        actor={'user_id':1,'is_admin':True,'permissions':{'layer_avito':True,'agent_analytics':True},
+               'allowed_sources':['avito'],'allowed_accounts':{'avito':[{'account_id':27,'account_external_id':'synthetic-selected'}]}}
+        scope=management.scope_for_request(request)
+        def seed(aid, external, iid, day, value):
+            proof={'schema':'felice.avito_item_metric_proof.v1','account_id':aid,
+                   'account_external_id':external,'item_id':str(iid),'day':day,'metric':'contacts',
+                   'source':'avito_items_stats_v1','metric_definition':'uniqContacts',
+                   'explicit_value':True,'pagination_complete':True,'pages_read':1,
+                   'avito_user_id':332,'run_id':41,'requested_item_ids':[str(iid)],
+                   'requested_from':'2026-11-09','requested_to':'2026-11-24',
+                   'verified_at_utc':'2026-11-25T05:00:00Z'}
+            self.execute("INSERT INTO hub_avito_item_metric_coverage VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (aid,iid,day,'contacts',value,'complete','2026-11-25 05:00:00','avito_items_stats_v1',41,json.dumps(proof)))
+        for iid in range(1,81):
+            self.execute("INSERT INTO hub_avito_items VALUES (27,%s,'Кухня на заказ','active','')",(iid,))
+            for day in ('2026-11-09','2026-11-10','2026-11-23','2026-11-24'):
+                seed(27,'synthetic-selected',iid,day,4 if iid==80 and day<'2026-11-20' else 1)
+        self.execute("INSERT INTO hub_avito_items VALUES (28,999,'Другой аккаунт','active','')")
+        seed(28,'foreign',999,'2026-11-09',999)
+        totals = {'2026-11-09':13,'2026-11-23':58}
+        calls = []
+        def broker(req):
+            calls.append(deepcopy(req))
+            self.assertTrue(req['saved_only'])
+            self.assertFalse(req['allow_api'])
+            args = {'source':'avito','scope_kind':'account','periods':deepcopy(req['periods']),
+                    'metrics':list(req['requested_metrics']),'account_id':req['account_id'],
+                    'account_external_id':req['account_external_id']}
+            def provider(query):
+                payload = {k:v for k,v in query.items() if k not in ('periods','metrics')}
+                payload.update(requested_periods=deepcopy(query['periods']),
+                    actual_periods=deepcopy(query['periods']), metrics=[],checks=[],read_only=True,
+                    limitations=[],pagination={'status':'complete','pages_read':1},
+                    freshness={'status':'known','observed_at':'2026-12-04T06:00:00Z',
+                               'saved_at':'2026-12-03T03:00:00Z','timestamp_timezone':'UTC'})
+                for period in query['periods']:
+                    contacts = totals[period['from']]
+                    expected = readers.days(period)
+                    for name in query['metrics']:
+                        value = contacts * {'contacts':1,'views':10,'spend':20}.get(name,1)
+                        payload['metrics'].append({'name':name,'period':dict(period),'state':'value',
+                            'value':value,'reliability':'confirmed','provenance':'hub_metrics_daily',
+                            'coverage':{'observed_dates':expected,'missing_dates':[],'metric_complete':True},
+                            'pagination':{'status':'complete','pages_read':1},'limitations':[]})
+                return payload
+            envelope = capabilities.execute('avito.metrics_quality',args,actor,args,
+                                            {'avito.metrics_quality':provider})
+            self.assertIn(envelope['status'],('ok','partial'),envelope)
+            return '999999 — не доказательство', {'tool_results':[envelope],'api_calls':0}
+        services={'avito.metrics_quality':broker}
+        small={'max_rows':150,'max_queries':80,'per_query_rows':37}
+        rows_before=self.many("SELECT * FROM hub_avito_item_metric_coverage ORDER BY account_id,item_id,metric_date")
+        first=management.run_management(self.con,request,'Анализ Авито',actor,services,
+            context={'budget':small},checkpoint=self.start_job(50))
+        self.assertEqual(management.validate_execution(first,scope,1),[],first.get('answer'))
+        self.finish_job(50)
+        original=self.job(50)['payload_json']
+        card=cases.save_analysis(self.con,1,50,first,{'mode':'saved_only'})
+        cid=card['id']
+        old=cases.load_case(self.con,cid,1)
+        def markers(result):
+            return {r['data']['label']:r['data'] for r in result['evidence']['records']
+                    if r.get('kind')=='avito_saved_page_checkpoint'}
+        self.assertTrue(markers(first)['avito_items']['complete'])
+        self.assertFalse(markers(first)['avito_item_metrics']['complete'])
+        first_count=len(markers(first)['avito_item_metrics']['rows'])
+        self.assertGreater(first_count,0)
+        real_init=readers.ReadSession.__init__
+        def bounded(session,con,budget=None):
+            return real_init(session,con,budget=small)
+        def queued(jid,cid,owner=1):
+            payload={'text':'Продолжи анализ Авито','case_id':cid,'actor_context':dict(actor,user_id=owner)}
+            self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,%s,'user_request','pending',%s)",
+                (jid,owner,json.dumps(payload,ensure_ascii=False)))
+            with patch.object(readers.ReadSession,'__init__',bounded), \
+                 patch.object(worker,'_interpret_question_impl',return_value={'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+                 patch.object(host,'_services',return_value=dict(services)), \
+                 patch.object(worker,'agent_policy',return_value={'level':0}), \
+                 patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+                 patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+                 patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+                self.assertEqual(worker.process_jobs(self.con),1)
+            return self.job(jid)
+        wrong=queued(51,cid,2)
+        self.assertEqual(wrong['status'],'error')
+        self.assertFalse(wrong['result_text'])
+        self.assertEqual(cases.load_case(self.con,cid,1),old)
+        with patch.object(avito,'_prefix_matches',side_effect=readers.ReadFailure('not_run','row_budget_exhausted','isolated recheck failure')):
+            failed=queued(52,cid)
+        self.assertEqual(failed['status'],'done',failed['error_text'])
+        bad=json.loads(failed['payload_json'])
+        self.assertTrue(bad['answer_validation']['publishable'])
+        self.assertTrue(bad['answer_meta']['avito_resume_checkpoint_preserved'])
+        self.assertEqual(cases.load_case(self.con,cid,1),old)
+        self.assertFalse(any(m.get('object_id') and m['state']=='confirmed' for m in bad['management_run']['evidence']['metrics']))
+        count=first_count
+        for jid in range(53,59):
+            job=queued(jid,cid)
+            self.assertEqual(job['status'],'done',job['error_text'])
+            payload=json.loads(job['payload_json'])
+            self.assertTrue(payload['answer_validation']['publishable'])
+            self.assertEqual(payload['answer_sha256'],hashlib.sha256(job['result_text'].encode()).hexdigest())
+            result=payload['management_run']
+            self.assertEqual(management.validate_execution(result,scope,1),[])
+            meta=payload['answer_meta']
+            self.assertTrue(meta['analysis_record_saved'],meta)
+            self.assertFalse(meta.get('external_write_performed'))
+            current=markers(result)
+            detail=current['avito_item_metrics']
+            self.assertEqual(detail['resumed_rows'],count)
+            self.assertGreater(len(detail['rows']),count)
+            count=len(detail['rows'])
+            cid=meta['management_case_id']
+            if detail['complete']:
+                break
+        self.assertTrue(detail['complete'],detail.get('resumed_rows'))
+        self.assertEqual(count,320)
+        self.assertEqual(len([r for r in result['evidence']['records'] if r.get('kind')=='listing']),80)
+        contacts=[m for m in result['evidence']['metrics'] if m['name']=='contacts' and m.get('object_id')]
+        self.assertEqual(len(contacts),160)
+        self.assertTrue(all(m['state']=='confirmed' for m in contacts))
+        account=[m for m in result['evidence']['metrics'] if m['name']=='contacts' and not m.get('object_id')]
+        self.assertEqual([(m['state'],m['value']) for m in account],[('confirmed',13),('confirmed',58)])
+        self.assertIn('13 → 58',job['result_text'])
+        review=result['strategy_review']
+        project=next(p for p in review['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(project['hub1_proposal']['object_id'],'80')
+        php=Path(os.environ['HUB1_CANDIDATE_DIR'])/'felice_hub/classes/hub_v100/proposal_review.php'
+        output=subprocess.run(['php','-r',
+            'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(cases.load_case(self.con,cid,1),ensure_ascii=False),text=True,capture_output=True,check=True)
+        self.assertTrue(any(str(p['object_id'])=='80' and not p['can_execute'] for p in json.loads(output.stdout).values()))
+        self.assertEqual(self.job(50)['payload_json'],original)
+        self.assertEqual(self.many("SELECT * FROM hub_avito_item_metric_coverage ORDER BY account_id,item_id,metric_date"),rows_before)
+        # Native SQL must detect an actual case-only change despite CI collation.
+        self.execute("UPDATE hub_avito_items SET title='КУХНЯ НА ЗАКАЗ' WHERE account_id=27 AND item_id=2")
+        self.assertEqual(self.one(self.con,"SELECT COUNT(*) AS n FROM hub_avito_items WHERE account_id=27 AND item_id=2 AND title='Кухня на заказ'")['n'],1)
+        session=readers.ReadSession(self.con,budget=small)
+        session._hub1_avito_capture={}
+        session._hub1_avito_resume={m['selection']:m for m in current.values()}
+        catalog=readers.avito_items(session,scope)
+        self.assertFalse(catalog['truncated'])
+        marker=next(iter(session._hub1_avito_capture.values()))
+        self.assertEqual(marker['resumed_rows'],0)
+        self.assertEqual(next(row['title'] for row in marker['rows'] if row['item_id']==2),'КУХНЯ НА ЗАКАЗ')
+        print('Avito owned worker → repeated MariaDB checkpoint → PHP proposal: OK')
+
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
         session = readers.ReadSession(self.con, budget={'max_rows':2000,'max_queries':45})
@@ -563,6 +724,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertIsNone(item['after']['purchase_quantity'])
         self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),documents_before)
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
+        self.assert_avito_owned_worker_continuation()
 
 
 if __name__ == '__main__':

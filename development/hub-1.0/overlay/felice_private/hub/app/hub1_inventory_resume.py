@@ -31,6 +31,14 @@ def load_owned_resume(runtime, con, text, request, case, actor, scope, validate_
     if baseline.get('scope')!=scope:
         return None
     job_id=baseline.get('analysis_job_id')
+    if domain=='avito':
+        # The case retains its original baseline for comparison. Each successful
+        # follow-up may advance the stored latest analysis without replacing
+        # that baseline. Use the latest owned job, never a client-provided ID.
+        latest=(case.get('outcome') or {}).get('latest_analysis') or {}
+        latest_job=latest.get('analysis_job_id')
+        if type(latest_job) is int and type(job_id) is int and latest_job>job_id:
+            job_id=latest_job
     current=request.get('current_job_id')
     owner=actor.get('user_id')
     if (type(job_id) is not int or type(current) is not int or type(owner) is not int
