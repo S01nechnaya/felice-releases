@@ -40,18 +40,19 @@ if($hub1Projects):
         catch(Throwable $e){$hub1JournalError=true;}
     }
     $hub1Reviewable=is_array($hub1State)&&!$hub1JournalError&&!empty($mc['can_manage']);
+    $hub1ManualDirect=$hub1Project['source']==='yandex_direct'&&($hub1Project['after']['manual_review_only']??null)===true;
     $hub1ReadView=null;
-    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
+    if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ReadJournal!==null){
         try{$hub1ReadView=$hub1ReadJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1ExecuteView=null;
-    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
+    if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1ExecuteJournal!==null){
         try{$hub1ExecuteView=$hub1ExecuteJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
     $hub1EffectView=null;
-    if(!$hub1CrossReview&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1EffectJournal!==null){
+    if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Reviewable&&$hub1Project['source']==='yandex_direct'&&$hub1EffectJournal!==null){
         try{$hub1EffectView=$hub1EffectJournal->current($mc,$hub1Project,$hub1State,(int)$jobId);}
         catch(Throwable $e){}
     }
@@ -92,6 +93,17 @@ if($hub1Projects):
         $hub1After='Ручная проверка ранее наблюдавшегося режима: '.$hub1Project['after']['strategy_type_to_review'].
             '. Точные параметры и лимит бюджета не согласованы.';
     }
+    $hub1BudgetReview=$hub1ManualDirect&&is_string($hub1Project['before']['observed_spend_rub']??null)&&
+        is_string($hub1Project['after']['comparison_spend_rub']??null);
+    if($hub1BudgetReview){
+        $period=$hub1Project['before']['period']??[];
+        $reference=$hub1Project['after']['reference_period']??[];
+        $hub1Before='Сохранённый расход: '.$hub1Project['before']['observed_spend_rub'].' ₽ за '.
+            ($period['from']??'').' — '.($period['to']??'').'. Настроенный бюджет неизвестен.';
+        $hub1After='Сценарий сравнения: '.$hub1Project['after']['comparison_spend_rub'].' ₽ за '.
+            (int)($hub1Project['after']['comparison_days']??0).' дн. (факт за '.
+            ($reference['from']??'').' — '.($reference['to']??'').'). Не новый лимит.';
+    }
     // Do not hide existing exclusions or describe a replacement/removal as
     // an append. The administrator must see the actual full proposed diff.
     $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&
@@ -124,6 +136,7 @@ if($hub1Projects):
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
   <?php if($hub1StrategyReview):?><p class="text-muted">Не переключать стратегию по этому наблюдению. Сверьте актуальный режим, цели, географию и бюджет; требуется отдельное решение по точной конфигурации.</p><?php endif;?>
+  <?php if($hub1BudgetReview):?><p class="text-muted">Ручная оценка расхода, не изменение бюджета. Не считать разницу гарантированной экономией. Сверьте актуальный лимит, полноту данных и риск снижения обращений; требуется отдельное решение.</p><?php endif;?>
   <?php if($hub1DirectNegatives):?><p class="text-muted">Сверьте актуальный список минус-фраз, смысл запроса и синтаксис Директа. Проект не подтверждает экономию или изменение числа обращений. Применение требует отдельного согласования точного изменения.</p><?php endif;?>
   <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
   <?php if($hub1PromotionQuote):?><p class="text-muted">Ручной проект. Получить актуальную цену, срок и лимит. Ничего не подключается и не оплачивается; отдельное согласование точного действия обязательно.</p><?php endif;?>
@@ -154,9 +167,9 @@ if($hub1Projects):
     </div>
     <div role="status" aria-live="polite" class="felice-hub1-project-result" style="margin-top:5px"></div>
   </form>
-  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
-  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
-  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1ManualDirect&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>

@@ -384,6 +384,102 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         draft=draft)
 
 
+def _direct_campaign_comparison(metrics: list, scope: dict, cid: str,
+                                ordered: list, duration: int) -> tuple | None:
+    """Compare exact saved campaign metrics; never infer import completeness."""
+    values={}
+    refs=[]
+    for field in ('conversions','spend'):
+        pair=[]
+        for period in ordered:
+            matches=[m for m in metrics if isinstance(m,dict)
+                and m.get('definition_id')=='direct.saved.campaign.'+field
+                and m.get('object_id')==cid and m.get('period')==period
+                and m.get('source')=='yandex_direct' and m.get('account_id')==scope['account_id']
+                and m.get('account_external_id')==scope['account_external_id']]
+            if len(matches)!=1:
+                return None
+            m=matches[0]
+            cov=m.get('coverage') or {}
+            value=_decimal(m.get('value'))
+            if (not isinstance(cov,dict) or
+                    m.get('state') not in ('unverified','confirmed','verified') or
+                    m.get('unit')!=('count' if field=='conversions' else 'RUB') or
+                    m.get('is_partial_sum') is not False or
+                    cov.get('saved_calendar_complete') is not True or
+                    cov.get('expected_days')!=duration or cov.get('observed_days')!=duration or
+                    m.get('provenance')!={'kind':'saved_table','table':'hub_metrics_daily'} or
+                    value is None or not isinstance(m.get('evidence_id'),str) or not m['evidence_id']):
+                return None
+            pair.append(value)
+            refs.append(m['evidence_id'])
+        values[field]=pair
+    return (values,refs) if len(set(refs))==4 else None
+
+
+def _direct_budget_candidate(result: dict, scope: dict, site: dict,
+                             settings: dict, draft=None) -> dict | None:
+    """Review excess observed spend, not the unknown configured budget.
+
+    The earlier actual spend is a comparison scenario for a same-length
+    future interval, not a daily budget, estimate of savings, or payload.
+    """
+    periods=scope.get('periods') or []
+    selected={str(x) for x in (scope.get('objects') or [])}
+    metrics=(result.get('evidence') or {}).get('metrics') or []
+    if not selected or len(periods)!=2 or not isinstance(metrics,list):
+        return None
+    try:
+        ordered=sorted(periods,key=lambda p:p['from'])
+        windows=[(date.fromisoformat(p['from']),date.fromisoformat(p['to'])) for p in ordered]
+    except (ValueError,KeyError,TypeError):
+        return None
+    duration=(windows[0][1]-windows[0][0]).days+1
+    if duration<=0 or duration!=(windows[1][1]-windows[1][0]).days+1 or windows[0][1]>=windows[1][0]:
+        return None
+    choices=[]
+    for cid in sorted(selected):
+        rows=settings.get(cid,[])
+        if len(rows)!=1:
+            continue
+        setting=rows[0]
+        sd=setting['data']
+        if (str(setting.get('object_id') or '')!=cid or
+                not KITCHEN_CAMPAIGN.search(_safe_text(sd.get('campaign_name'),160)) or
+                sd.get('state')!='ON' or sd.get('status')!='ACCEPTED'):
+            continue
+        comparison=_direct_campaign_comparison(metrics,scope,cid,ordered,duration)
+        if comparison is None:
+            continue
+        values,refs=comparison
+        refs=[setting['evidence_id'],site['evidence_id']]+refs
+        a,b=values['conversions']
+        cost_a,cost_b=values['spend']
+        # A zero prior spend or no prior measured conversions cannot serve
+        # as a reference scenario for spend containment.
+        if len(set(refs))!=6 or cost_a<=0 or cost_b<=cost_a or a<=b:
+            continue
+        choices.append((cost_b-cost_a,cid,a,b,cost_a,cost_b,refs))
+    if not choices:
+        return None
+    increase,cid,a,b,cost_a,cost_b,refs=min(choices,key=lambda x:(-x[0],x[1]))
+    return _proposal(scope,code='hub1_direct_budget_review',object_id=cid,
+        title=f'Директ, кампания {cid}: проверить сценарий с прежним объёмом расхода',
+        rationale=(f'За два равных периода сохранённый расход вырос с {cost_a:f} до {cost_b:f} ₽ '
+                   f'(+{increase:f} ₽), конверсии снизились с {a:f} до {b:f}. '
+                   'Это не доказанная переплата или причинная связь. Настроенный бюджет неизвестен; '
+                   'конверсии не являются подтверждёнными обращениями. Не увеличивать лимит по этому наблюдению.'),
+        before={'observed_spend_rub':format(cost_b,'f'),'period':ordered[1],
+                'configured_budget_rub':None},
+        after={'comparison_spend_rub':format(cost_a,'f'),'reference_period':ordered[0],
+               'comparison_days':duration,'configured_budget_rub':None,'manual_review_only':True},
+        evidence=refs,expected_kpi='confirmed_direct_contacts',
+        pending_checks=['Сверить актуальный бюджет и валюту, стратегию, полноту импорта и атрибуцию',
+                        'Оценить риск потери объёма обращений при меньшем расходе; сравнение не прогноз экономии',
+                        'Подготовить точные параметры и получить отдельное решение до изменения бюджета'],
+        draft=draft)
+
+
 def _direct_strategy_candidate(result: dict, scope: dict, site: dict,
                                settings: dict, draft=None) -> dict | None:
     """A manual comparison project, not a reconstruction of past settings.
@@ -459,36 +555,12 @@ def _direct_strategy_candidate(result: dict, scope: dict, site: dict,
                 any(d.get('state')!='ON' or d.get('status')!='ACCEPTED' or
                     d.get('campaign_type')!=sd.get('campaign_type') for d in (od,nd))):
             continue
-        # Require unique exact campaign metrics for both windows. Saved
-        # calendar coverage is intentionally weaker than import completeness.
-        values={}
-        refs=[setting['evidence_id'],site['evidence_id'],old['evidence_id'],new['evidence_id']]
-        for field in ('conversions','spend'):
-            pair=[]
-            for period in ordered:
-                matches=[m for m in metrics if isinstance(m,dict)
-                    and m.get('definition_id')=='direct.saved.campaign.'+field
-                    and m.get('object_id')==cid and m.get('period')==period
-                    and m.get('source')=='yandex_direct' and m.get('account_id')==scope['account_id']
-                    and m.get('account_external_id')==scope['account_external_id']]
-                if len(matches)!=1:
-                    break
-                m=matches[0]
-                cov=m.get('coverage') or {}
-                value=_decimal(m.get('value'))
-                if (m.get('state') not in ('unverified','confirmed','verified') or
-                        m.get('unit')!=('count' if field=='conversions' else 'RUB') or
-                        m.get('is_partial_sum') is not False or
-                        cov.get('saved_calendar_complete') is not True or
-                        cov.get('expected_days')!=duration or cov.get('observed_days')!=duration or
-                        m.get('provenance')!={'kind':'saved_table','table':'hub_metrics_daily'} or
-                        value is None or not isinstance(m.get('evidence_id'),str) or not m['evidence_id']):
-                    break
-                pair.append(value)
-                refs.append(m['evidence_id'])
-            if len(pair)==2:
-                values[field]=pair
-        if set(values)!={'conversions','spend'} or len(set(refs))!=8:
+        comparison=_direct_campaign_comparison(metrics,scope,cid,ordered,duration)
+        if comparison is None:
+            continue
+        values,metric_refs=comparison
+        refs=[setting['evidence_id'],site['evidence_id'],old['evidence_id'],new['evidence_id']]+metric_refs
+        if len(set(refs))!=8:
             continue
         a,b=values['conversions']
         cost_a,cost_b=values['spend']
@@ -562,7 +634,8 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         spend = _decimal(data.get('spend'))
         eligible.append((spend or Decimal(0), cid, query, rec, settings_rows[0], existing))
     if not eligible:
-        return _direct_strategy_candidate(result,scope,site,per_campaign,draft)
+        return (_direct_strategy_candidate(result,scope,site,per_campaign,draft) or
+                _direct_budget_candidate(result,scope,site,per_campaign,draft))
     # Spend ranks observed queries, but never proves causal loss or conversion quality.
     _, cid, query, rec, setting, current = sorted(eligible, key=lambda x: (-x[0], x[1], x[2]))[0]
     before = {'negative_keywords': current}

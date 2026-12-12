@@ -397,6 +397,57 @@ def verify_yandex_import_lifecycle(t):
         t.assertNotIn('data-hub1-execute-confirm',page)
         t.assertNotIn('data-hub1-execution-state',page)
         t.assertEqual(rows(),before_strategy)
+        # No distinct observed earlier mode: the same imported spend and
+        # conversion facts can ground an independent, manual budget review.
+        # Remove only synthetic history in this fixture; do not model an API write.
+        t.execute("DELETE FROM hub_yandex_campaign_observations WHERE account_id=77 AND campaign_external_id='501' AND strategy_type='HIGHEST_POSITION'")
+        checkpoint=t.start_job(94)
+        budget_review=management.run_management(con,dict(strategy_request,no_state_save=False),
+            'Оцени расход и бюджет кампании 501.',actor,{},
+            context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},checkpoint=checkpoint)
+        t.assertEqual(budget_review['validation_errors'],[],budget_review.get('answer'))
+        t.assertEqual(management.validate_execution(budget_review,strategy_scope,1),[])
+        t.finish_job(94)
+        bp=next(p for p in budget_review['strategy_review']['priorities'] if p.get('hub1_proposal'))
+        t.assertEqual(bp['code'],'hub1_direct_budget_review')
+        bd=bp['hub1_proposal']
+        t.assertEqual(Decimal(bd['before']['observed_spend_rub']),Decimal('30.50'))
+        t.assertEqual(Decimal(bd['after']['comparison_spend_rub']),Decimal('20.50'))
+        t.assertIsNone(bd['before']['configured_budget_rub'])
+        t.assertIsNone(bd['after']['configured_budget_rub'])
+        t.assertEqual(len(bd['evidence_refs']),6)
+        case=cases.save_analysis(con,1,94,budget_review,{'mode':'saved_only'})
+        jid=95
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],strategy_scope,1),[])
+        stored_budget=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities']
+                           if p.get('hub1_proposal'))
+        t.assertEqual(stored_budget['proposal_id'],bd['proposal_id'])
+        t.assertEqual(stored_budget['after'],bd['after'])
+        t.assertFalse(stored_budget['can_execute'])
+        page=render(1)
+        t.assertIn('Настроенный бюджет неизвестен',page)
+        t.assertIn('Не новый лимит',page)
+        t.assertIn('Ручная оценка расхода, не изменение бюджета',page)
+        t.assertIn('name="hub1_proposal_id" value="'+bd['proposal_id']+'"',page)
+        t.assertNotIn('data-hub1-execute-confirm',page)
+        t.assertNotIn('data-hub1-execution-state',page)
+        t.assertEqual(render(2),'')
+        t.assertEqual(rows(),before_strategy)
         # Restore the independent advertising comparison fixture before the
         # following existing site-binding negative test.
         state.update(strategy='HIGHEST_POSITION',review_strategy=False)

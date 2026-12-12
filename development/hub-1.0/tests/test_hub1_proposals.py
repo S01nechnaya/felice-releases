@@ -106,6 +106,50 @@ class ProposalsTests(unittest.TestCase):
                 if mode=='no_site': r['evidence']['records'][0]['data']['site']='foreign.example'
                 if mode=='wrong_object': e[1]['data']['campaign_external_id']='502'
                 if mode=='no_selection': r['execution']['request_scope']['objects']=[]
+                got=h.enhance_proposals({'priorities':[]},r)
+                self.assertFalse(any(p['code']=='hub1_direct_strategy_review' for p in got['priorities']))
+                if mode in ('partial_cost','duplicate_metric','lower_cost','no_loss','no_site','no_selection'):
+                    self.assertEqual(got,{'priorities':[]})
+
+    def test_direct_budget_review_uses_observed_spend_not_configured_limit(self):
+        r=self._strategy_result()
+        r['evidence']['events']=[]
+        priority=h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        d=priority['hub1_proposal']
+        self.assertEqual(priority['code'],'hub1_direct_budget_review')
+        self.assertEqual(d['object_id'],'501')
+        self.assertEqual(d['before']['observed_spend_rub'],'30.5')
+        self.assertEqual(d['after']['comparison_spend_rub'],'20.5')
+        self.assertEqual(d['after']['comparison_days'],2)
+        self.assertIsNone(d['before']['configured_budget_rub'])
+        self.assertIsNone(d['after']['configured_budget_rub'])
+        self.assertTrue(d['after']['manual_review_only'])
+        self.assertFalse(d['can_execute'])
+        self.assertEqual(len(d['evidence_refs']),6)
+        self.assertIn('не доказанная переплата',priority['rationale'])
+        self.assertIn('Настроенный бюджет неизвестен',priority['rationale'])
+
+    def test_direct_budget_review_rejects_bad_or_incomparable_evidence(self):
+        for mode in ('foreign','partial','duplicate','zero_prior_spend','lower_cost','no_loss',
+                     'no_site','wrong_object','no_selection','inactive','unequal','overlap','bad_unit'):
+            with self.subTest(mode=mode):
+                r=self._strategy_result()
+                r['evidence']['events']=[]
+                m=r['evidence']['metrics']
+                sc=r['execution']['request_scope']
+                if mode=='foreign': m[3]['account_id']=88
+                if mode=='partial': m[3]['coverage']['saved_calendar_complete']=False
+                if mode=='duplicate': m.append(dict(m[3],evidence_id='dup'))
+                if mode=='zero_prior_spend': m[2]['value']=0
+                if mode=='lower_cost': m[3]['value']=1
+                if mode=='no_loss': m[1]['value']=4
+                if mode=='no_site': r['evidence']['records'][0]['data']['site']='foreign.example'
+                if mode=='wrong_object': m[3]['object_id']='502'
+                if mode=='no_selection': sc['objects']=[]
+                if mode=='inactive': r['evidence']['records'][1]['data']['state']='OFF'
+                if mode=='unequal': sc['periods'][1]['to']='2026-11-25'
+                if mode=='overlap': sc['periods'][1]['from']='2026-11-10'
+                if mode=='bad_unit': m[3]['unit']='count'
                 self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
 
     def test_avito_exact_snapshot_produces_concrete_before_after(self):
