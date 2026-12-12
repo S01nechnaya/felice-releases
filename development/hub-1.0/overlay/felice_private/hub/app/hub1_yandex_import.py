@@ -229,7 +229,8 @@ def campaign_budget_snapshot(campaign):
     if not isinstance(campaign, dict):
         return None
     currency = _budget_currency(campaign.get('Currency'))
-    key = {'TEXT_CAMPAIGN': 'TextCampaign', 'UNIFIED_CAMPAIGN': 'UnifiedCampaign'}.get(campaign.get('Type'))
+    campaign_type = campaign.get('Type')
+    key = {'TEXT_CAMPAIGN': 'TextCampaign', 'UNIFIED_CAMPAIGN': 'UnifiedCampaign'}.get(campaign_type) if isinstance(campaign_type, str) else None
     body = campaign.get(key) if key else None
     bidding = body.get('BiddingStrategy') if isinstance(body, dict) else None
     if not currency or not isinstance(bidding, dict):

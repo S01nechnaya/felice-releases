@@ -120,6 +120,9 @@ class ImportValidation(unittest.TestCase):
         snap=imp.campaign_budget_snapshot(c)
         self.assertEqual([x['channel'] for x in snap['limits']],['Network'])
         self.assertEqual(snap['currency'],'EUR')
+        c['Type']=[]
+        self.assertIsNone(imp.campaign_budget_snapshot(c))
+        c['Type']='TEXT_CAMPAIGN'
         c.pop('Currency')
         self.assertIsNone(imp.campaign_budget_snapshot(c))
         self.assertIsNone(imp.project_campaign_budget({'settings_json':'invalid'})['budget_observation_json'])

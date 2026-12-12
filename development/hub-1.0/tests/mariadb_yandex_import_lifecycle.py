@@ -114,6 +114,25 @@ def verify_yandex_import_lifecycle(t):
                 t.many("SELECT * FROM hub_yandex_metrica_daily ORDER BY account_id,metric_date"),
                 t.many("SELECT * FROM hub_yandex_metrica_goal_daily ORDER BY metric_date,goal_id"))
 
+    # Exercise the actual existing Campaigns.get request and its fallback,
+    # with a replaced transport; no new API endpoint or credential.
+    campaign_calls=[]
+    def campaign_transport(method,url,headers,body):
+        t.assertEqual(method,'POST')
+        t.assertTrue(url.endswith('/campaigns'))
+        t.assertEqual(body['method'],'get')
+        t.assertIn('Currency',body['params']['FieldNames'])
+        campaign_calls.append(body)
+        if len(campaign_calls)==1:
+            raise RuntimeError('HTTP 400 fixture unsupported nested fields')
+        return {'result':{'Campaigns':[{'Id':501,'Currency':'RUB','Type':'TEXT_CAMPAIGN'}]}}
+    with patch.object(worker,'_http_json',side_effect=campaign_transport):
+        fallback=worker._direct_campaigns('fixture-token','fixture-login')
+    t.assertEqual(len(campaign_calls),2)
+    t.assertIn('TextCampaignFieldNames',campaign_calls[0]['params'])
+    t.assertNotIn('TextCampaignFieldNames',campaign_calls[1]['params'])
+    t.assertEqual(fallback[0]['Currency'],'RUB')
+
     with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
          patch.object(worker,'_yandex_cred',return_value={'token':'fixture-token','client_login':'fixture-login'}), \
          patch.object(worker,'_direct_campaigns',side_effect=campaigns), \
@@ -411,6 +430,10 @@ def verify_yandex_import_lifecycle(t):
         t.execute("DELETE FROM hub_yandex_campaign_observations WHERE account_id=77 AND campaign_external_id='501' AND strategy_type='HIGHEST_POSITION'")
         state['budget']=True
         worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        # The new import restores the provider query. Keep the same ambiguous
+        # fixture as in the strategy-review test; the proven negative query
+        # legitimately has priority over a manual budget review.
+        t.execute("UPDATE hub_yandex_search_query_daily SET query_text='кухни и петли' WHERE account_id=77")
         # Re-import with budget settings creates a new native observation of
         # the same active mode, not a second prior strategy.
         before_budget=rows()
