@@ -154,9 +154,9 @@ if($hub1Projects):
     </div>
     <div role="status" aria-live="polite" class="felice-hub1-project-result" style="margin-top:5px"></div>
   </form>
-  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
-  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
-  <?php if(!$hub1CrossReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_provider_read.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_execution.php'; ?>
+  <?php if(!$hub1CrossReview&&!$hub1StrategyReview&&$hub1Project['source']==='yandex_direct')require __DIR__.'/hub1_direct_effect.php'; ?>
   <?php elseif($hub1JournalError):?><p class="text-warning">Не удалось получить историю согласования. Действия временно недоступны; исходный проект сохранён.</p><?php endif;?>
 </div>
 <?php endforeach;?></section>

@@ -394,7 +394,8 @@ def verify_yandex_import_lifecycle(t):
         t.assertIn('Не переключать стратегию по этому наблюдению',page)
         t.assertIn('name="hub1_proposal_id" value="'+stored['proposal_id']+'"',page)
         t.assertEqual(render(2),'')
-        t.assertNotIn('data-hub1-execute-confirm enabled',page)
+        t.assertNotIn('data-hub1-execute-confirm',page)
+        t.assertNotIn('data-hub1-execution-state',page)
         t.assertEqual(rows(),before_strategy)
         # Restore the independent advertising comparison fixture before the
         # following existing site-binding negative test.
