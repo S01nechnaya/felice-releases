@@ -45,8 +45,8 @@ CREATE TABLE hub_avito_metric_coverage(
             'views': 'uniqViews', 'contacts': 'uniqContacts', 'favorites': 'uniqFavorites'}[metric],
             'explicit_value': True, 'pagination_complete': True, 'pages_read': 1,
             'avito_user_id': 332, 'run_id': 41, 'requested_item_ids': [str(iid)],
-            'requested_from': '2026-11-09', 'requested_to': '2026-11-23',
-            'verified_at_utc': '2026-11-24T05:00:00Z'}
+            'requested_from': '2026-11-09', 'requested_to': '2026-11-24',
+            'verified_at_utc': '2026-11-25T05:00:00Z'}
         self.con.execute('INSERT INTO hub_avito_item_metric_coverage VALUES(?,?,?,?,?,?,?,?,?,?)',
             (aid, iid, day, metric, value, 'complete', '2026-11-24',
              'avito_items_stats_v1', 41, json.dumps(proof)))
@@ -115,6 +115,77 @@ CREATE TABLE hub_avito_metric_coverage(
         contacts = [m for m in detail['metrics'] if m['name'] == 'contacts']
         self.assertEqual([(m['state'], m['value']) for m in contacts],
                          [('confirmed', 0), ('missing', None)])
+
+
+    def add_account_cell(self, aid, day, metric, value):
+        origin = 'avito_spendings_api' if metric == 'spend' else 'avito_profile_api'
+        proof = {'origin': origin, 'metric': metric, 'explicit_value': True,
+            'pagination_complete': True, 'response_scope': 'account_day',
+            'run_id': 42, 'pages_read': 1, 'requested_from': '2026-11-09',
+            'requested_to': '2026-11-24'}
+        self.con.execute('INSERT INTO hub_avito_metric_coverage VALUES(?,?,?,?,?,?,?,?,?,?)',
+            (aid, day, metric, value, 'complete', origin, '2026-11-25T05:00:00Z',
+             42, 'complete', json.dumps(proof)))
+
+    def test_native_digest_dispatch_history_13_to_58_with_partial_detail(self):
+        import agent_management as management
+        import subprocess
+        self.con.executescript('''
+CREATE TABLE hub_accounts(id INTEGER PRIMARY KEY, source_code TEXT, external_id TEXT, name TEXT, enabled INTEGER);
+INSERT INTO hub_accounts VALUES(27,'avito','synthetic-selected','Фабрика мебели',1);
+INSERT INTO hub_accounts VALUES(28,'avito','foreign','ФеличеПРО',1);
+INSERT INTO hub_avito_items VALUES(27,701,'Кухня на заказ в Уфе','active','');
+INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккаунта','active','');
+''')
+        for day, contacts in (('2026-11-09', 5), ('2026-11-10', 8),
+                              ('2026-11-23', 25), ('2026-11-24', 33)):
+            for metric, value in (('views', contacts * 10), ('contacts', contacts), ('spend', contacts * 20)):
+                self.add_account_cell(27, day, metric, value)
+                self.add_account_cell(28, day, metric, 1000)
+            for metric, value in (('views', 10), ('contacts', 1), ('favorites', 0)):
+                self.add_cell(701, day, metric, value)
+                self.add_cell(999, day, metric, 1000, 28, 'foreign')
+        request = dict(self.scope, periods=[{'from':'2026-11-09','to':'2026-11-10'},
+                                           {'from':'2026-11-23','to':'2026-11-24'}],
+                       no_state_save=True)
+        actor = management._issue_digest_principal(
+            {'enabled': 1, 'capability': 'analytics_reports', 'autonomy_level': 1,
+             'require_approval': 0, 'constraints_json': {'management_domains':['avito']}},
+            [{'id':27,'source_code':'avito','external_id':'synthetic-selected'}])
+        normalized = management.scope_for_request(request)
+        before = self.con.total_changes
+        result = management.run_management(self.con, request, 'Почему изменилось число обращений Авито?',
+            actor, {}, context={'no_state_save': True,
+                'budget': {'max_rows': 28, 'max_queries': 80, 'per_query_rows': 3}})
+        self.assertEqual(self.con.total_changes, before)
+        self.assertEqual(result['validation_errors'], [], result.get('answer'))
+        self.assertEqual(management.validate_execution(result, normalized, 'service:management_digest'), [])
+        self.assertEqual(result['execution']['principal_kind'], 'service')
+        steps = result['execution']['steps']
+        self.assertTrue(all(s['status']=='ok' and not s['truncated'] for s in steps
+                            if s['capability']=='avito.metrics_quality'), steps)
+        detail = next(s for s in steps if s['capability']=='avito.item_metrics_saved')
+        self.assertTrue(detail['truncated'], detail)
+        contacts = [m for m in result['evidence']['metrics']
+                    if m['name']=='contacts' and m.get('object_id') is None]
+        self.assertEqual([(m['state'],m['value']) for m in contacts],
+                         [('confirmed',13),('confirmed',58)])
+        self.assertTrue(all(m['account_id']==27 for m in result['evidence']['metrics']))
+        self.assertTrue(all(r['account_id']==27 for r in result['evidence']['records']))
+        self.assertTrue(all(m['state']!='confirmed' for m in result['evidence']['metrics']
+                            if m.get('object_id')))
+        review = result['strategy_review']
+        self.assertIn('13 → 58', review['headline'])
+        self.assertIn('13 → 58', result['answer'])
+        case = {'scope':normalized,'action':{'proposal':{'strategy_review':review}}}
+        php = Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        output = subprocess.run(['php','-r',
+            'require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',
+            str(php)], input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        cards = json.loads(output.stdout)
+        self.assertTrue(cards, output.stdout)
+        self.assertTrue(all(not p['can_execute'] for p in cards.values()))
+        self.assertTrue(any(str(p['object_id'])=='701' for p in cards.values()))
 
 
 if __name__ == '__main__':
