@@ -49,12 +49,16 @@ def _day(raw, start, end, label):
     return raw
 
 
-def direct_rows(raw, start, end, *, search=False):
+def direct_rows(raw, start, end, *, search=False, geography=False):
     """Read the exact native TSV fields. A header-only report is not a zero row."""
     required = {'Date', 'CampaignId', 'Impressions', 'Clicks', 'Cost', 'Conversions'}
+    if search and geography:
+        raise ValueError('query and geography reports are distinct')
+    if geography:
+        required |= {'LocationOfPresenceId', 'LocationOfPresenceName'}
     if search:
         required |= {'AdGroupId', 'Query', 'MatchedKeyword', 'MatchType'}
-    label = 'Direct search queries' if search else 'Direct daily campaigns'
+    label = 'Direct geography' if geography else ('Direct search queries' if search else 'Direct daily campaigns')
     if not isinstance(raw, str):
         raise IncompleteReport(f'{label}: response is not TSV')
     try:
@@ -80,6 +84,17 @@ def direct_rows(raw, start, end, *, search=False):
                 identity = '|'.join((cid, str(gid), query,
                     str(row['MatchedKeyword'])[:1024], str(row['MatchType'])[:64])).lower()
                 key = (day, identity)
+            elif geography:
+                rid = row.get('LocationOfPresenceId')
+                name = row.get('LocationOfPresenceName')
+                if rid in ('--', '0'):
+                    rid, name = 'unknown', None
+                elif (not isinstance(rid, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', rid)
+                      or not isinstance(name, str) or not name.strip() or len(name) > 160
+                      or any(ord(ch) < 32 for ch in name)):
+                    raise IncompleteReport(f'{label}: invalid presence region')
+                row['LocationOfPresenceId'], row['LocationOfPresenceName'] = rid, name
+                key = (day, cid, rid)
             else:
                 key = (day, cid)
             if key in seen:
@@ -308,6 +323,9 @@ def project_campaign_budget(row):
         isinstance(settings, dict) and settings.get('live_api') is True) else None
     # Keep one scalar for the existing native record serializer.
     row['budget_observation_json'] = json.dumps(snapshot, separators=(',', ':')) if snapshot else None
+    geography = saved_geography_snapshot(settings.get('direct_geography_snapshot')) if (
+        isinstance(settings, dict) and settings.get('live_api') is True) else None
+    row['geography_observation_json'] = json.dumps(geography, ensure_ascii=False, separators=(',', ':')) if geography else None
     return row
 
 
@@ -326,3 +344,95 @@ def budget_observation_lines(snapshot):
             ('да' if item['auto_continue'] == 'YES' else 'нет'))
         lines.append(f"{channel}: {amount} {snapshot['currency']} {period} ({item['strategy_type']})")
     return lines
+
+
+# The region dimension is LocationOfPresenceId, NOT the configured target
+# regions. Persist a latest exact-window observation in native settings_json,
+# not extra daily campaign totals (which could contaminate native reports).
+_GEOGRAPHY_SCHEMA = 'felice.hub.direct_presence_regions.v1'
+_GEOGRAPHY_FIELDS = ('Impressions', 'Clicks', 'Cost', 'Conversions')
+_GEOGRAPHY_LIMIT = 40000
+
+
+def geography_snapshots(raw, daily, start, end):
+    """Validate and reconcile segmented rows with the same daily report.
+
+    No absent day/region is inferred to have zero traffic. Only the exact
+    requested window can be used; reconciliation is not provider completeness.
+    """
+    rows = direct_rows(raw, start, end, geography=True)
+    daily_by = {(r['Date'], r['CampaignId']): [r[k] for k in _GEOGRAPHY_FIELDS] for r in daily}
+    actual, groups, names = {}, {}, {}
+    for r in rows:
+        day, cid, rid = (r[k] for k in ('Date', 'CampaignId', 'LocationOfPresenceId'))
+        name = r['LocationOfPresenceName']
+        if rid in names and names[rid] != name:
+            raise IncompleteReport('Direct geography: conflicting region names')
+        names[rid] = name
+        sums = actual.setdefault((day, cid), [0, 0, Decimal(0), Decimal(0)])
+        total = groups.setdefault(cid, {}).setdefault(rid, [0, 0, Decimal(0), Decimal(0)])
+        for i, key in enumerate(_GEOGRAPHY_FIELDS):
+            sums[i] += r[key]
+            total[i] += r[key]
+    if set(actual) != set(daily_by) or any(actual[k] != daily_by[k] for k in actual):
+        raise IncompleteReport('Direct geography: segmented totals differ from daily campaigns')
+    snapshots = {}
+    for cid, regions in groups.items():
+        snap = {'schema': _GEOGRAPHY_SCHEMA, 'dimension': 'LocationOfPresenceId',
+                'currency': 'RUB', 'from': str(start), 'to': str(end),
+                'saved_days': sorted(day for day, c in actual if c == cid),
+                'regions': [{'region_id': rid, 'region_name': names[rid],
+                             'impressions': values[0], 'clicks': values[1],
+                             'spend': format(values[2], 'f'),
+                             'conversions': format(values[3], 'f')}
+                            for rid, values in sorted(regions.items())]}
+        safe = saved_geography_snapshot(snap)
+        if safe is None:
+            raise IncompleteReport('Direct geography: snapshot exceeds safe storage or invalid aggregate')
+        snapshots[cid] = safe
+    return snapshots
+
+
+def saved_geography_snapshot(raw):
+    """Validate the persisted projection; reject rather than truncate."""
+    if (not isinstance(raw, dict) or raw.get('schema') != _GEOGRAPHY_SCHEMA
+            or raw.get('dimension') != 'LocationOfPresenceId' or raw.get('currency') != 'RUB'):
+        return None
+    start, end, days, regions = (raw.get(k) for k in ('from', 'to', 'saved_days', 'regions'))
+    try:
+        _day(start, start, end, 'Direct geography')
+        _day(end, start, end, 'Direct geography')
+        if not isinstance(days, list) or not days or not isinstance(regions, list) or not regions:
+            return None
+        if days != sorted(set(days)):
+            return None
+        for day in days:
+            _day(day, start, end, 'Direct geography')
+        seen, safe = set(), []
+        for row in regions:
+            if not isinstance(row, dict):
+                return None
+            rid, name = row.get('region_id'), row.get('region_name')
+            if not isinstance(rid, str) or rid in seen:
+                return None
+            if rid == 'unknown':
+                if name is not None:
+                    return None
+            elif (not re.fullmatch(r'[1-9][0-9]{0,18}', rid) or not isinstance(name, str)
+                  or not name.strip() or len(name) > 160 or any(ord(ch) < 32 for ch in name)):
+                return None
+            seen.add(rid)
+            safe.append({'region_id': rid, 'region_name': name,
+                         'impressions': _number(row.get('impressions'), 'region impressions', integer=True),
+                         'clicks': _number(row.get('clicks'), 'region clicks', integer=True),
+                         'spend': format(_number(row.get('spend'), 'region spend', maximum=MAX_COST, scale=2), 'f'),
+                         'conversions': format(_number(row.get('conversions'), 'region conversions',
+                                                        maximum=MAX_CONVERSIONS, scale=4), 'f')})
+        value = {'schema': _GEOGRAPHY_SCHEMA, 'dimension': 'LocationOfPresenceId',
+                 'currency': 'RUB', 'from': start, 'to': end, 'saved_days': days,
+                 'regions': sorted(safe, key=lambda x: x['region_id'])}
+        if len(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')) > _GEOGRAPHY_LIMIT:
+            return None
+        return value
+    except (IncompleteReport, TypeError, ValueError):
+        return None
