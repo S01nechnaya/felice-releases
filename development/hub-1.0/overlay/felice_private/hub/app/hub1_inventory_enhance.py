@@ -738,7 +738,7 @@ def _idle_catalog_review(records, scope):
             # Full dated journal plus an independently read positive opening
             # establishes the same CRM-formula stock for every day in this
             # period. Today's catalog stock alone never establishes this.
-            historical=_historical_turnover([],period,fact['warehouse'],pid,pages,complete,
+            historical=_historical_turnover([],period,fact['warehouse'],fact['product_id'],pages,complete,
                                             [] if unit_ok else ['unit_unknown'])
             turnover=historical['historical_turnover']
             forecast=_forecast({},period) if turnover is not None else None

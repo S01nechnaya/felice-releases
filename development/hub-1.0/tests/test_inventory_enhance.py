@@ -157,6 +157,19 @@ class ManagementTests(unittest.TestCase):
         self.assertIsNone(report['priorities'][0]['hub1_proposal']['purchase_quantity'])
         self.assertFalse(report['priorities'][0]['hub1_proposal']['can_execute'])
 
+    def test_idle_openings_are_independent_across_products_and_warehouses(self):
+        self.db.movement(1,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
+        self.db.movement(2,'4','153','7',frm=None,dest='102',day='2026-08-31',prod='27')
+        rows=enhance_inventory(self.old,context(self.db,scope()))['hub1_native_idle_catalog']['rows']
+        pairs={(r['product_id'],r['warehouse']):r for r in rows}
+        self.assertEqual(len(pairs),4)
+        self.assertEqual(pairs['28','ЮГ']['historical_turnover']['opening_quantity'],'12')
+        self.assertEqual(pairs['27','Радуга']['historical_turnover']['opening_quantity'],'7')
+        for key in (('27','ЮГ'),('28','Радуга')):
+            self.assertIsNone(pairs[key]['forecast'])
+            self.assertIsNone(pairs[key]['historical_turnover'])
+            self.assertEqual(pairs[key]['historical_turnover_reason'],'zero_average_historical_balance')
+
     def test_idle_opening_unknown_or_partial_never_becomes_zero_forecast(self):
         self.db.movement(1,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
         sc=scope(warehouses=['ЮГ'],objects=['28'])
