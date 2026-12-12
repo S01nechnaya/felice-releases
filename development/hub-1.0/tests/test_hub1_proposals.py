@@ -111,6 +111,52 @@ class ProposalsTests(unittest.TestCase):
                 if mode in ('partial_cost','duplicate_metric','lower_cost','no_loss','no_site','no_selection'):
                     self.assertEqual(got,{'priorities':[]})
 
+    def _goal_result(self):
+        r=result('direct',[binding(),settings(cid='501')],objects=['501'])
+        periods=[{'from':'2026-11-09','to':'2026-11-09'},{'from':'2026-11-23','to':'2026-11-23'}]
+        r['execution']['request_scope'].update(periods=periods,counter_ids=['999'],goal_ids=['16'])
+        r['evidence']['metrics']=[dict(definition_id='metrica.saved.goal.reaches',
+            source='yandex_metrica',account_id=11,account_external_id='direct-1',object_id='999',
+            counter_id='999',goal_id='16',period=p,value=v,unit='count',state='unverified',
+            is_partial_sum=False,coverage={'saved_calendar_complete':True,'expected_days':1,
+                'observed_days':1,'observed_dates':[p['from']],'missing_dates':[]},
+            provenance={'kind':'saved_table','table':'hub_yandex_metrica_goal_daily'},evidence_id='goal-'+str(i))
+            for i,(p,v) in enumerate(zip(periods,[3,0]))]
+        return r
+
+    def test_goal_review_is_manual_and_counter_scoped(self):
+        p=h.enhance_proposals({'priorities':[]},self._goal_result())['priorities'][0]
+        self.assertEqual(p['code'],'hub1_metrica_goal_review')
+        d=p['hub1_proposal']
+        self.assertEqual((d['before']['earlier_reaches'],d['before']['later_reaches']),(3,0))
+        self.assertEqual(d['before']['goal_id'],'16')
+        self.assertFalse(d['before']['campaign_attribution_verified'])
+        self.assertIsNone(d['before']['configured_trigger'])
+        self.assertTrue(d['after']['manual_review_only'])
+        self.assertFalse(d['can_execute'])
+        self.assertEqual(len(d['evidence_refs']),4)
+
+    def test_goal_review_rejects_mismatched_or_incomplete_metrics(self):
+        for mode in ('foreign','counter','goal','duplicate','partial','missing_day','fraction',
+                     'no_drop','wrong_table','no_site','no_selection','two_goals'):
+            with self.subTest(mode=mode):
+                r=self._goal_result()
+                m=r['evidence']['metrics']
+                s=r['execution']['request_scope']
+                if mode=='foreign': m[1]['account_id']=88
+                if mode=='counter': m[1]['counter_id']='888'
+                if mode=='goal': m[1]['goal_id']='17'
+                if mode=='duplicate': m.append(dict(m[0],evidence_id='dup'))
+                if mode=='partial': m[1]['is_partial_sum']=True
+                if mode=='missing_day': m[1]['coverage']['observed_dates']=[]
+                if mode=='fraction': m[1]['value']=0.5
+                if mode=='no_drop': m[1]['value']=3
+                if mode=='wrong_table': m[1]['provenance']['table']='hub_yandex_metrica_daily'
+                if mode=='no_site': r['evidence']['records'][0]['data']['site']='foreign.example'
+                if mode=='no_selection': s['goal_ids']=[]
+                if mode=='two_goals': s['goal_ids'].append('17')
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def _geography_result(self):
         import json
         r=result('direct',[binding(),settings(cid='501')],objects=['501'])

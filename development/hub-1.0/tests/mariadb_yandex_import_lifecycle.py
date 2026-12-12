@@ -106,6 +106,9 @@ def verify_yandex_import_lifecycle(t):
             aa,bb=[2,2,3,0],[3,2,5,12.5]
         else:
             aa,bb=[0]*len(fields),[1]*len(fields)
+            if state.get('goal_drop') and 'ym:s:goal16reaches' in fields:
+                index=fields.index('ym:s:goal16reaches')
+                aa[index],bb[index]=3,0
             if state['bad_metrica'] and fields==['ym:s:goal16reaches']:
                 bb=[]
         return {'sampled':False,'total_rows':2,'data':[
@@ -599,6 +602,59 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual(inconsistent['validation_errors'],[],inconsistent.get('answer'))
         t.assertFalse(any(p.get('code')=='hub1_direct_geography_review' for p in inconsistent['strategy_review']['priorities']))
         t.execute("UPDATE hub_metrics_daily SET spend=spend-1 WHERE source_code='yandex_direct' AND scope_type='campaign' AND scope_external_id='501' AND metric_date=%s",(a,))
+        # Re-import a selected goal decline with the real saved reader. No
+        # campaign attribution or goal trigger configuration is fabricated.
+        state['goal_drop']=True
+        worker.sync_yandex_metrica_live(con,77,date_from=a,date_to=b)
+        goal_request=dict(request,objects=['501'],goal_ids=['16'])
+        goal_scope=management.scope_for_request(goal_request)
+        before_goal=rows()
+        checkpoint=t.start_job(98)
+        goal_review=management.run_management(con,dict(goal_request,no_state_save=False),
+            'Проверь цель 16 счётчика 701 для кампании 501.',actor,{},
+            context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},checkpoint=checkpoint)
+        t.assertEqual(goal_review['validation_errors'],[],goal_review.get('answer'))
+        t.assertEqual(management.validate_execution(goal_review,goal_scope,1),[])
+        t.finish_job(98)
+        goal_priorities=goal_review['strategy_review']['priorities']
+        goal_project=next((x for x in goal_priorities if x.get('code')=='hub1_metrica_goal_review'),None)
+        t.assertIsNotNone(goal_project,goal_review['evidence']['metrics'])
+        gd=goal_project['hub1_proposal']
+        t.assertEqual((gd['before']['earlier_reaches'],gd['before']['later_reaches']),(3,0))
+        t.assertEqual(gd['before']['counter_id'],'701')
+        t.assertEqual(gd['before']['goal_id'],'16')
+        t.assertFalse(gd['before']['campaign_attribution_verified'])
+        t.assertFalse(gd['can_execute'])
+        case=cases.save_analysis(con,1,98,goal_review,{'mode':'saved_only'})
+        jid=99
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],goal_scope,1),[])
+        stored=next(x['hub1_proposal'] for x in payload['management_run']['strategy_review']['priorities']
+                    if x.get('code')=='hub1_metrica_goal_review')
+        t.assertEqual(stored['proposal_id'],gd['proposal_id'])
+        page=render(1)
+        t.assertIn('Счётчик 701, цель 16: 3 → 0 достижений',page)
+        t.assertIn('Ручная проверка срабатывания цели 16',page)
+        t.assertIn('Условие цели неизвестно',page)
+        t.assertNotIn('data-hub1-execute-confirm',page)
+        t.assertEqual(render(2),'')
+        t.assertEqual(rows(),before_goal)
+        state['goal_drop']=False
+        worker.sync_yandex_metrica_live(con,77,date_from=a,date_to=b)
         # Removing the selected site's binding must suppress the proposed
         # exclusion, not suppress the independent saved advertising data.
         t.execute("UPDATE hub_yandex_metrica_counters SET site='other.example' WHERE account_id=77 AND counter_id=701")

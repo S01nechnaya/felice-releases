@@ -138,6 +138,20 @@ if($hub1Projects):
         $hub1After='Ручная проверка географии: '.($hub1Project['after']['presence_region_name_to_review']??'').
             ' (ID '.$hub1Project['after']['presence_region_id_to_review'].'). Сверить регионы групп и географию обслуживания; не исключать автоматически.';
     }
+    $hub1GoalReview=$hub1ManualDirect&&
+        is_string($hub1Project['before']['counter_id']??null)&&
+        is_string($hub1Project['before']['goal_id']??null)&&
+        ($hub1Project['after']['test_goal_trigger']??null)===true;
+    if($hub1GoalReview){
+        $earlier=$hub1Project['before']['earlier_period']??[];
+        $later=$hub1Project['before']['later_period']??[];
+        $hub1Before='Счётчик '.$hub1Project['before']['counter_id'].', цель '.$hub1Project['before']['goal_id'].
+            ': '.($hub1Project['before']['earlier_reaches']??'').' → '.($hub1Project['before']['later_reaches']??'').
+            ' достижений ('.($earlier['from']??'').' — '.($earlier['to']??'').'; '.
+            ($later['from']??'').' — '.($later['to']??'').'). Условие цели неизвестно; привязка достижений к кампании не доказана.';
+        $hub1After='Ручная проверка срабатывания цели '.$hub1Project['before']['goal_id'].
+            ' на kitchen.felice.ru: сверить условие и проверить событие без рабочей заявки. Настройки не изменяются.';
+    }
     // Do not hide existing exclusions or describe a replacement/removal as
     // an append. The administrator must see the actual full proposed diff.
     $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&

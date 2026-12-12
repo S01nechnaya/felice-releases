@@ -711,6 +711,87 @@ def _direct_geography_candidate(result: dict, scope: dict, site: dict,
                         'Не исключать регион без точных настроек групп и отдельного решения руководителя'],
         draft=draft)
 
+def _direct_goal_candidate(result: dict, scope: dict, site: dict,
+                           settings: dict, draft=None) -> dict | None:
+    """Review a declining explicitly selected goal; not a campaign attribution.
+
+    Goal reaches are observations of a counter. A manual trigger check is
+    useful even without the deferred CRM event ledger or editable goal rules.
+    """
+    from datetime import timedelta
+    campaigns=scope.get('objects') or []
+    counters=scope.get('counter_ids') or []
+    goals=scope.get('goal_ids') or []
+    if len(campaigns)!=1 or len(counters)!=1 or len(goals)!=1:
+        return None
+    cid,counter,gid=map(str,(campaigns[0],counters[0],goals[0]))
+    if (not all(re.fullmatch(r'[1-9][0-9]{0,19}', v) for v in (cid,counter,gid))
+            or str(site['data'].get('counter_id'))!=counter):
+        return None
+    rows=settings.get(cid,[])
+    if (len(rows)!=1 or str(rows[0].get('object_id'))!=cid or
+            not KITCHEN_CAMPAIGN.search(_safe_text(rows[0]['data'].get('campaign_name'),160))):
+        return None
+    periods=scope.get('periods') or []
+    if len(periods)!=2:
+        return None
+    try:
+        ordered=sorted(periods,key=lambda x:x['from'])
+        spans=[(date.fromisoformat(x['from']),date.fromisoformat(x['to'])) for x in ordered]
+        duration=(spans[0][1]-spans[0][0]).days+1
+        if not 1<=duration<=366 or spans[0][1]>=spans[1][0] or (spans[1][1]-spans[1][0]).days+1!=duration:
+            return None
+    except (ValueError,TypeError,KeyError):
+        return None
+    values=[]
+    refs=[site['evidence_id'],rows[0]['evidence_id']]
+    metrics=(result.get('evidence') or {}).get('metrics') or []
+    for period,(start,end) in zip(ordered,spans):
+        matches=[m for m in metrics if isinstance(m,dict)
+                 and m.get('definition_id')=='metrica.saved.goal.reaches'
+                 and m.get('source')=='yandex_metrica' and m.get('account_id')==scope['account_id']
+                 and m.get('account_external_id')==scope['account_external_id']
+                 and str(m.get('counter_id') or m.get('object_id'))==counter
+                 and str(m.get('object_id') or counter)==counter
+                 and str(m.get('goal_id'))==gid and m.get('period')==period]
+        if len(matches)!=1:
+            return None
+        m=matches[0]
+        cov=m.get('coverage') or {}
+        v=_decimal(m.get('value'))
+        dates=[(start+timedelta(days=i)).isoformat() for i in range(duration)]
+        if (m.get('state') not in ('unverified','confirmed','verified') or m.get('unit')!='count'
+                or m.get('is_partial_sum') is not False or not isinstance(cov,dict)
+                or cov.get('saved_calendar_complete') is not True or cov.get('truncated') is True
+                or cov.get('expected_days')!=duration or cov.get('observed_days')!=duration
+                or cov.get('observed_dates')!=dates or cov.get('missing_dates')!=[]
+                or m.get('provenance')!={'kind':'saved_table','table':'hub_yandex_metrica_goal_daily'}
+                or v is None or v!=v.to_integral_value()
+                or not isinstance(m.get('evidence_id'),str) or not m['evidence_id']):
+            return None
+        values.append(int(v))
+        refs.append(m['evidence_id'])
+    if len(set(refs))!=4 or values[0]<=values[1]:
+        return None
+    return _proposal(scope,code='hub1_metrica_goal_review',object_id=cid,
+        title=f'Метрика, счётчик {counter}, цель {gid}: проверить срабатывание',
+        rationale=f'На выбранном счётчике kitchen.felice.ru достижения цели {gid} снизились '
+                  f'с {values[0]} до {values[1]} за равные сохранённые периоды. '
+                  'Это не подтверждённые обращения и не атрибуция к кампании; '
+                  'полнота импорта и причина снижения не доказаны.',
+        before={'counter_id':counter,'goal_id':gid,'site':'kitchen.felice.ru',
+                'earlier_period':ordered[0],'later_period':ordered[1],
+                'earlier_reaches':values[0],'later_reaches':values[1],
+                'configured_trigger':None,'campaign_attribution_verified':False},
+        after={'counter_id':counter,'goal_id':gid,'test_goal_trigger':True,
+               'manual_review_only':True,'configured_trigger':None},
+        evidence=refs,expected_kpi='confirmed_direct_contacts',
+        pending_checks=['В интерфейсе Метрики открыть указанную цель и сверить её текущий тип и условие.',
+                        'Проверить ожидаемое событие и отсутствие ложных срабатываний в изолированном тесте; не отправлять рабочую заявку.',
+                        'Не изменять цель или оптимизацию кампании по одному наблюдению; повторно сравнить равные периоды.'],
+        draft=draft)
+
+
 def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = (result.get('evidence') or {}).get('records') or []
     if not isinstance(records, list):
@@ -759,7 +840,8 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         spend = _decimal(data.get('spend'))
         eligible.append((spend or Decimal(0), cid, query, rec, settings_rows[0], existing))
     if not eligible:
-        return (_direct_strategy_candidate(result,scope,site,per_campaign,draft) or
+        return (_direct_goal_candidate(result,scope,site,per_campaign,draft) or
+                _direct_strategy_candidate(result,scope,site,per_campaign,draft) or
                 _direct_budget_candidate(result,scope,site,per_campaign,draft) or
                 _direct_geography_candidate(result,scope,site,per_campaign,draft))
     # Spend ranks observed queries, but never proves causal loss or conversion quality.
