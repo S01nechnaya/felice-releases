@@ -1002,11 +1002,15 @@ class BaselineIntegrationTests(unittest.TestCase):
             ('yandex_direct','direct-1','campaign','2','2026-11-23',100,10,50,1,'fixture',NULL,NULL),
             ('yandex_direct','other','campaign','3','2026-11-20',100,10,50,999,'fixture',NULL,NULL);
         """)
+        # More campaigns than a bounded raw SELECT page. The grouped read
+        # must nevertheless count all 202 campaigns for this day.
+        db.con.executemany("INSERT INTO hub_metrics_daily VALUES ('yandex_direct','direct-1','campaign',?,'2026-11-20',1,1,1,0,'fixture',NULL,NULL)",
+                           [(str(i),) for i in range(1000,1200)])
         x=scope();sc=x['execution']['request_scope']
         sc.update(objects=[],periods=[{'from':'2026-11-20','to':'2026-11-21'},
                                       {'from':'2026-11-22','to':'2026-11-23'}])
         def build():
-            session=readers.ReadSession(db.con,budget={'max_rows':200,'max_queries':30,'per_query_rows':100})
+            session=readers.ReadSession(db.con,budget={'max_rows':200,'max_queries':30,'per_query_rows':4})
             result=readers.direct_metrics(session,sc)
             x['execution'].update(scope_hash='campaign-fallback',steps=[])
             x['evidence'].update(metrics=result['metrics'],records=[])
@@ -1017,6 +1021,8 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(db.con.total_changes,before)
         conversions=[m for m in result['metrics'] if m['name']=='conversions']
         self.assertEqual([m['value'] for m in conversions],[2,4])
+        impressions=[m for m in result['metrics'] if m['name']=='impressions']
+        self.assertEqual(impressions[0]['value'],600)
         self.assertEqual(conversions[0]['coverage']['derived_campaign_dates'],['2026-11-20'])
         self.assertFalse(conversions[0]['coverage']['complete'])
         self.assertIn('2 → 4 (+2)',review['headline'])

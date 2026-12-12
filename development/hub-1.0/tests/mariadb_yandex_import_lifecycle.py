@@ -178,3 +178,25 @@ def verify_yandex_import_lifecycle(t):
         t.assertIn('0 → 16 (+16)',review['headline'])
         t.assertNotIn('verified_direct_contacts',review)
         t.assertEqual(len(rows()[0]),2)
+
+        # Ordinary authorized account request, not manually assembled evidence.
+        # Missing unrelated metadata readers may remain partial, but the
+        # valid account and selected counter must reach the actual answer.
+        import agent_management as management
+        request=dict(sc,no_state_save=True)
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        outcome=management.run_management(con,request,
+            'Сравни сохранённые показатели Директа и Метрики за два периода.',
+            actor,{},context={'no_state_save':True,
+                              'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}})
+        t.assertEqual(outcome['validation_errors'],[],outcome.get('answer'))
+        t.assertEqual(management.validate_execution(outcome,scope,1),[])
+        t.assertNotEqual(outcome['status'],'error')
+        actual=outcome['strategy_review']
+        t.assertIn('0 → 1.25 (+1.25)',actual['headline'])
+        t.assertIn('0 → 16 (+16)',actual['headline'])
+        t.assertIn('сумма сохранённых кампаний',actual['headline'])
+        t.assertNotIn('verified_direct_contacts',actual)
+        t.assertIn('0 → 1.25 (+1.25)',outcome['answer'])
+        t.assertEqual(len(rows()[0]),2)
