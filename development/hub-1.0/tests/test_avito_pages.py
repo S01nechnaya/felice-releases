@@ -258,6 +258,9 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         import subprocess
         request = self.seed_comparison()
         self.con.execute("INSERT INTO hub_avito_items VALUES(27,902,'Кухня на заказ в Уфе недорого','active','')")
+        # Both listings lose contacts, so the chosen ID must win a real comparison.
+        for day, contacts in [('2026-11-09',3),('2026-11-10',2),('2026-11-23',2),('2026-11-24',2)]:
+            self.con.execute("UPDATE hub_avito_item_metric_coverage SET metric_value=? WHERE account_id=27 AND item_id=701 AND metric_date=? AND metric_code='contacts'",(contacts,day))
         for day, contacts in [('2026-11-09',4),('2026-11-10',4),('2026-11-23',0),('2026-11-24',1)]:
             for metric,value in [('views',20),('contacts',contacts),('favorites',0)]:
                 self.add_cell(902,day,metric,value)
@@ -274,6 +277,7 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         project = next(p for p in review['priorities'] if p.get('hub1_proposal'))
         self.assertEqual(project['hub1_proposal']['object_id'],'902')
         self.assertIn('8 → 1',project['rationale'])
+        self.assertIn('проверено: 2',project['rationale'])
         metrics = [m['evidence_id'] for m in result['evidence']['metrics']
                    if m['name']=='contacts' and m.get('object_id')=='902']
         self.assertEqual(len(metrics),2)

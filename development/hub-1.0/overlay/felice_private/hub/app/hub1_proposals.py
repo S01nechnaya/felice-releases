@@ -198,7 +198,7 @@ def _avito_contact_comparison(result: dict, scope: dict, object_id: str) -> tupl
                 or value is None or value != value.to_integral_value()
                 or not isinstance(m.get('evidence_id'), str) or not m['evidence_id'].strip()):
             return None
-        values.append(value)
+        values.append(int(value))
         refs.append(m['evidence_id'])
     if len(set(refs)) != 2:
         return None
@@ -245,8 +245,8 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
             observed, key=lambda x: (-x[0], x[1][0]))
         rationale = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
                      f'{before_count} → {after_count} (−{loss}). '
-                     f'Наибольшая наблюдаемая потеря среди {len(observed)} кандидатов с падением '
-                     'и подходящим заголовком; полный рейтинг аккаунта не доказан. '
+                     'Наибольшая наблюдаемая потеря среди кандидатов с падением '
+                     f'и подходящим заголовком (проверено: {len(observed)}); полный рейтинг аккаунта не доказан. '
                      'Падение не доказывает, что его вызвал заголовок. ') + rationale
     elif len(unique) == 1:
         object_id, record, new = unique[0]
