@@ -207,56 +207,79 @@ def _avito_contact_comparison(result: dict, scope: dict, object_id: str) -> tupl
 
 def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = _evidence(result, scope, 'listing')
-    choices: list[tuple[str,dict,str]] = []
+    choices = []
     selected = {str(x) for x in (scope.get('objects') or [])}
+    # A duplicate listing snapshot is not a unique before-state. Keep IDs
+    # exact, even if one of the duplicates is not an eligible candidate.
+    counts: dict[str, int] = {}
+    for r in records:
+        oid = str(r['data'].get('item_id') or r.get('object_id') or '')
+        counts[oid] = counts.get(oid, 0) + 1
     for r in records:
         d = r['data']
         object_id = str(d.get('item_id') or r.get('object_id') or '')
-        if not object_id or (selected and object_id not in selected):
+        if (not object_id or counts[object_id] != 1
+                or str(r.get('object_id') or '') != object_id
+                or (selected and object_id not in selected)):
             continue
         old = _safe_text(d.get('title'), 128)
         if not old or len(old) < 14 or d.get('segment') == 'vacancy':
             continue
+        status = str(d.get('status') or '').strip().lower()
+        comparison = _avito_contact_comparison(result, scope, object_id)
+        # An archived/expired snapshot and a confirmed loss to zero justify a
+        # conditional manual restoration project, not a claim about when or
+        # why the listing stopped. Blocked/removed listings are not candidates.
+        if status in {'old', 'archived'}:
+            if comparison and comparison[0] > 0 and comparison[1] == 0:
+                choices.append((object_id, r, 'restore', None, comparison))
+            continue
+        if status in {'removed', 'blocked', 'deleted', 'closed', 'rejected'}:
+            continue
         new = AVITO_REWRITE.sub(lambda m: m.group(1) + 'Кухни на заказ', old, count=1)
-        if new == old or len(new) > 100:
-            continue
-        # A saved status describes one snapshot, not a transition date.
-        if str(d.get('status') or '').lower() in {'removed', 'blocked', 'deleted', 'closed'}:
-            continue
-        choices.append((object_id, r, new))
-    if not choices:
-        return None
-    # A duplicate listing snapshot is not a unique before-state.
-    unique = [c for c in choices if sum(str(r['data'].get('item_id') or r.get('object_id') or '') == c[0]
-                                        for r in records) == 1]
-    observed = []
-    for c in unique:
-        comparison = _avito_contact_comparison(result, scope, c[0])
-        if comparison and comparison[0] > comparison[1]:
-            observed.append((comparison[0] - comparison[1], c, comparison))
-    rationale = ('В сохранённом названии конкретного объявления употреблено единственное число. '
-                 'Предлагается редакционный вариант с общепринятой формулировкой «Кухни на заказ». '
-                 'Влияние на обращения пока не установлено.')
+        if new != old and len(new) <= 100:
+            choices.append((object_id, r, 'title', new, comparison))
+
+    observed = [c for c in choices if c[4] and c[4][0] > c[4][1]]
     metric_refs = []
+    context = ''
     if observed:
-        # Absolute lost contacts, not an arbitrary item ID. Never claim a
-        # complete ranking of the account: only comparable observed candidates.
-        loss, (object_id, record, new), (before_count, after_count, metric_refs) = min(
-            observed, key=lambda x: (-x[0], x[1][0]))
-        rationale = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
-                     f'{before_count} → {after_count} (−{loss}). '
-                     'Наибольшая наблюдаемая потеря среди кандидатов с падением '
-                     f'и подходящим заголовком (проверено: {len(observed)}); полный рейтинг аккаунта не доказан. '
-                     'Падение не доказывает, что его вызвал заголовок. ') + rationale
-    elif len(unique) == 1:
-        object_id, record, new = unique[0]
-        rationale = ('Единственный наблюдаемый подходящий вариант, без сравнительного ранга. '
-                     + rationale)
+        # Rank across both supported manual project types by measured contact
+        # loss. For equal loss, an availability check precedes copy editing.
+        object_id, record, kind, new, comparison = min(
+            observed, key=lambda c: (-(c[4][0] - c[4][1]), c[2] != 'restore', c[0]))
+        before_count, after_count, metric_refs = comparison
+        loss = before_count - after_count
+        context = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
+                   f'{before_count} → {after_count} (−{loss}). '
+                   'Наибольшая наблюдаемая потеря среди подходящих кандидатов с падением '
+                   f'(проверено: {len(observed)}); полный рейтинг аккаунта не доказан. ')
+    elif len(choices) == 1 and choices[0][2] == 'title':
+        object_id, record, kind, new, _ = choices[0]
+        context = 'Единственный наблюдаемый подходящий вариант, без сравнительного ранга. '
     else:
-        # Several editorial candidates without comparable decline do not
-        # justify an arbitrary supposedly highest-priority object.
         return None
+
+    if kind == 'restore':
+        return _proposal(scope, code='hub1_avito_listing_restore_review', object_id=object_id,
+            title=f'Авито, объявление {object_id}: проверить возможность восстановления размещения',
+            rationale=context + 'Сохранённый статус объявления неактивен. Он не устанавливает дату '
+                      'прекращения размещения или причину потери обращений. Восстановление — '
+                      'условный ручной проект, только если предложение актуально; цена неизвестна.',
+            before={'status': record['data']['status']}, after={'status': 'active'},
+            evidence=[record['evidence_id']] + metric_refs, expected_kpi='account_contacts',
+            pending_checks=['В выбранном аккаунте сверить актуальный статус, категорию и актуальность предложения',
+                            'Проверить причину неактивности, допустимость восстановления и точную стоимость/лимит; без отдельного согласования ничего не оплачивать',
+                            'При отдельном одобрении выполнить вручную; проверить статус и обращения в сопоставимых периодах'],
+            draft=draft)
+
     old = _safe_text(record['data']['title'], 128)
+    rationale = context
+    if metric_refs:
+        rationale += 'Падение не доказывает, что его вызвал заголовок. '
+    rationale += ('В сохранённом названии конкретного объявления употреблено единственное число. '
+                  'Предлагается редакционный вариант с общепринятой формулировкой «Кухни на заказ». '
+                  'Влияние на обращения пока не установлено.')
     return _proposal(scope, code='hub1_avito_title_variant', object_id=object_id,
         title=f'Авито, объявление {object_id}: подготовить вариант заголовка «{new}»',
         rationale=rationale,
