@@ -10,6 +10,59 @@ from hub1_entity30_reader import read_entity30_movements, read_opening_balances,
 from hub1_stock_context import read_stock_context
 
 
+def _lookup_labels(session, table, column, ids, warnings, *, parent=False):
+    """Optional current CRM headings, queried only for already observed IDs."""
+    ids=sorted({str(i) for i in ids if str(i).isascii() and str(i).isdigit() and int(i)>0})
+    result={}
+    if not ids:return result
+    fields=['id',column]+(['parent_item_id'] if parent else [])
+    try:
+        if not set(fields)<=session.columns(table):
+            warnings.add(table+'_heading_unavailable')
+            return result
+        for offset in range(0,len(ids),200):
+            batch=ids[offset:offset+200]
+            rows,cut=session.query('SELECT '+','.join(fields)+' FROM `'+table+'` WHERE id IN ('+
+                ','.join(['%s']*len(batch))+') ORDER BY id',batch,limit=len(batch)+1,
+                label='crm_native_heading_'+table)
+            if cut:
+                warnings.add(table+'_heading_partial')
+                continue
+            for row in rows:
+                name=str(row.get(column) or '').strip()
+                if name:
+                    result[str(row['id'])]=(name,str(row.get('parent_item_id') or ''))
+    except Exception:
+        warnings.add(table+'_heading_unavailable')
+    if len(result)!=len(ids):
+        warnings.add(table+'_heading_incomplete')
+    return result
+
+
+def _enrich_headings(session, native):
+    # After the quantitative reads: optional headings never consume the
+    # budget needed by movements, opening balances, catalog or legacy reader.
+    rows=[row for page in native for row in page.get('movements',[])]
+    warnings=set()
+    categories=_lookup_labels(session,'app_entity_25','field_220',
+        [m.get('category_id') for m in rows],warnings)
+    subcategories=_lookup_labels(session,'app_entity_26','field_224',
+        [m.get('subcategory_id') for m in rows],warnings,parent=True)
+    suppliers=_lookup_labels(session,'app_entity_33','field_329',
+        [m.get('supplier_id') for m in rows if not m.get('supplier_attribution_reason')],warnings)
+    for m in rows:
+        # Never reuse headings from a saved prefix after a new read.
+        m['category_name']=categories.get(str(m.get('category_id')),(None,''))[0]
+        sub=subcategories.get(str(m.get('subcategory_id')))
+        m['subcategory_name']=sub[0] if sub and sub[1]==str(m.get('category_id')) else None
+        if sub and m['subcategory_name'] is None:
+            warnings.add('subcategory_parent_mismatch')
+        m['supplier_name']=suppliers.get(str(m.get('supplier_id')),(None,''))[0] if not m.get('supplier_attribution_reason') else None
+    if warnings:
+        for page in native:
+            page['warnings']=sorted(set(page.get('warnings') or [])|warnings)
+
+
 def attach(readers):
     capability='inventory.movements_saved'
     current=readers.READERS.get(capability)
@@ -47,6 +100,7 @@ def attach(readers):
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
+        _enrich_headings(session,native)
         output=dict(baseline)
         output['hub1_native_entity30']=native
         output['hub1_native_stock_context']=context

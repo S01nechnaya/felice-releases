@@ -239,7 +239,8 @@ def _supplier_receipt_breakdown(rows,complete):
         reason=row.get('supplier_attribution_reason') or (None if supplier else 'invoice_attribution_unavailable')
         if reason:supplier=None
         key=(supplier,reason)
-        g=grouped.setdefault(key,{'supplier_id':supplier,'reason':reason,'receipt_units_observed':Decimal(0),
+        g=grouped.setdefault(key,{'supplier_id':supplier,'supplier_name':row.get('supplier_name') if supplier else None,
+            'reason':reason,'receipt_units_observed':Decimal(0),
             'source_movement_ids':[],'invoice_ids':set(),'unknown_quantity_or_unit_count':0,
             'known_quantity_count':0})
         g['source_movement_ids'].append(row['movement_id'])
@@ -349,6 +350,7 @@ def native_product_warehouse_signals(records,scope,max_signals:int|None=None,*,d
             g=groups.setdefault(key,{'product_id':pid,'product_name':row.get('product_name'),
                 'article':row.get('article'),'unit':row.get('unit'),'warehouse':warehouse,
                 'category_id':row.get('category_id'),'subcategory_id':row.get('subcategory_id'),
+                'category_name':row.get('category_name'),'subcategory_name':row.get('subcategory_name'),
                 'period':period,'records':0,'sale_issue_units_observed':Decimal(0),
                 'transfer_in_units':Decimal(0),'transfer_out_units':Decimal(0),
                 'receipt_units':Decimal(0),'return_units':Decimal(0),'revision_units':Decimal(0),
@@ -504,6 +506,8 @@ def native_group_totals(signals,daily_by_series=None):
             key=(bucket,level,identity,s['unit'])
             g=groups.setdefault(key,{'warehouse':s['warehouse'],'period':period,'level':level,
                 'category_id':category,'subcategory_id':s.get(level) if level=='subcategory_id' else None,
+                'category_name':s.get('category_name'),
+                'subcategory_name':s.get('subcategory_name') if level=='subcategory_id' else None,
                 'unit':s['unit'],'product_ids':[],'movement_ids':set(),
                 **{f:Decimal(0) for f in fields}})
             g['product_ids'].append(s['product_id'])

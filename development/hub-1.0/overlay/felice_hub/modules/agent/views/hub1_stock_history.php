@@ -238,13 +238,13 @@ foreach($hub1Signals as $s)foreach((array)($s['supplier_receipts']??[]) as $p)
 if($hub1SupplierRows):?>
 <details class="felice-management-checks">
 <summary>Поступления по поставщикам · <?php echo count($hub1SupplierRows);?></summary>
-<p class="text-muted">Физический приход по связям движения с накладными CRM (30 → 31/314). Поставщик указан по ID контрагента. Неоднозначные и отсутствующие связи показаны отдельно; одна операция не удваивается из-за нескольких накладных.</p>
+<p class="text-muted">Физический приход по связям движения с накладными CRM (30 → 31/314). Поставщик указан по текущему краткому наименованию контрагента (если доступно) и ID CRM. Неоднозначные и отсутствующие связи показаны отдельно; одна операция не удваивается из-за нескольких накладных.</p>
 <div class="table-responsive"><table class="table table-condensed table-striped">
 <thead><tr><th>Товар</th><th>Склад / период</th><th>Поставщик (ID CRM)</th><th>Приход</th><th>Движения / накладные</th><th>Качество</th></tr></thead><tbody>
 <?php foreach($hub1SupplierRows as [$s,$p]):?>
 <tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?></td>
 <td><?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
-<td><?php echo $hub1Cell($p['supplier_id']??'Не установлен');?></td>
+<td><?php if(!empty($p['supplier_name']))echo $hub1Cell($p['supplier_name']).' (ID '.$hub1Cell($p['supplier_id']??null).')';else echo $hub1Cell($p['supplier_id']??'Не установлен');?></td>
 <td><?php echo $hub1Cell($p['receipt_units_observed']??null);?> <?php echo $hub1Cell($s['unit']??null);?></td>
 <td>№<?php echo $hub1Cell(implode(', ',(array)($p['source_movement_ids']??[])));?> / №<?php echo $hub1Cell(implode(', ',(array)($p['invoice_ids']??[])));?></td>
 <td><?php
@@ -285,10 +285,10 @@ if(!is_array($line))continue;?>
 <?php endif;if($hub1Groups):?>
 <details class="felice-management-checks">
 <summary>Группы и подгруппы по складам · <?php echo count($hub1Groups);?></summary>
-<p class="text-muted">Только товары из выбранной истории движений; единицы измерения не смешиваются. Группы и подгруппы — отдельные разрезы, их не нужно складывать. Прогноз по суммарному дневному расходу выбранных товаров (от 28 дней); перемещения не являются спросом. При неполноте источника, единиц или принадлежности показана лишь наблюдаемая часть, без прогноза.</p>
+<p class="text-muted">Только товары из выбранной истории движений; наименования и принадлежность — текущие данные CRM, не исторические снимки. Единицы измерения не смешиваются. Группы и подгруппы — отдельные разрезы, их не нужно складывать. Прогноз по суммарному дневному расходу выбранных товаров (от 28 дней); перемещения не являются спросом. При неполноте источника, единиц или принадлежности показана лишь наблюдаемая часть, без прогноза.</p>
 <div class="table-responsive"><table class="table table-condensed table-striped"><thead><tr><th>Группа / подгруппа (ID CRM)</th><th>Склад / период</th><th>Ед.</th><th>Расход</th><th>Приход</th><th>Возврат</th><th>Перемещения в / из</th><th>Прогноз 14 / 30 дней по группе</th><th>Проверка прогноза</th><th>Качество</th></tr></thead><tbody>
 <?php foreach($hub1Groups as $g):?>
-<tr><td><?php echo $hub1Cell($g['category_id']??null);?> / <?php echo $hub1Cell($g['subcategory_id']??null);?></td>
+<tr><td><?php if(!empty($g['category_name']))echo $hub1Cell($g['category_name']).' (ID '.$hub1Cell($g['category_id']??null).')';else echo $hub1Cell($g['category_id']??null);?> / <?php if(!empty($g['subcategory_name']))echo $hub1Cell($g['subcategory_name']).' (ID '.$hub1Cell($g['subcategory_id']??null).')';else echo $hub1Cell($g['subcategory_id']??null);?></td>
 <td><?php echo $hub1Cell($g['warehouse']??null);?> · <?php echo $hub1Cell($g['period']['from']??null);?> — <?php echo $hub1Cell($g['period']['to']??null);?></td><td><?php echo $hub1Cell($g['unit']??null);?></td>
 <td><?php echo $hub1Cell($g['sale_issue_units_observed']??null);?></td><td><?php echo $hub1Cell($g['receipt_units']??null);?></td><td><?php echo $hub1Cell($g['return_units']??null);?></td>
 <td><?php echo $hub1Cell($g['transfer_in_units']??null);?> / <?php echo $hub1Cell($g['transfer_out_units']??null);?></td>

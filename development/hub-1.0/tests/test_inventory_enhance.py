@@ -427,6 +427,37 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(signals['Радуга']['supplier_receipts'][0]['receipt_units_observed'],'11')
         self.assertTrue(signals['Радуга']['supplier_receipts'][0]['complete_supplier_breakdown'])
 
+    def _heading_fixture(self):
+        self.db.con.executescript("""
+            CREATE TABLE app_entity_25(id INTEGER PRIMARY KEY,field_220 TEXT);
+            CREATE TABLE app_entity_26(id INTEGER PRIMARY KEY,parent_item_id INTEGER,field_224 TEXT);
+            CREATE TABLE app_entity_33(id INTEGER PRIMARY KEY,field_329 TEXT);
+            INSERT INTO app_entity_25 VALUES(25,'Группа <тест>');
+            INSERT INTO app_entity_26 VALUES(26,25,'Подгруппа тест');
+            INSERT INTO app_entity_33 VALUES(91,'Поставщик тест'),(92,'Другой поставщик');
+        """)
+
+    def test_current_headings_preserve_native_ids_and_quantity(self):
+        sc=self._supplier_fixture()
+        self._heading_fixture()
+        before=enhance_inventory(self.old,context(self.db,sc))
+        g=next(g for g in before['hub1_native_group_totals'] if g['subcategory_id']=='26')
+        self.assertEqual((g['category_id'],g['category_name'],g['subcategory_name']),
+                         ('25','Группа <тест>','Подгруппа тест'))
+        signals={s['warehouse']:s for s in before['hub1_native_product_warehouse_signals']}
+        known={x['supplier_id']:x for x in signals['ЮГ']['supplier_receipts'] if x['supplier_id']}
+        self.assertEqual((known['91']['supplier_name'],known['91']['receipt_units_observed']),('Поставщик тест','8'))
+        self.assertTrue(all(x['supplier_name'] is None for x in signals['ЮГ']['supplier_receipts'] if not x['supplier_id']))
+        self.db.con.execute('UPDATE app_entity_26 SET parent_item_id=99 WHERE id=26')
+        self.db.con.execute('DELETE FROM app_entity_33 WHERE id=91')
+        after=enhance_inventory(self.old,context(self.db,sc))
+        g=next(g for g in after['hub1_native_group_totals'] if g['subcategory_id']=='26')
+        self.assertIsNone(g['subcategory_name'])
+        known={x['supplier_id']:x for s in after['hub1_native_product_warehouse_signals']
+               if s['warehouse']=='ЮГ' for x in s['supplier_receipts'] if x['supplier_id']}
+        self.assertIsNone(known['91']['supplier_name'])
+        self.assertEqual(known['91']['receipt_units_observed'],'8')
+
     def test_supplier_missing_invoice_and_bad_quantity_are_not_zero(self):
         sc=self._supplier_fixture()
         self.db.con.execute("DELETE FROM app_entity_31 WHERE id=802")
@@ -662,6 +693,7 @@ class ManagementTests(unittest.TestCase):
         self.db.con.executescript("CREATE TABLE app_entity_31(id INTEGER PRIMARY KEY,field_314 TEXT,field_306 TEXT);"
                                    "INSERT INTO app_entity_31 VALUES(801,'91','101');")
         self.db.link(64,801)
+        self._heading_fixture()
         sc=scope('2026-09-01','2026-11-02')
         ctx=context(self.db,sc)
         review=attach_review(enhance_inventory(self.old,ctx),ctx)
@@ -676,7 +708,7 @@ class ManagementTests(unittest.TestCase):
         for expected in ('<th>ABC</th>','A · 100.00%','X · 9 нед.','9.00','10.00 / 42.00',
                          '25.00% (№64 → №65)','Группы и подгруппы по складам','Полная выбранная история',
                          'Прогноз 14 / 30 дней по группе','<td>28.00 / 60.00</td>',
-                         'Поступления по поставщикам','<td>91</td>','№64 / №801','Нет связи с накладной',
+                         'Поступления по поставщикам','Поставщик тест (ID 91)','Группа &lt;тест&gt; (ID 25)','Подгруппа тест (ID 26)','№64 / №801','Нет связи с накладной',
                          'Открытые закупочные заявки по товарам','Подтверждено (план)','25 шт',
                          'Нет фактического количества получения по строке закупки','02.01.2027',
                          'Нулевой запас, возможный избыток и всплески расхода','Положительный остаток','0.00 / 0.00',
