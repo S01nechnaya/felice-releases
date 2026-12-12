@@ -552,6 +552,63 @@ INSERT INTO hub_avito_items VALUES(28,999,'Кухня другого аккау�
         self.assertNotIn('hub1_direct_execute_confirm',rendered.stdout)
 
 
+    def test_native_promotion_quote_reads_account_charge_and_renders_manual_project(self):
+        import agent_management as management
+        import subprocess
+        request = self.seed_comparison()
+        self.con.execute("UPDATE hub_avito_items SET title='Кухни на заказ в Уфе' WHERE account_id=27")
+        for day, contacts in [('2026-11-09',4),('2026-11-10',4),('2026-11-23',0),('2026-11-24',1)]:
+            self.con.execute("UPDATE hub_avito_item_metric_coverage SET metric_value=? WHERE account_id=27 AND item_id=701 AND metric_date=? AND metric_code='contacts'",(contacts,day))
+        self.con.executescript("""
+CREATE TABLE hub_avito_spend_detail_daily(account_id INTEGER,metric_date TEXT,category_code TEXT,
+ service_slug TEXT,amount NUMERIC,source_run_id INTEGER,verified_at TEXT);
+INSERT INTO hub_avito_spend_detail_daily VALUES(27,'2026-11-24','promotion','',200,42,'2026-11-25');
+INSERT INTO hub_avito_spend_detail_daily VALUES(27,'2026-11-24','promotion','synthetic-service',125.5,42,'2026-11-25');
+INSERT INTO hub_avito_spend_detail_daily VALUES(28,'2026-11-24','promotion','foreign-service',1000,42,'2026-11-25');
+""")
+        actor = management._issue_digest_principal(
+            {'enabled':1,'capability':'analytics_reports','autonomy_level':1,
+             'require_approval':0,'constraints_json':{'management_domains':['avito']}},
+            [{'id':27,'source_code':'avito','external_id':'synthetic-selected'}])
+        normalized = management.scope_for_request(request)
+        before = self.con.total_changes
+        result = management.run_management(self.con,request,'Почему изменилось число обращений Авито?',
+            actor,{},context={'no_state_save':True,'budget':{'max_rows':200,'max_queries':80,'per_query_rows':20}})
+        self.assertEqual(self.con.total_changes,before)
+        self.assertEqual(result['validation_errors'],[],result.get('answer'))
+        self.assertEqual(management.validate_execution(result,normalized,'service:management_digest'),[])
+        review = result['strategy_review']
+        project = next(p for p in review['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(project['code'],'hub1_avito_promotion_quote_review')
+        descriptor = project['hub1_proposal']
+        self.assertEqual(descriptor['object_id'],'701')
+        self.assertEqual(descriptor['before']['observed_account_charge']['service_slug'],'synthetic-service')
+        self.assertEqual(float(descriptor['before']['observed_account_charge']['amount_rub']),125.5)
+        self.assertIsNone(descriptor['after']['new_cost_rub'])
+        self.assertIsNone(descriptor['after']['max_cost_rub'])
+        self.assertIn('8 → 1',project['rationale'])
+        self.assertIn('13 → 58',result['answer'])
+        charge = next(r for r in result['evidence']['records'] if r.get('kind')=='service_charge'
+                      and r['data']['service_slug']=='synthetic-service')
+        self.assertIn(charge['evidence_id'],descriptor['evidence_refs'])
+        self.assertTrue(all(r['account_id']==27 for r in result['evidence']['records']))
+        case={'scope':normalized,'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        intent=Path(CANDIDATE)/'felice_hub/classes/hub_v100/execution_intent.php'
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_project_cards.php'
+        rendered=subprocess.run(['php','-r',
+            'function felice080_e($s){return htmlspecialchars((string)$s,ENT_QUOTES,"UTF-8");}'
+            'require_once $argv[1];require_once $argv[2];'
+            '$mc=json_decode(stream_get_contents(STDIN),true);$mc["id"]=1;$jobId=1;'
+            '$projects=felice_hub1_case_projects($mc);if(count($projects)!==1)exit(7);'
+            'if(FeliceHub1ExecutionIntent::change(reset($projects))!==null)exit(8);require $argv[3];',
+            str(php),str(intent),str(view)],input=json.dumps(case,ensure_ascii=False),
+            text=True,capture_output=True,check=True)
+        self.assertIn('synthetic-service',rendered.stdout)
+        self.assertIn('Стоимость нового подключения неизвестна',rendered.stdout)
+        self.assertIn('не относится к объявлению',rendered.stdout)
+        self.assertNotIn('hub1_direct_execute_confirm',rendered.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

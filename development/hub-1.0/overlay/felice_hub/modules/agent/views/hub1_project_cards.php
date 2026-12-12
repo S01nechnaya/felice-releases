@@ -71,6 +71,17 @@ if($hub1Projects):
         $hub1Before='Неактивно (сохранённый статус: '.$hub1Project['before']['status'].')';
         $hub1After='Активно — только после проверки и отдельного решения';
     }
+    $hub1PromotionQuote=$hub1Project['source']==='avito'&&
+        ($hub1Project['after']['proposal_to_prepare']??null)==='promotion_quote'&&
+        is_array($hub1Project['before']['observed_account_charge']??null);
+    if($hub1PromotionQuote){
+        $charge=$hub1Project['before']['observed_account_charge'];
+        $service=(string)($charge['service_slug']??'');
+        $hub1Before='Списание по аккаунту '.(string)($charge['date']??'').': '.
+            (string)($charge['amount_rub']??'').' ₽; '.($service!==''?$service:'категория продвижения').
+            '. Списание не относится к объявлению как доказанная стоимость. Текущая услуга неизвестна.';
+        $hub1After='Подготовить ручную проверку применимости услуги, текущих подключений и цены. Стоимость нового подключения неизвестна; лимит не согласован.';
+    }
     if($hub1Project['source']==='yandex_direct'&&is_array($hub1Project['before']['negative_keywords']??null)&&is_array($hub1Project['after']['negative_keywords']??null)){
         $hub1Before='Минус-фраз сейчас: '.count($hub1Project['before']['negative_keywords']);
         $hub1Diff=array_values(array_diff($hub1Project['after']['negative_keywords'],$hub1Project['before']['negative_keywords']));
@@ -91,6 +102,7 @@ if($hub1Projects):
    <div><strong>Предлагается</strong><pre><?php echo felice080_e((string)$hub1After); ?></pre></div>
   </div>
   <?php if($hub1ManualRestore):?><p class="text-muted">Ручной проект. Сверьте актуальность объявления, причину неактивности, допустимость восстановления и стоимость. Без отдельного решения размещение и оплата не выполняются.</p><?php endif;?>
+  <?php if($hub1PromotionQuote):?><p class="text-muted">Ручной проект. Получить актуальную цену, срок и лимит. Ничего не подключается и не оплачивается; отдельное согласование точного действия обязательно.</p><?php endif;?>
   <?php if($hub1CrossReview):?><p class="text-muted"><?php echo felice080_e((string)($hub1Project['ranking_basis']['risk_note']??''));?> <?php echo felice080_e((string)($hub1Project['ranking_basis']['cost_note']??''));?></p><?php endif;?>
   <small>Показатель: <?php echo felice080_e($hub1Project['expected_kpi']?:'по результатам проверки'); ?>. Основания: <?php echo felice080_e(implode(', ',array_slice($hub1Project['evidence_refs'],0,8))); ?>.</small>
   <p class="text-muted" data-hub1-approved-state<?php if($hub1Status!=='approved_for_preparation'):?> hidden<?php endif;?>><strong>Предложение согласовано.</strong> Применение конкретного изменения подтверждается отдельно.</p>

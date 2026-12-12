@@ -212,6 +212,76 @@ class ProposalsTests(unittest.TestCase):
         self.assertEqual(got['code'],'hub1_avito_title_variant')
         self.assertEqual(got['hub1_proposal']['object_id'],'902')
 
+    def _promotion_case(self):
+        r = self._compared_avito()
+        r['evidence']['records'][1] = avito(title='Кухни на заказ в Уфе', oid='902', id='listing-902')
+        charge = record('service_charge','avito','hub_avito_spend_detail_daily',oid=None,id='charge-1',
+            metric_date='2026-11-24',category_code='promotion',service_slug='synthetic-service',
+            amount='125.50',breakdown='service',account_day_proof_matched=True,
+            item_attribution_verified=False,temporal_kind='charge_date')
+        charge['period'] = {'from':'2026-11-24','to':'2026-11-24'}
+        r['evidence']['records'].append(charge)
+        return r
+
+    def test_promotion_quote_is_bound_to_loss_and_separate_historical_account_charge(self):
+        r = self._promotion_case()
+        priority = h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        p = priority['hub1_proposal']
+        self.assertEqual(priority['code'],'hub1_avito_promotion_quote_review')
+        self.assertEqual(p['object_id'],'902')
+        self.assertEqual(p['before']['observed_account_charge']['amount_rub'],'125.50')
+        self.assertIsNone(p['before']['promotion_status'])
+        self.assertIsNone(p['after']['new_cost_rub'])
+        self.assertIsNone(p['after']['max_cost_rub'])
+        self.assertEqual(p['after']['service_slug'],'synthetic-service')
+        self.assertEqual(p['evidence_refs'],['charge-1','listing-902','metric-902-0','metric-902-1'])
+        self.assertIn('8 → 1',priority['rationale'])
+        self.assertIn('не стоимость продвижения этого объявления',priority['rationale'])
+        self.assertFalse(p['can_execute'])
+        self.assertFalse(p['external_writes_performed'])
+
+    def test_promotion_quote_rejects_bad_charge_and_never_uses_absence_as_zero(self):
+        for mode in ('foreign','partial','duplicate','zero','negative','unknown','other_category',
+                     'attributed','event','outside','bad_slug','selected','no_loss','inactive'):
+            with self.subTest(mode=mode):
+                r = self._promotion_case()
+                charge = r['evidence']['records'][-1]
+                data = charge['data']
+                if mode == 'foreign': charge['account_external_id'] = 'foreign'
+                elif mode == 'partial': data['account_day_proof_matched'] = False
+                elif mode == 'duplicate': r['evidence']['records'].append(dict(charge,evidence_id='duplicate'))
+                elif mode == 'zero': data['amount'] = 0
+                elif mode == 'negative': data['amount'] = -5
+                elif mode == 'unknown': data['amount'] = None
+                elif mode == 'other_category': data['category_code'] = 'presence'
+                elif mode == 'attributed': data['item_attribution_verified'] = True
+                elif mode == 'event': data['temporal_kind'] = 'dated_source_event'
+                elif mode == 'outside': data['metric_date'] = '2026-11-10'
+                elif mode == 'bad_slug': data['service_slug'] = '<bad>'
+                elif mode == 'selected': r['execution']['request_scope']['objects'] = ['101']
+                elif mode == 'no_loss': r['evidence']['metrics'][3]['value'] = 8
+                elif mode == 'inactive': r['evidence']['records'][1]['data']['status'] = 'blocked'
+                got = h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+                self.assertEqual(got['code'],'hub1_avito_title_variant')
+                self.assertEqual(got['hub1_proposal']['object_id'],'101')
+
+    def test_promotion_category_and_service_views_are_not_added(self):
+        r = self._promotion_case()
+        from copy import deepcopy
+        category = deepcopy(r['evidence']['records'][-1])
+        category['evidence_id'] = 'category'
+        category['data'].update(service_slug='',breakdown='category',amount='500')
+        r['evidence']['records'].append(category)
+        p = h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['before']['observed_account_charge']['amount_rub'],'125.50')
+        self.assertNotIn('category',p['evidence_refs'])
+        # With category only, no fictitious service or tariff is invented.
+        r['evidence']['records'].pop(-2)
+        p = h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal']
+        self.assertEqual(p['before']['observed_account_charge']['amount_rub'],'500')
+        self.assertIsNone(p['after']['service_slug'])
+        self.assertIsNone(p['after']['new_cost_rub'])
+
     def test_direct_is_exact_campaign_with_config_diff(self):
         r=result('direct',[direct(),binding(),settings()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)

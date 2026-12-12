@@ -18,6 +18,7 @@ from typing import Any, Mapping
 SCHEMA = 'felice.hub.proposal_draft.v1'
 TRUSTED_PROVENANCE = {
     'listing': 'hub_avito_items',
+    'service_charge': 'hub_avito_spend_detail_daily',
     'search_query': 'hub_yandex_search_query_daily',
     'site_binding': 'hub_yandex_metrica_counters',
     'campaign_settings_snapshot': 'hub_yandex_campaign_settings',
@@ -205,9 +206,64 @@ def _avito_contact_comparison(result: dict, scope: dict, object_id: str) -> tupl
     return values[0], values[1], refs
 
 
+def _avito_observed_promotion(result: dict, scope: dict) -> tuple | None:
+    """One observed account-level charge in the later comparison window.
+
+    Never sum category and service views, infer item attribution, infer dates of
+    activation, or use a historical debit as a quote for a new service.
+    """
+    periods = scope.get('periods') or []
+    if len(periods) != 2 or not all(isinstance(p, dict) for p in periods):
+        return None
+    try:
+        late = max(periods, key=lambda p: p['from'])
+        start, end = date.fromisoformat(late['from']), date.fromisoformat(late['to'])
+    except (ValueError, KeyError, TypeError):
+        return None
+    groups = {}
+    for record in _evidence(result, scope, 'service_charge'):
+        data = record['data']
+        if data.get('category_code') != 'promotion' or record.get('object_id') not in (None, ''):
+            continue
+        day = data.get('metric_date')
+        slug = data.get('service_slug') or ''
+        if not isinstance(day, str) or not isinstance(slug, str):
+            continue
+        try:
+            when = date.fromisoformat(day)
+        except ValueError:
+            continue
+        if not start <= when <= end or day != when.isoformat():
+            continue
+        if slug and not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}', slug):
+            continue
+        if record.get('period') != {'from': day, 'to': day}:
+            continue
+        groups.setdefault((day, slug), []).append(record)
+    eligible = []
+    for (day, slug), rows in groups.items():
+        if len(rows) != 1:
+            continue
+        record = rows[0]
+        data = record['data']
+        amount = _decimal(data.get('amount'))
+        if (amount is None or amount <= 0 or data.get('account_day_proof_matched') is not True
+                or data.get('item_attribution_verified') is not False
+                or data.get('temporal_kind') != 'charge_date'
+                or data.get('breakdown') != ('service' if slug else 'category')):
+            continue
+        eligible.append((day, slug, amount, record))
+    if not eligible:
+        return None
+    # Prefer a named service over the category total; select one observed row,
+    # not a purported complete period total or an optimal service.
+    return max(eligible, key=lambda row: (bool(row[1]), row[0], row[2], row[1]))
+
+
 def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = _evidence(result, scope, 'listing')
     choices = []
+    promotion = _avito_observed_promotion(result, scope)
     selected = {str(x) for x in (scope.get('objects') or [])}
     # A duplicate listing snapshot is not a unique before-state. Keep IDs
     # exact, even if one of the duplicates is not an eligible candidate.
@@ -239,15 +295,17 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         new = AVITO_REWRITE.sub(lambda m: m.group(1) + 'Кухни на заказ', old, count=1)
         if new != old and len(new) <= 100:
             choices.append((object_id, r, 'title', new, comparison))
+        elif (status == 'active' and promotion and comparison and comparison[0] > comparison[1]):
+            choices.append((object_id, r, 'promotion', None, comparison))
 
     observed = [c for c in choices if c[4] and c[4][0] > c[4][1]]
     metric_refs = []
     context = ''
     if observed:
-        # Rank across both supported manual project types by measured contact
-        # loss. For equal loss, an availability check precedes copy editing.
+        # Rank the manual alternatives by measured contact loss. For equal
+        # loss prefer availability, then the no-paid-service copy edit.
         object_id, record, kind, new, comparison = min(
-            observed, key=lambda c: (-(c[4][0] - c[4][1]), c[2] != 'restore', c[0]))
+            observed, key=lambda c: (-(c[4][0] - c[4][1]), {'restore': 0, 'title': 1, 'promotion': 2}[c[2]], c[0]))
         before_count, after_count, metric_refs = comparison
         loss = before_count - after_count
         context = (f'В двух сопоставимых периодах подтверждены обращения объявления: '
@@ -271,6 +329,29 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
             pending_checks=['В выбранном аккаунте сверить актуальный статус, категорию и актуальность предложения',
                             'Проверить причину неактивности, допустимость восстановления и точную стоимость/лимит; без отдельного согласования ничего не оплачивать',
                             'При отдельном одобрении выполнить вручную; проверить статус и обращения в сопоставимых периодах'],
+            draft=draft)
+
+    if kind == 'promotion':
+        day, slug, amount, charge = promotion
+        observed_charge = {'date': day, 'category': 'promotion', 'service_slug': slug or None,
+                           'amount_rub': format(amount, 'f')}
+        service = f'услуга {slug}' if slug else 'категория продвижения'
+        return _proposal(scope, code='hub1_avito_promotion_quote_review', object_id=object_id,
+            title=f'Авито, объявление {object_id}: подготовить вариант продвижения без подключения',
+            rationale=context + f'В аккаунте сохранено списание {day}: {service}, '
+                      f'{format(amount, "f")} ₽. Это отдельное историческое списание аккаунта, '
+                      'не стоимость продвижения этого объявления и не доказательство эффекта услуги. '
+                      'Текущая услуга, цена нового подключения и лимит неизвестны. '
+                      'Предлагается ручной проект проверки применимости и цены, без подключения.',
+            before={'status': record['data']['status'], 'promotion_status': None,
+                    'observed_account_charge': observed_charge},
+            after={'proposal_to_prepare': 'promotion_quote', 'service_slug': slug or None,
+                   'promotion_status': None, 'new_cost_rub': None, 'max_cost_rub': None},
+            evidence=[record['evidence_id'], charge['evidence_id']] + metric_refs,
+            expected_kpi='account_contacts',
+            pending_checks=['В выбранном аккаунте проверить актуальность объявления и уже подключённые услуги',
+                            'Проверить применимость указанной услуги или подобрать вариант по категории, получить цену, срок и лимит',
+                            'Не подключать и не оплачивать без отдельного согласования точного действия; сравнить обращения за сопоставимые периоды'],
             draft=draft)
 
     old = _safe_text(record['data']['title'], 128)
