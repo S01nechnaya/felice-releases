@@ -152,6 +152,20 @@ if($hub1Projects):
         $hub1After='Ручная проверка срабатывания цели '.$hub1Project['before']['goal_id'].
             ' на kitchen.felice.ru: сверить условие и проверить событие без рабочей заявки. Настройки не изменяются.';
     }
+    $hub1AdTextReview=$hub1ManualDirect&&
+        ($hub1Project['after']['new_variant_not_existing_ad']??null)===true&&
+        is_string($hub1Project['before']['adgroup_id']??null)&&
+        ($hub1Project['after']['adgroup_id']??null)===$hub1Project['before']['adgroup_id']&&
+        is_string($hub1Project['after']['draft_title']??null)&&is_string($hub1Project['after']['draft_text']??null);
+    if($hub1AdTextReview){
+        $hub1Before='Группа '.$hub1Project['before']['adgroup_id'].', сохранённая строка '.
+            ($hub1Project['before']['observed_day']??'').': «'.($hub1Project['before']['observed_query']??'').'». '.
+            ($hub1Project['before']['observed_clicks']??'').' кликов, '.
+            ($hub1Project['before']['observed_spend_rub']??'').' ₽, 0 рекламных конверсий. '.
+            'Текущий ID объявления и текст неизвестны.';
+        $hub1After="Ручной черновик нового варианта, не замена объявления.\nЗаголовок: ".
+            $hub1Project['after']['draft_title']."\nТекст: ".$hub1Project['after']['draft_text'];
+    }
     // Do not hide existing exclusions or describe a replacement/removal as
     // an append. The administrator must see the actual full proposed diff.
     $hub1DirectNegatives=$hub1Project['source']==='yandex_direct'&&

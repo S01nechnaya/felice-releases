@@ -144,12 +144,14 @@ def _project_risk_and_cost(project):
             {'strategy_type_to_review','manual_review_only'},
             {'presence_region_id_to_review','presence_region_name_to_review','configured_targeting_region_ids','manual_review_only'},
             {'counter_id','goal_id','test_goal_trigger','manual_review_only','configured_trigger'},
+            {'adgroup_id','draft_title','draft_text','manual_review_only','new_variant_not_existing_ad'},
         )
         if (project.get('source') == 'yandex_direct'
                 and after.get('manual_review_only') is True
                 and set(after) in manual_shapes
                 and all(after.get(key) is None for key in
                         ('configured_budget_rub','configured_targeting_region_ids','configured_trigger'))
+                and ('new_variant_not_existing_ad' not in after or after['new_variant_not_existing_ad'] is True)
                 and project.get('can_execute') is False):
             return (3, 1, 'manual_comparison_only',
                     'Ручная проверка или сравнение сохранённых фактов; изменение настроек не разрешено.',

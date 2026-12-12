@@ -172,6 +172,8 @@ class CrossInventoryTests(unittest.TestCase):
              'configured_targeting_region_ids':None,'manual_review_only':True},
             {'counter_id':'701','goal_id':'16','test_goal_trigger':True,
              'manual_review_only':True,'configured_trigger':None},
+            {'adgroup_id':'601','draft_title':'Кухни на заказ','draft_text':'Узнайте условия',
+             'manual_review_only':True,'new_variant_not_existing_ad':True},
         ]
         for after in cases:
             with self.subTest(after=after):

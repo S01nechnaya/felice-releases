@@ -177,6 +177,16 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
         "    from hub1_yandex_import import project_campaign_budget\n"
         "    rows = [project_campaign_budget(r) for r in rows]\n" + tail, 1)
     code = code[:start] + body + code[end:]
+    # The existing query collector already persists group ID/name. Expose
+    # those exact fields through the same bounded, account-scoped reader.
+    start = code.index('\ndef direct_queries(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    old = "SELECT metric_date,row_hash,campaign_external_id,campaign_name,query_text,"
+    if body.count(old)!=1:
+        raise RuntimeError('Published Direct query group projection changed')
+    body = body.replace(old, "SELECT metric_date,row_hash,campaign_external_id,campaign_name,adgroup_external_id,adgroup_name,query_text,", 1)
+    code = code[:start] + body + code[end:]
     # A saved observation can enclose an entire selected window without
     # either endpoint falling inside it. Select intervals by overlap, not
     # endpoint membership. Source start dates remain separate evidence.

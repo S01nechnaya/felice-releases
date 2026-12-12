@@ -87,6 +87,9 @@ def verify_yandex_import_lifecycle(t):
                 f'{b}\t501\t15\t3\t30.50\t'+('--' if state['bad_direct'] else '1.25')+'\n')
     def queries(token,login,a,b):
         calls.append(('queries',a,b))
+        if state.get('text_review'):
+            return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tAdGroupId\tAdGroupName\tQuery\tMatchedKeyword\tMatchType\tCampaignName\n'
+                    f'{a}\t501\t3\t1\t5.50\t0\t601\tКухни\tкухни на заказ\tкухни на заказ\tEXACT\tКухни на заказ — поиск\n')
         return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tAdGroupId\tQuery\tMatchedKeyword\tMatchType\tCampaignName\n'
                 f'{a}\t501\t3\t1\t5.50\t'+('--' if state['bad_query'] else '0.5')+'\t601\tпетли для мебели купить\tкухни на заказ\tEXACT\tКухни на заказ — поиск\n')
     def metrica(method,url,headers):
@@ -655,6 +658,63 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual(rows(),before_goal)
         state['goal_drop']=False
         worker.sync_yandex_metrica_live(con,77,date_from=a,date_to=b)
+        # Reuse the same native query report and actual group fields. The
+        # report has no ad ID or text: the card is a new manual variant.
+        state['text_review']=True
+        worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        text_request=dict(request,objects=['501'],periods=[{'from':a,'to':a}])
+        text_scope=management.scope_for_request(text_request)
+        before_text=rows()
+        checkpoint=t.start_job(100)
+        text_review=management.run_management(con,dict(text_request,no_state_save=False),
+            'Подготовь вариант текста для группы кампании 501.',actor,{},
+            context={'budget':{'max_rows':500,'max_queries':45,'per_query_rows':200}},checkpoint=checkpoint)
+        t.assertEqual(text_review['validation_errors'],[],text_review.get('answer'))
+        t.assertEqual(management.validate_execution(text_review,text_scope,1),[])
+        t.finish_job(100)
+        draft=next((x for x in text_review['strategy_review']['priorities']
+                    if x.get('code')=='hub1_direct_ad_text_variant'),None)
+        t.assertIsNotNone(draft,text_review['evidence']['records'])
+        td=draft['hub1_proposal']
+        t.assertEqual(td['before']['adgroup_id'],'601')
+        t.assertEqual(td['before']['observed_query'],'кухни на заказ')
+        t.assertIsNone(td['before']['current_ad_id'])
+        t.assertIsNone(td['before']['current_text'])
+        t.assertTrue(td['after']['new_variant_not_existing_ad'])
+        t.assertFalse(td['can_execute'])
+        case=cases.save_analysis(con,1,100,text_review,{'mode':'saved_only'})
+        jid=101
+        t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                  (jid,json.dumps({'text':'Продолжи анализ Директа','case_id':case['id'],
+                                   'actor_context':actor},ensure_ascii=False)))
+        with patch.object(worker,'_interpret_question_impl',return_value={
+                'skill':'unknown','intent':'management_insight','needs_clarification':False}), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            t.assertEqual(worker.process_jobs(con),1)
+        job=t.job(jid)
+        t.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        t.assertTrue(payload['answer_validation']['publishable'])
+        t.assertEqual(management.validate_execution(payload['management_run'],text_scope,1),[])
+        stored=next(x['hub1_proposal'] for x in payload['management_run']['strategy_review']['priorities']
+                    if x.get('code')=='hub1_direct_ad_text_variant')
+        t.assertEqual(stored['proposal_id'],td['proposal_id'])
+        t.assertEqual(stored['after'],td['after'])
+        page=render(1)
+        t.assertIn('Группа 601, сохранённая строка',page)
+        t.assertIn('Текущий ID объявления и текст неизвестны',page)
+        t.assertIn('Ручной черновик нового варианта, не замена объявления',page)
+        t.assertIn('Кухни на заказ — обсудим проект',page)
+        t.assertIn('Расскажите о размерах и пожеланиях',page)
+        t.assertNotIn('data-hub1-execute-confirm',page)
+        t.assertNotIn('data-hub1-execution-state',page)
+        t.assertEqual(render(2),'')
+        t.assertEqual(rows(),before_text)
+        state['text_review']=False
         # Removing the selected site's binding must suppress the proposed
         # exclusion, not suppress the independent saved advertising data.
         t.execute("UPDATE hub_yandex_metrica_counters SET site='other.example' WHERE account_id=77 AND counter_id=701")

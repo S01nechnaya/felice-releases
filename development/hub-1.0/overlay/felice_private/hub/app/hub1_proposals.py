@@ -792,6 +792,79 @@ def _direct_goal_candidate(result: dict, scope: dict, site: dict,
         draft=draft)
 
 
+def _direct_ad_text_candidate(result: dict, scope: dict, site: dict,
+                              settings: dict, draft=None) -> dict | None:
+    """Prepare a new manual text variant for a known group, never edit an ad.
+
+    The native query report has group identity, keyword and query observations,
+    not existing ad text or ad ID. One row can ground a variant for review,
+    not a diagnosis of the whole group's copy or a predicted result.
+    """
+    from collections import Counter
+    order_intent = re.compile(r'(?iu)(?:кухн(?:я|и|ю)\s+на\s+заказ|заказать\s+кухню|изготовление\s+кухни)')
+    uncertain_intent = re.compile(r'(?iu)(?:бесплатн|б/у|своими\s+руками|ремонт|ваканс|б\s+у\b)')
+    records = _evidence(result, scope, 'search_query')
+    ref_counts = Counter(r['evidence_id'] for r in records)
+    candidates = []
+    selected = {str(x) for x in (scope.get('objects') or [])}
+    for rec in records:
+        data = rec['data']
+        cid = str(data.get('campaign_external_id') or '')
+        gid = str(data.get('adgroup_external_id') or '')
+        if (not all(re.fullmatch(r'[1-9][0-9]{0,19}', v) for v in (cid,gid))
+                or str(rec.get('object_id')) != cid
+                or (selected and cid not in selected)
+                or ref_counts[rec['evidence_id']] != 1
+                or not _on_requested_days(rec,scope)):
+            continue
+        saved = settings.get(cid,[])
+        if (len(saved)!=1 or str(saved[0].get('object_id'))!=cid
+                or saved[0]['data'].get('state')!='ON'
+                or not KITCHEN_CAMPAIGN.search(_safe_text(saved[0]['data'].get('campaign_name'),160))
+                or not KITCHEN_CAMPAIGN.search(_safe_text(data.get('campaign_name'),160))):
+            continue
+        query, keyword = data.get('query_text'), data.get('matched_keyword')
+        if any(not isinstance(v,str) or not v.strip() or len(v.strip())>160
+               or any(ord(c)<32 for c in v) for v in (query,keyword)):
+            continue
+        query,keyword=query.strip(),keyword.strip()
+        if any(not order_intent.search(v) or UNWANTED_FITTINGS.search(v)
+               or uncertain_intent.search(v) for v in (query,keyword)):
+            continue
+        clicks,spend,conversions=(_decimal(data.get(k)) for k in ('clicks','spend','conversions'))
+        if (clicks is None or clicks<=0 or clicks!=clicks.to_integral_value()
+                or spend is None or spend<=0 or conversions!=Decimal(0)):
+            continue
+        refs=[site['evidence_id'],saved[0]['evidence_id'],rec['evidence_id']]
+        if len(set(refs))!=3:
+            continue
+        candidates.append((spend,clicks,cid,gid,query,keyword,rec,refs))
+    if not candidates:
+        return None
+    spend,clicks,cid,gid,query,keyword,rec,refs=sorted(
+        candidates,key=lambda v:(-v[0],-v[1],v[2],v[3],v[4],v[6]['evidence_id']))[0]
+    observed_day=str(rec['data']['metric_date'])[:10]
+    return _proposal(scope,code='hub1_direct_ad_text_variant',object_id=cid,
+        title=f'Директ, кампания {cid}, группа {gid}: подготовить вариант текста для кухни на заказ',
+        rationale=(f'В сохранённой строке {observed_day} группы {gid} запрос «{query}» '
+                   f'и ключ «{keyword}» отражают интерес к кухне на заказ: '
+                   f'{int(clicks)} кликов, {spend:f} ₽, 0 рекламных конверсий. '
+                   'Это не полный итог группы, не подтверждённые обращения и не доказательство плохого текста. '
+                   'Текущие объявления не прочитаны; предлагается только новый вариант для ручного сравнения.'),
+        before={'adgroup_id':gid,'observed_day':observed_day,'observed_query':query,
+                'matched_keyword':keyword,'observed_clicks':int(clicks),
+                'observed_spend_rub':format(spend,'f'),'observed_conversions':0,
+                'current_ad_id':None,'current_title':None,'current_text':None},
+        after={'adgroup_id':gid,'draft_title':'Кухни на заказ — обсудим проект',
+               'draft_text':'Расскажите о размерах и пожеланиях. Узнайте условия изготовления кухни.',
+               'manual_review_only':True,'new_variant_not_existing_ad':True},
+        evidence=refs,expected_kpi='confirmed_direct_contacts',
+        pending_checks=['Открыть указанную группу, сверить текущие объявления, посадочную страницу и релевантность текста.',
+                        'Проверить требования формата, актуальность обещаний и условия размещения; это не замена существующего объявления.',
+                        'Отдельно согласовать точный вариант и оценку; не публиковать и не запускать эксперимент автоматически.'],
+        draft=draft)
+
+
 def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = (result.get('evidence') or {}).get('records') or []
     if not isinstance(records, list):
@@ -843,7 +916,8 @@ def _direct_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         return (_direct_goal_candidate(result,scope,site,per_campaign,draft) or
                 _direct_strategy_candidate(result,scope,site,per_campaign,draft) or
                 _direct_budget_candidate(result,scope,site,per_campaign,draft) or
-                _direct_geography_candidate(result,scope,site,per_campaign,draft))
+                _direct_geography_candidate(result,scope,site,per_campaign,draft) or
+                _direct_ad_text_candidate(result,scope,site,per_campaign,draft))
     # Spend ranks observed queries, but never proves causal loss or conversion quality.
     _, cid, query, rec, setting, current = sorted(eligible, key=lambda x: (-x[0], x[1], x[2]))[0]
     before = {'negative_keywords': current}

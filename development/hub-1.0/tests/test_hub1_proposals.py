@@ -259,6 +259,48 @@ class ProposalsTests(unittest.TestCase):
                 if mode=='bad_unit': m[3]['unit']='count'
                 self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
 
+    def _ad_text_result(self):
+        r=result('direct',[binding(),settings(cid='501'),direct(query='кухни на заказ',cid='501')],objects=['501'])
+        r['evidence']['records'][1]['data'].update(state='ON')
+        r['evidence']['records'][2]['data'].update(adgroup_external_id='601',adgroup_name='Кухни')
+        return r
+
+    def test_direct_ad_text_is_new_manual_variant_for_observed_group(self):
+        p=h.enhance_proposals({'priorities':[]},self._ad_text_result())['priorities'][0]
+        self.assertEqual(p['code'],'hub1_direct_ad_text_variant')
+        d=p['hub1_proposal']
+        self.assertEqual(d['object_id'],'501')
+        self.assertEqual(d['before']['adgroup_id'],'601')
+        self.assertEqual(d['before']['observed_query'],'кухни на заказ')
+        self.assertIsNone(d['before']['current_ad_id'])
+        self.assertIsNone(d['before']['current_title'])
+        self.assertEqual(d['after']['draft_title'],'Кухни на заказ — обсудим проект')
+        self.assertTrue(d['after']['new_variant_not_existing_ad'])
+        self.assertTrue(d['after']['manual_review_only'])
+        self.assertFalse(d['can_execute'])
+        self.assertEqual(len(d['evidence_refs']),3)
+        self.assertIn('не доказательство плохого текста',p['rationale'])
+
+    def test_direct_ad_text_rejects_bad_group_or_uncertain_semantics(self):
+        for mode in ('foreign','missing_group','invalid_group','outside','inactive','other_site',
+                     'no_clicks','missing_conversions','nonzero_conversions','ambiguous','other_keyword','duplicate'):
+            with self.subTest(mode=mode):
+                r=self._ad_text_result()
+                records=r['evidence']['records'];data=records[2]['data']
+                if mode=='foreign': records[2]['account_id']=88
+                if mode=='missing_group': data.pop('adgroup_external_id')
+                if mode=='invalid_group': data['adgroup_external_id']=''
+                if mode=='outside': data['metric_date']='2026-10-01'
+                if mode=='inactive': records[1]['data']['state']='OFF'
+                if mode=='other_site': records[0]['data']['site']='foreign.example'
+                if mode=='no_clicks': data['clicks']=0
+                if mode=='missing_conversions': data['conversions']=None
+                if mode=='nonzero_conversions': data['conversions']=1
+                if mode=='ambiguous': data['query_text']='кухни на заказ и петли'
+                if mode=='other_keyword': data['matched_keyword']='шкафы'
+                if mode=='duplicate': records.append(dict(records[2]))
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def test_avito_exact_snapshot_produces_concrete_before_after(self):
         r=result(records=[avito()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)
