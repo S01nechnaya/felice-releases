@@ -99,7 +99,24 @@ if($hub1Projects):
         $period=$hub1Project['before']['period']??[];
         $reference=$hub1Project['after']['reference_period']??[];
         $hub1Before='Сохранённый расход: '.$hub1Project['before']['observed_spend_rub'].' ₽ за '.
-            ($period['from']??'').' — '.($period['to']??'').'. Настроенный бюджет неизвестен.';
+            ($period['from']??'').' — '.($period['to']??'').'.';
+        $observed=$hub1Project['before']['observed_channel_limits']??null;
+        $limits=is_array($observed)?($observed['limits']??[]):[];
+        if(is_array($limits)&&count($limits)>0&&count($limits)<=2){
+            $hub1Before.="\nСохранённые лимиты каналов (не общий бюджет):";
+            foreach($limits as $limit){
+                if(!is_array($limit))continue;
+                $micros=$limit['amount_micros']??null;
+                if(!is_int($micros)||$micros<=0)continue;
+                $fraction=rtrim(str_pad((string)($micros%1000000),6,'0',STR_PAD_LEFT),'0');
+                $amount=(string)intdiv($micros,1000000).($fraction!==''?'.'.$fraction:'');
+                $channel=($limit['channel']??null)==='Search'?'Поиск':'РСЯ';
+                $when=($limit['kind']??null)==='weekly'?'в неделю':
+                    ('за '.($limit['from']??'').' — '.($limit['to']??'').'; автопродление: '.(($limit['auto_continue']??'')==='YES'?'да':'нет'));
+                $hub1Before.="\n".$channel.': '.$amount.' '.($observed['currency']??'').' '.$when.' ('.($limit['strategy_type']??'').')';
+            }
+            $hub1Before.="\nОбщий настроенный бюджет неизвестен; лимиты не складываются.";
+        }else{$hub1Before.=' Настроенный бюджет неизвестен.';}
         $hub1After='Сценарий сравнения: '.$hub1Project['after']['comparison_spend_rub'].' ₽ за '.
             (int)($hub1Project['after']['comparison_days']??0).' дн. (факт за '.
             ($reference['from']??'').' — '.($reference['to']??'').'). Не новый лимит.';

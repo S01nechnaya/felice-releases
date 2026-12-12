@@ -85,5 +85,48 @@ class ImportValidation(unittest.TestCase):
             imp.metrica_daily(lambda _: {'data':[day(START,2,2)]},[],START,END)
 
 
+    def test_budget_active_channel_and_exact_currency(self):
+        campaign={'Type':'UNIFIED_CAMPAIGN','Currency':'RUB','DailyBudget':{'Amount':999},
+                  'UnifiedCampaign':{'BiddingStrategy':{
+                      'Search':{'BiddingStrategyType':'AVERAGE_CPC',
+                                'AverageCpc':{'WeeklySpendLimit':12000000001},
+                                'AverageCpa':{'WeeklySpendLimit':1}},
+                      'Network':{'BiddingStrategyType':'AVERAGE_CPA',
+                                 'AverageCpa':{'BudgetType':'CUSTOM_PERIOD_BUDGET',
+                                   'CustomPeriodBudget':{'SpendLimit':25000000000,'StartDate':START,
+                                                         'EndDate':END,'AutoContinue':'NO'}}}}}}
+        snap=imp.campaign_budget_snapshot(campaign)
+        self.assertEqual(snap['currency'],'RUB')
+        self.assertEqual([x['amount_micros'] for x in snap['limits']],[12000000001,25000000000])
+        self.assertEqual(imp.saved_budget_snapshot(snap),snap)
+        self.assertIn('12000.000001 RUB',imp.budget_observation_lines(snap)[0])
+        self.assertIn('25000 RUB',imp.budget_observation_lines(snap)[1])
+        row=imp.project_campaign_budget({'settings_json':{'live_api':True,'direct_budget_snapshot':snap,'private':'omit'}})
+        self.assertNotIn('settings_json',row)
+        self.assertNotIn('private',row['budget_observation_json'])
+
+    def test_budget_unknown_conflict_and_inactive_branch(self):
+        for raw in (None,True,0,-1,1.5,'1000000',2**63):
+            with self.subTest(raw=raw):
+                c={'Type':'TEXT_CAMPAIGN','Currency':'RUB','TextCampaign':{'BiddingStrategy':{
+                    'Search':{'BiddingStrategyType':'AVERAGE_CPA',
+                              'AverageCpa':{'WeeklySpendLimit':raw},
+                              'AverageCpc':{'WeeklySpendLimit':1000000}}}}}
+                self.assertIsNone(imp.campaign_budget_snapshot(c))
+        c={'Type':'TEXT_CAMPAIGN','Currency':'EUR','TextCampaign':{'BiddingStrategy':{
+            'Search':{'BiddingStrategyType':'AVERAGE_CPA','AverageCpa':{
+                'WeeklySpendLimit':1000000,'CustomPeriodBudget':{'SpendLimit':2000000}}},
+            'Network':{'BiddingStrategyType':'AVERAGE_CPC','AverageCpc':{'WeeklySpendLimit':2000000}}}}}
+        snap=imp.campaign_budget_snapshot(c)
+        self.assertEqual([x['channel'] for x in snap['limits']],['Network'])
+        self.assertEqual(snap['currency'],'EUR')
+        c.pop('Currency')
+        self.assertIsNone(imp.campaign_budget_snapshot(c))
+        self.assertIsNone(imp.project_campaign_budget({'settings_json':'invalid'})['budget_observation_json'])
+        self.assertIsNone(imp.project_campaign_budget({'settings_json':{'live_api':False,'direct_budget_snapshot':snap}})['budget_observation_json'])
+        snap['limits'].append(dict(snap['limits'][0]))
+        self.assertIsNone(imp.saved_budget_snapshot(snap))
+
+
 if __name__ == '__main__':
     unittest.main()

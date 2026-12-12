@@ -11,6 +11,8 @@ import csv
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 import io
+import json
+import re
 
 
 class IncompleteReport(RuntimeError):
@@ -169,3 +171,157 @@ def metrica_daily(report, goals, start, end):
                     raise IncompleteReport('Metrica: aggregate goal reaches exceed storage range')
                 goals_rows.append((day, gid, reaches))
     return by, goals_rows
+
+
+# Only the active documented branch of each native BiddingStrategy is a
+# current setting. Other branches, DailyBudget, bid ceilings and actual
+# spend are NOT campaign budget limits. No transport is introduced here.
+_BUDGET_BRANCHES = {
+    'AVERAGE_CPC': 'AverageCpc', 'AVERAGE_CPA': 'AverageCpa',
+    'AVERAGE_CPA_MULTIPLE_GOALS': 'AverageCpaMultipleGoals',
+    'AVERAGE_CRR': 'AverageCrr', 'PAY_FOR_CONVERSION': 'PayForConversion',
+    'PAY_FOR_CONVERSION_MULTIPLE_GOALS': 'PayForConversionMultipleGoals',
+    'PAY_FOR_CONVERSION_CRR': 'PayForConversionCrr',
+    'WB_MAXIMUM_CLICKS': 'WbMaximumClicks',
+    'WB_MAXIMUM_CONVERSION_RATE': 'WbMaximumConversionRate',
+    'MAX_PROFIT': 'MaxProfit', 'PAY_FOR_CONVERSION_MAX_PROFIT': 'PayForConversionMaxProfit',
+    'HIGHEST_POSITION': 'HighestPosition',
+}
+_BUDGET_SCHEMA = 'felice.hub.direct_channel_limits.v1'
+
+
+def _budget_currency(value):
+    # Explicit provider currency, not the daily report's default currency.
+    return value if isinstance(value, str) and re.fullmatch(r'[A-Z]{3}', value) else None
+
+
+def _positive_micros(raw):
+    # API long: reject floats, bools, nulls and zero rather than rounding.
+    if type(raw) is int and 0 < raw <= int(MAX_COUNT):
+        return raw
+    return None
+
+
+def _period_budget(raw):
+    if not isinstance(raw, dict):
+        return None
+    amount = _positive_micros(raw.get('SpendLimit'))
+    start, end = raw.get('StartDate'), raw.get('EndDate')
+    auto = raw.get('AutoContinue')
+    try:
+        if (date.fromisoformat(start).isoformat() != start or
+                date.fromisoformat(end).isoformat() != end or start > end):
+            return None
+    except (ValueError, TypeError):
+        return None
+    if amount is None or auto not in ('YES', 'NO'):
+        return None
+    return {'amount_micros': amount, 'from': start, 'to': end, 'auto_continue': auto}
+
+
+def campaign_budget_snapshot(campaign):
+    """Project a current observation, never a sum or an executable setting.
+
+    Null/unsupported/conflicting limits remain absent. A valid independent
+    channel survives the other channel being unknown. The native upsert
+    replaces the whole snapshot, so fallback replies do not retain stale limits.
+    """
+    if not isinstance(campaign, dict):
+        return None
+    currency = _budget_currency(campaign.get('Currency'))
+    key = {'TEXT_CAMPAIGN': 'TextCampaign', 'UNIFIED_CAMPAIGN': 'UnifiedCampaign'}.get(campaign.get('Type'))
+    body = campaign.get(key) if key else None
+    bidding = body.get('BiddingStrategy') if isinstance(body, dict) else None
+    if not currency or not isinstance(bidding, dict):
+        return None
+    limits = []
+    for channel in ('Search', 'Network'):
+        mode = bidding.get(channel)
+        strategy = mode.get('BiddingStrategyType') if isinstance(mode, dict) else None
+        branch = mode.get(_BUDGET_BRANCHES.get(strategy, '')) if isinstance(strategy, str) else None
+        if not isinstance(branch, dict):
+            continue
+        weekly = branch.get('WeeklySpendLimit')
+        period = branch.get('CustomPeriodBudget')
+        declared = branch.get('BudgetType')
+        # Even with a declared type, contradictory non-null fields are not
+        # evidence for one unambiguous budget. No inference from NETWORK_DEFAULT.
+        if weekly is not None and period is not None:
+            continue
+        if weekly is not None and declared in (None, 'WEEKLY_BUDGET'):
+            amount = _positive_micros(weekly)
+            if amount is None:
+                continue
+            value = {'kind': 'weekly', 'amount_micros': amount}
+        elif period is not None and declared in (None, 'CUSTOM_PERIOD_BUDGET'):
+            value = _period_budget(period)
+            if value is None:
+                continue
+            value['kind'] = 'custom_period'
+        else:
+            continue
+        limits.append(dict(value, channel=channel, strategy_type=strategy))
+    return {'schema': _BUDGET_SCHEMA, 'currency': currency, 'limits': limits} if limits else None
+
+
+def saved_budget_snapshot(raw):
+    """Validate persisted JSON before exposing only the known bounded fields."""
+    if not isinstance(raw, dict) or raw.get('schema') != _BUDGET_SCHEMA:
+        return None
+    currency = _budget_currency(raw.get('currency'))
+    limits = raw.get('limits')
+    if not currency or not isinstance(limits, list) or not 1 <= len(limits) <= 2:
+        return None
+    seen, safe = set(), []
+    for item in limits:
+        if not isinstance(item, dict):
+            return None
+        channel, strategy, kind = (item.get(k) for k in ('channel', 'strategy_type', 'kind'))
+        amount = _positive_micros(item.get('amount_micros'))
+        if (channel not in ('Search', 'Network') or channel in seen or
+                not isinstance(strategy, str) or strategy not in _BUDGET_BRANCHES or amount is None):
+            return None
+        if kind == 'weekly':
+            value = {'kind': kind, 'amount_micros': amount}
+        elif kind == 'custom_period':
+            value = _period_budget({'SpendLimit': amount, 'StartDate': item.get('from'),
+                                    'EndDate': item.get('to'), 'AutoContinue': item.get('auto_continue')})
+            if value is None:
+                return None
+            value['kind'] = kind
+        else:
+            return None
+        seen.add(channel)
+        safe.append(dict(value, channel=channel, strategy_type=strategy))
+    return {'schema': _BUDGET_SCHEMA, 'currency': currency, 'limits': safe}
+
+
+def project_campaign_budget(row):
+    """Do not leak arbitrary native campaign settings into management evidence."""
+    raw = row.pop('settings_json', None)
+    try:
+        settings = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        settings = None
+    snapshot = saved_budget_snapshot(settings.get('direct_budget_snapshot')) if (
+        isinstance(settings, dict) and settings.get('live_api') is True) else None
+    # Keep one scalar for the existing native record serializer.
+    row['budget_observation_json'] = json.dumps(snapshot, separators=(',', ':')) if snapshot else None
+    return row
+
+
+def budget_observation_lines(snapshot):
+    """Human-readable channel limits, without combining them or claiming spend."""
+    snapshot = saved_budget_snapshot(snapshot)
+    if not snapshot:
+        return []
+    lines = []
+    for item in snapshot['limits']:
+        channel = 'Поиск' if item['channel'] == 'Search' else 'РСЯ'
+        amount = format(Decimal(item['amount_micros']).scaleb(-6), 'f').rstrip('0').rstrip('.')
+        # rstrip must not strip integer zeroes: scaleb(-6) always has six fractional digits.
+        period = 'в неделю' if item['kind'] == 'weekly' else (
+            f"за {item['from']} — {item['to']}; автопродление: " +
+            ('да' if item['auto_continue'] == 'YES' else 'нет'))
+        lines.append(f"{channel}: {amount} {snapshot['currency']} {period} ({item['strategy_type']})")
+    return lines

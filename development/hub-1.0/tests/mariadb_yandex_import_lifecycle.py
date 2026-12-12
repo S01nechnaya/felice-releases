@@ -20,6 +20,7 @@ def verify_yandex_import_lifecycle(t):
         PRIMARY KEY(source_code,account_id,connector_type));
     CREATE TABLE hub_campaigns(source_code VARCHAR(40),account_id BIGINT,external_id VARCHAR(160),
         name VARCHAR(255),status VARCHAR(32),enabled INT,settings_json LONGTEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY(source_code,external_id));
     CREATE TABLE hub_metrics_daily(metric_date DATE NOT NULL,source_code VARCHAR(40) NOT NULL,
         scope_type VARCHAR(20) NOT NULL,scope_external_id VARCHAR(160) NOT NULL,
@@ -65,8 +66,15 @@ def verify_yandex_import_lifecycle(t):
     calls=[]
     def campaigns(token,login):
         t.assertEqual((token,login),('fixture-token','fixture-login'))
-        return [{'Id':501,'Name':'Кухни на заказ — поиск','NegativeKeywords':{'Items':['шкафы бесплатно']},'State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN',
-                 'TextCampaign':{'BiddingStrategy':{'Search':{'BiddingStrategyType':state['strategy']}}}}]
+        result={'Id':501,'Name':'Кухни на заказ — поиск','NegativeKeywords':{'Items':['шкафы бесплатно']},
+                'State':'ON','Status':'ACCEPTED','Type':'TEXT_CAMPAIGN','Currency':'RUB',
+                'TextCampaign':{'BiddingStrategy':{'Search':{'BiddingStrategyType':state['strategy']}}}}
+        if state.get('budget'):
+            result['TextCampaign']['BiddingStrategy']['Search']['AverageCpa']={'WeeklySpendLimit':12000000001}
+            result['TextCampaign']['BiddingStrategy']['Network']={'BiddingStrategyType':'AVERAGE_CPC',
+                'AverageCpc':{'BudgetType':'CUSTOM_PERIOD_BUDGET','CustomPeriodBudget':{
+                    'SpendLimit':25000000000,'StartDate':'2026-11-20','EndDate':'2026-11-30','AutoContinue':'NO'}}}
+        return [result]
     def direct(token,login,a,b):
         calls.append(('direct',a,b))
         return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
@@ -401,6 +409,14 @@ def verify_yandex_import_lifecycle(t):
         # conversion facts can ground an independent, manual budget review.
         # Remove only synthetic history in this fixture; do not model an API write.
         t.execute("DELETE FROM hub_yandex_campaign_observations WHERE account_id=77 AND campaign_external_id='501' AND strategy_type='HIGHEST_POSITION'")
+        state['budget']=True
+        worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        # Re-import with budget settings creates a new native observation of
+        # the same active mode, not a second prior strategy.
+        before_budget=rows()
+        budget_data=t.one(con,"SELECT settings_json FROM hub_campaigns WHERE account_id=77 AND external_id='501'")
+        snapshot=json.loads(budget_data['settings_json'])['direct_budget_snapshot']
+        t.assertEqual([x['amount_micros'] for x in snapshot['limits']],[12000000001,25000000000])
         checkpoint=t.start_job(94)
         budget_review=management.run_management(con,dict(strategy_request,no_state_save=False),
             'Оцени расход и бюджет кампании 501.',actor,{},
@@ -415,7 +431,8 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual(Decimal(bd['after']['comparison_spend_rub']),Decimal('20.50'))
         t.assertIsNone(bd['before']['configured_budget_rub'])
         t.assertIsNone(bd['after']['configured_budget_rub'])
-        t.assertEqual(len(bd['evidence_refs']),6)
+        t.assertEqual(len(bd['evidence_refs']),7)
+        t.assertEqual(bd['before']['observed_channel_limits'],snapshot)
         case=cases.save_analysis(con,1,94,budget_review,{'mode':'saved_only'})
         jid=95
         t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
@@ -440,18 +457,22 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual(stored_budget['after'],bd['after'])
         t.assertFalse(stored_budget['can_execute'])
         page=render(1)
-        t.assertIn('Настроенный бюджет неизвестен',page)
+        t.assertIn('Поиск: 12000.000001 RUB в неделю',page)
+        t.assertIn('РСЯ: 25000 RUB за 2026-11-20 — 2026-11-30',page)
+        t.assertIn('Общий настроенный бюджет неизвестен',page)
         t.assertIn('Не новый лимит',page)
         t.assertIn('Ручная оценка расхода, не изменение бюджета',page)
         t.assertIn('name="hub1_proposal_id" value="'+bd['proposal_id']+'"',page)
         t.assertNotIn('data-hub1-execute-confirm',page)
         t.assertNotIn('data-hub1-execution-state',page)
         t.assertEqual(render(2),'')
-        t.assertEqual(rows(),before_strategy)
+        t.assertEqual(rows(),before_budget)
         # Restore the independent advertising comparison fixture before the
         # following existing site-binding negative test.
-        state.update(strategy='HIGHEST_POSITION',review_strategy=False)
+        state.update(strategy='HIGHEST_POSITION',review_strategy=False,budget=False)
         worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        budget_data=t.one(con,"SELECT settings_json FROM hub_campaigns WHERE account_id=77 AND external_id='501'")
+        t.assertIsNone(json.loads(budget_data['settings_json'])['direct_budget_snapshot'])
 
         # Removing the selected site's binding must suppress the proposed
         # exclusion, not suppress the independent saved advertising data.

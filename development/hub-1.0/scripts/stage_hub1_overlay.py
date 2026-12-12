@@ -163,6 +163,20 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
     body = body.replace(tail,
         "    if not scope['objects']:\n        _hub1_mark_direct_account_aggregate(metrics, rows)\n"+tail, 1)
     code = code[:start] + body + code[end:]
+    # Reuse the native account-scoped campaign reader. Expose only the
+    # sanitized budget observation, not the raw settings JSON.
+    start = code.index('\ndef direct_campaigns(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    old = "SELECT external_id,name,status,enabled,updated_at FROM hub_campaigns"
+    tail = "    return result(rows, records="
+    if body.count(old)!=1 or body.count(tail)!=1:
+        raise RuntimeError('Published Direct campaign snapshot changed')
+    body = body.replace(old, "SELECT external_id,name,status,enabled,updated_at,settings_json FROM hub_campaigns", 1)
+    body = body.replace(tail,
+        "    from hub1_yandex_import import project_campaign_budget\n"
+        "    rows = [project_campaign_budget(r) for r in rows]\n" + tail, 1)
+    code = code[:start] + body + code[end:]
     # A saved observation can enclose an entire selected window without
     # either endpoint falling inside it. Select intervals by overlap, not
     # endpoint membership. Source start dates remain separate evidence.
@@ -206,9 +220,20 @@ def _patch_yandex_import(code: str) -> str:
         "conversions if provenance=='yandex_direct_live_api_v0922' else n(conversions),n(orders),spend if provenance=='yandex_direct_live_api_v0922' else round(n(spend),2)")
     code = code[:start] + body + code[end:]
 
+    start = code.index('\ndef _direct_campaigns(')
+    end = code.index('\ndef ', start + 1)
+    body = code[start:end]
+    fields = "'Id','Name','State','Status','Type','NegativeKeywords','StartDate'"
+    if body.count(fields)!=2:
+        raise RuntimeError('Published campaign request fields changed')
+    body = body.replace(fields, fields + ",'Currency'")
+    code = code[:start] + body + code[end:]
+
     start = code.index('\ndef sync_yandex_direct_live(')
     end = code.index('\ndef ', start + 1)
     body = code[start:end]
+    body = replace_once(body, "'negative_keywords':neg,'live_api':True}",
+        "'negative_keywords':neg,'live_api':True,'direct_budget_snapshot':_hub1_yandex_import.campaign_budget_snapshot(x)}")
     body = replace_once(body,
         'rows=_parse_tsv(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()));count=0',
         'rows=_hub1_yandex_import.direct_rows(_direct_report_tsv(token,login,date_from.isoformat(),date_to.isoformat()),date_from,date_to);count=0')

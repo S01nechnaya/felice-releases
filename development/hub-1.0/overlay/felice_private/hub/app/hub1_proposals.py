@@ -22,6 +22,7 @@ TRUSTED_PROVENANCE = {
     'search_query': 'hub_yandex_search_query_daily',
     'site_binding': 'hub_yandex_metrica_counters',
     'campaign_settings_snapshot': 'hub_yandex_campaign_settings',
+    'campaign_snapshot': 'hub_campaigns',
     'campaign_observation': 'hub_yandex_campaign_observations',
 }
 UNWANTED_FITTINGS = re.compile(r'(?iu)(?:^|\W)(?:петл\w*|фурнитур\w*|доводчик\w*|направляющ\w*|ручк\w*\s+для\s+мебели)(?:\W|$)')
@@ -463,14 +464,39 @@ def _direct_budget_candidate(result: dict, scope: dict, site: dict,
     if not choices:
         return None
     increase,cid,a,b,cost_a,cost_b,refs=min(choices,key=lambda x:(-x[0],x[1]))
+    # The current campaign snapshot is independent of historical daily
+    # spend. Keep a separate evidence reference; never derive a campaign
+    # total by adding channel limits or call this a past setting.
+    from hub1_yandex_import import saved_budget_snapshot, budget_observation_lines
+    snapshot_rows = [r for r in _evidence(result, scope, 'campaign_snapshot')
+                     if str(r.get('object_id') or '') == cid]
+    snapshot = None
+    if len(snapshot_rows) == 1:
+        row = snapshot_rows[0]
+        data = row['data']
+        if (str(data.get('external_id') or '') == cid and data.get('status') == 'ON'
+                and data.get('enabled') in (1, True, '1')
+                and row['evidence_id'] not in refs):
+            try:
+                snapshot = saved_budget_snapshot(json.loads(data.get('budget_observation_json') or 'null'))
+            except (ValueError, TypeError):
+                snapshot = None
+            if snapshot:
+                refs.append(row['evidence_id'])
+    before = {'observed_spend_rub':format(cost_b,'f'),'period':ordered[1],
+              'configured_budget_rub':None}
+    if snapshot:
+        before['observed_channel_limits'] = snapshot
+    budget_note = ('Сохранённые лимиты каналов (не общий бюджет): ' +
+                   '; '.join(budget_observation_lines(snapshot)) + '. ' if snapshot else
+                   'Настроенный бюджет неизвестен; ')
     return _proposal(scope,code='hub1_direct_budget_review',object_id=cid,
         title=f'Директ, кампания {cid}: проверить сценарий с прежним объёмом расхода',
         rationale=(f'За два равных периода сохранённый расход вырос с {cost_a:f} до {cost_b:f} ₽ '
                    f'(+{increase:f} ₽), конверсии снизились с {a:f} до {b:f}. '
-                   'Это не доказанная переплата или причинная связь. Настроенный бюджет неизвестен; '
-                   'конверсии не являются подтверждёнными обращениями. Не увеличивать лимит по этому наблюдению.'),
-        before={'observed_spend_rub':format(cost_b,'f'),'period':ordered[1],
-                'configured_budget_rub':None},
+                   'Это не доказанная переплата или причинная связь. ' + budget_note +
+                   'Конверсии не являются подтверждёнными обращениями. Не увеличивать лимит по этому наблюдению.'),
+        before=before,
         after={'comparison_spend_rub':format(cost_a,'f'),'reference_period':ordered[0],
                'comparison_days':duration,'configured_budget_rub':None,'manual_review_only':True},
         evidence=refs,expected_kpi='confirmed_direct_contacts',
