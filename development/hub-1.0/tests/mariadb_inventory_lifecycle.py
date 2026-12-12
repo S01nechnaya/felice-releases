@@ -451,6 +451,47 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
 
 
+        # Real row-budget exhaustion in the empty dated journal's independent
+        # catalog, not a mocked failure. The same small budget must advance
+        # from a validated prefix rather than rereading the entire catalog.
+        for i in range(1000,1200):
+            self.execute("INSERT INTO app_entity_27 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (i,'Товар '+str(i),'SKU-'+str(i),108,'шт','5','6','0','25','26'))
+        self.request=dict(self.request,periods=[{'from':'2026-12-01','to':'2026-12-31'}])
+        self.scope=management.scope_for_request(self.request)
+        small={'budget':{'max_rows':150,'max_queries':30,'per_query_rows':400}}
+        partial=management.run_management(self.con,self.request,'Анализ склада',self.actor,{},
+            context=small,checkpoint=self.start_job(40))
+        self.assertEqual(management.validate_execution(partial,self.scope,1),[])
+        self.finish_job(40)
+        marker=next(r['data'] for r in partial['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['movement_complete'],marker)
+        self.assertFalse(marker['catalog_complete'],marker)
+        self.assertGreater(marker['rows_scanned'],0,marker.get('reason'))
+        self.assertLess(marker['rows_scanned'],201)
+        first_count=marker['rows_scanned']
+        followup=dict(self.request,management_followup=True,current_job_id=41)
+        card={'baseline':{'scope':self.scope,'analysis_job_id':40}}
+        trusted=resume.load_owned_resume({'one':self.one},self.con,'Продолжи расчёт',followup,
+            card,self.actor,self.scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertTrue(trusted['catalog'])
+        self.assertIsNone(resume.load_owned_resume({'one':self.one},self.con,'Продолжи расчёт',followup,
+            card,dict(self.actor,user_id=2),self.scope,management.validate_execution))
+        final=management.run_management(self.con,followup,'Продолжи расчёт',self.actor,
+            {'hub1_inventory_resume':trusted},context=small,checkpoint=self.start_job(41))
+        self.assertEqual(management.validate_execution(final,self.scope,1),[])
+        self.finish_job(41)
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['catalog_complete'],marker.get('reason'))
+        self.assertEqual(marker['resumed_verified_catalog_rows'],first_count)
+        self.assertEqual(marker['catalog_resume_job_id'],40)
+        self.assertEqual(marker['rows_scanned'],201)
+        facts=[r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_stock_without_movement']
+        self.assertEqual(len(facts),201)
+        self.assertEqual({r['product_id'] for r in facts},{'27',*(str(i) for i in range(1000,1200))})
+        self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
+
 
 if __name__ == '__main__':
     unittest.main()

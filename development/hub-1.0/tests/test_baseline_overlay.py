@@ -494,6 +494,67 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('Номенклатура без датированных движений',rendered.stdout)
         self.assertNotIn('Warning',rendered.stderr)
 
+    def test_idle_opening_retry_uses_owned_complete_catalog_and_fresh_balance(self):
+        import json,subprocess
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_inventory_resume as resume
+        from unittest.mock import patch
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.movement(101,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        original=readers.ReadSession.query
+        def interrupted(session,sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_opening_balance':raise RuntimeError('fixture budget interruption')
+            return original(session,sql,args,limit=limit,label=label)
+        with patch.object(readers.ReadSession,'query',interrupted):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{})
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        idle=first['strategy_review']['hub1_native_idle_catalog']
+        self.assertTrue(idle['catalog_complete'])
+        self.assertEqual(first['strategy_review']['hub1_native_entity30_summary']['movement_count_observed'],0)
+        row=next(x for x in idle['rows'] if x['product_id']=='28')
+        self.assertIsNone(row['forecast'])
+        self.assertEqual(row['historical_turnover_reason'],'opening_read_unavailable')
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertFalse(trusted['periods'])
+        self.assertTrue(trusted['catalog'])
+        self.assertIsNone(resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,dict(actor,user_id=2),scope,management.validate_execution))
+        db.con.execute("UPDATE app_entity_30 SET field_265='18' WHERE id=101")
+        final=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted})
+        self.assertEqual(management.validate_execution(final,scope,1),[])
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['catalog_complete'])
+        self.assertEqual(marker['resumed_verified_catalog_rows'],2)
+        self.assertEqual(marker['catalog_resume_job_id'],10)
+        review=final['strategy_review']
+        row=next(x for x in review['hub1_native_idle_catalog']['rows'] if x['product_id']=='28')
+        self.assertEqual(row['historical_turnover']['opening_quantity'],'18')
+        self.assertEqual(row['historical_turnover']['closing_quantity'],'18')
+        self.assertEqual(row['forecast']['expected_14d'],'0.00')
+        self.assertIsNone(resume._extract(final,scope,11,1))
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('Начало / конец: 18 / 18',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+
     def test_complete_movement_checkpoint_retries_missing_product_enrichment(self):
         import json
         from datetime import date,timedelta

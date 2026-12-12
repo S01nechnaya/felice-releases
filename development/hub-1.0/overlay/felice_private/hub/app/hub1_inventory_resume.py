@@ -127,7 +127,18 @@ def _extract(prior,scope,job_id,owner):
             continue
         # A partial catalog can be resumed even if all movements were read
         # and enriched, or there were no dated movements at all.
-        needs_retry=needs_retry or incomplete
+        # A complete catalog can still lack the independent opening aggregate
+        # for idle pairs. With an empty dated journal the movement checkpoint
+        # above deliberately has no rows, so it cannot carry this retry.
+        # Revalidate the catalog prefix, then read the current opening totals;
+        # never treat the saved current stock as historical stock.
+        movement_pages=[r['data'] for r in records if r.get('period')==period
+                        and r.get('kind')=='crm_entity30_page']
+        opening=movement_pages[0].get('opening_balances') if len(movement_pages)==1 else None
+        missing_opening=complete and bool(rows) and isinstance(opening,list) and any(
+            isinstance(f,dict) and f.get('reason') in ('opening_read_incomplete','opening_read_unavailable')
+            for f in opening)
+        needs_retry=needs_retry or incomplete or missing_opening
         catalog[(period['from'],period['to'])]={'marker':deepcopy(page),'job_id':job_id}
     return {'scope':deepcopy(scope),'owner':owner,'periods':result,'catalog':catalog} if needs_retry and (result or catalog) else None
 
