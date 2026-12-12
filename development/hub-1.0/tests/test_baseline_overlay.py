@@ -206,7 +206,10 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertEqual(proved['historical_turnover']['turns'],'0.0000')
         self.assertEqual(proved['forecast']['expected_14d'],'0.00')
         self.assertEqual(proved['forecast']['expected_30d'],'0.00')
-        self.assertTrue(all(x['forecast'] is None for x in idle['rows'] if x is not proved))
+        for x in idle['rows']:
+            if (x['product_id'],x['warehouse'])!=('28','ЮГ'):
+                self.assertIsNone(x['forecast'],repr(x))
+                self.assertIsNone(x['historical_turnover'],repr(x))
         proposal=next(p for p in review['priorities'] if p.get('code')=='hub1_crm27_idle_stock_review')
         self.assertTrue(proposal['evidence_refs'])
         self.assertEqual(proposal['hub1_proposal']['source_movement_ids'],[])
