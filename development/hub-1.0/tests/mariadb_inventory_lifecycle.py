@@ -446,7 +446,32 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertIn('name="case_id" value="'+str(cid)+'"',page)
         self.assertIn('data-hub1-review-form',page)
         self.assertNotIn('name="agent_action" value="hub1_direct_execute_confirm"',page)
-        self.assertNotIn('name="decision_status"',page)
+        # The agreed UI retains legacy controls as collapsed details, not
+        # a second mandatory visible approval. Check their actual ancestry.
+        from html.parser import HTMLParser
+        class ApprovalLayout(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.details=[]
+                self.legacy_controls=[]
+                self.project_controls=[]
+            def handle_starttag(self,tag,attrs):
+                attrs=dict(attrs)
+                if tag=='details':
+                    self.details.append('felice-management-legacy' in (attrs.get('class') or '').split() and 'open' not in attrs)
+                if attrs.get('name')=='decision_status':
+                    self.legacy_controls.append(any(self.details))
+                if 'data-hub1-review-form' in attrs:
+                    self.project_controls.append(any(self.details))
+            def handle_endtag(self,tag):
+                if tag=='details' and self.details:
+                    self.details.pop()
+        layout=ApprovalLayout()
+        layout.feed(page)
+        self.assertTrue(layout.legacy_controls)
+        self.assertTrue(all(layout.legacy_controls))
+        self.assertTrue(layout.project_controls)
+        self.assertFalse(any(layout.project_controls))
         self.assertEqual(render(2),'')
         self.assertEqual(self.job(50)['payload_json'],original)
         self.assertEqual(self.many("SELECT * FROM hub_avito_item_metric_coverage ORDER BY account_id,item_id,metric_date"),rows_before)
