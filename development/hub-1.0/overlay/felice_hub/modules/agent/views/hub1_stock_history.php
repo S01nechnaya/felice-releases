@@ -111,9 +111,9 @@ $hub1Idle=(array)($sr['hub1_native_idle_catalog']??[]);
 if(!empty($hub1Idle['pages'])):?>
 <details class="felice-management-checks">
 <summary>Номенклатура без датированных движений · <?php echo count((array)($hub1Idle['rows']??[]));?></summary>
-<p class="text-muted">Текущий остаток из карточки товара CRM (27), а не остаток на конец выбранного периода. Полное чтение датированных движений не доказывает наличие товара на протяжении всего периода; прогноз и количество заказа не рассчитаны по одному этому факту.</p>
+<p class="text-muted">Выборка охватывает выбранные товары либо товары с ненулевым/неизвестным остатком или положительным критическим порогом. Текущий остаток из карточки товара CRM (27), а не остаток на конец выбранного периода. Полное чтение датированных движений не доказывает наличие товара на протяжении всего периода; прогноз и количество заказа не рассчитаны по одному этому факту.</p>
 <?php foreach((array)$hub1Idle['pages'] as $p):?>
-<p><?php echo $hub1Cell($p['period']['from']??null);?> — <?php echo $hub1Cell($p['period']['to']??null);?>: <?php echo !empty($p['catalog_complete'])?'Номенклатура прочитана полностью':'Номенклатура прочитана не полностью';?>; строк проверено <?php echo $hub1Cell($p['rows_scanned']??null);?>
+<p><?php echo $hub1Cell($p['period']['from']??null);?> — <?php echo $hub1Cell($p['period']['to']??null);?>: <?php echo !empty($p['catalog_complete'])?'Выборка номенклатуры прочитана полностью':'Выборка номенклатуры прочитана не полностью';?>; строк проверено <?php echo $hub1Cell($p['rows_scanned']??null);?>
 <?php if(!empty($p['reason'])):?> · <?php echo $hub1Cell($p['reason']);?><?php endif;?>
 <?php if(!empty($p['next_after_id'])):?> · Последний ID <?php echo $hub1Cell($p['next_after_id']);?><?php endif;?>
 <?php if(!empty($p['missing_requested_products'])):?> · Не найдены товары №<?php echo $hub1Cell(implode(', ',(array)$p['missing_requested_products']));?><?php endif;?></p>

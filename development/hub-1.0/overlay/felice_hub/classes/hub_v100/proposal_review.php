@@ -52,7 +52,18 @@ function felice_hub1_case_projects(array $case):array {
                     !is_array($idle['period']??null)||!in_array($idle['period'],(array)($scope['periods']??[]),true)||
                     !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['from']??''))||
                     !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['to']??''))||
-                    empty($p['evidence_refs'])||($d['purchase_quantity']??null)!==null)continue;
+                    empty($p['evidence_refs'])||($d['purchase_quantity']??null)!==null||
+                    !empty($d['purchase_document_ids']))continue;
+                $stockFields=['ЮГ'=>'field_718','юг'=>'field_718','yug'=>'field_718',
+                    'Радуга'=>'field_965','радуга'=>'field_965','raduga'=>'field_965'];
+                if(($stockFields[$warehouse]??null)!==$idle['stock_field'])continue;
+                $warehouseMatches=false;
+                foreach((array)($scope['warehouses']??[]) as $selected){
+                    if((string)$selected===(string)$idle['warehouse_id']||
+                       ($stockFields[(string)$selected]??null)===$idle['stock_field'])$warehouseMatches=true;
+                }
+                if(!$warehouseMatches)continue;
+                if(!empty($scope['objects'])&&!in_array($id,array_map('strval',(array)$scope['objects']),true))continue;
                 $refs[]='27:'.$id.':'.$idle['warehouse_id'].':'.$idle['stock_field'].':'.$idle['period']['from'].':'.$idle['period']['to'];
             }
             if(!$refs)continue;
@@ -157,8 +168,12 @@ function felice_hub1_cross_case(array $job,array $actor):array {
         }
         // Reuse the same descriptor parser/diff as the single-source card.
         $scope['domain']=$domain==='sales'?'inventory':$domain;$scope['source']=$source;
+        // The guard-verified cross answer uses source_evidence_refs. Supply
+        // the same canonical refs to the existing single-card parser without
+        // changing the original cross candidate/hash.
+        $singlePriority=$p;$singlePriority['evidence_refs']=$p['source_evidence_refs'];
         $single=['scope'=>$scope,'action'=>['proposal'=>['strategy_review'=>[
-            'schema'=>'felice.management.priorities.v1','priorities'=>[$p]]]]];
+            'schema'=>'felice.management.priorities.v1','priorities'=>[$singlePriority]]]]];
         $found=felice_hub1_case_projects($single);
         if(count($found)!==1)return [];
         $project=reset($found);$id=$project['proposal_id'];

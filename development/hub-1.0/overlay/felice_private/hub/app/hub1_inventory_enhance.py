@@ -959,7 +959,9 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
         for i,p in enumerate(working['priorities'],1):p['priority']=i
     idle_project=_idle_catalog_project(idle,result,draft)
     if idle_project is not None:
-        previous=list(working.get('priorities') or [])
+        previous=[dict(x) for x in (working.get('priorities') or [])
+                  if isinstance(x,dict) and isinstance(x.get('hub1_proposal'),dict)
+                  and x['hub1_proposal'].get('object_id')]
         # Preserve the already grounded movement project and add an independent
         # catalogue check. Cross-review ranks its weaker historical evidence.
         working['priorities']=(previous[:2]+[idle_project]) if previous else [idle_project]

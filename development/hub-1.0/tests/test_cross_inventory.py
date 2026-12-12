@@ -72,6 +72,13 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertEqual(native_card['cross_candidate'],project)
         self.assertEqual(native_card['warehouse'],'ЮГ')
         self.assertFalse(native_card['can_execute'])
+        idle_card=next(x for x in projected['projects'].values()
+                       if x['cross_candidate'].get('code')=='hub1_crm27_idle_stock_review')
+        self.assertEqual(idle_card['object_id'],'28')
+        self.assertEqual(idle_card['warehouse'],'ЮГ')
+        self.assertTrue(idle_card['evidence_refs'][0].startswith('27:28:101:field_718:'))
+        self.assertFalse(idle_card['can_execute'])
+        self.assertNotEqual(idle_card['proposal_id'],native_card['proposal_id'])
         wrong=deepcopy(u)
         wrong['cross_accounts']['sales']['warehouses']=['raduga']
         wrong['cross_pin']['accounts']['sales']['warehouses']=['raduga']
