@@ -75,7 +75,12 @@ def verify_yandex_import_lifecycle(t):
                 'AverageCpc':{'BudgetType':'CUSTOM_PERIOD_BUDGET','CustomPeriodBudget':{
                     'SpendLimit':25000000000,'StartDate':'2026-11-20','EndDate':'2026-11-30','AutoContinue':'NO'}}}
         return [result]
-    def direct(token,login,a,b):
+    def direct(token,login,a,b,*,geography=False):
+        if geography:
+            calls.append(('geography',a,b))
+            return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\tLocationOfPresenceId\tLocationOfPresenceName\n'
+                    f'{a}\t501\t10\t2\t20.50\t'+('4' if state['review_strategy'] else '0')+'\t172\tУфа\n'
+                    f'{b}\t501\t15\t3\t'+('30.49' if state.get('bad_geo') else '30.50')+'\t1.25\t54\tЕкатеринбург\n')
         calls.append(('direct',a,b))
         return ('Date\tCampaignId\tImpressions\tClicks\tCost\tConversions\n'
                 f'{a}\t501\t10\t2\t20.50\t'+('4' if state['review_strategy'] else '0')+'\n'
@@ -150,6 +155,19 @@ def verify_yandex_import_lifecycle(t):
         t.assertEqual([x['goal_reaches'] for x in metrica_rows if x['account_id']==88],[100])
         t.assertEqual(connection('yandex_direct_live_api')['status'],'live')
         t.assertEqual(connection('yandex_metrica_live_api')['status'],'live')
+        # Native campaign snapshot contains the separate, reconciled presence
+        # report. It must not produce extra daily totals or imply targeting.
+        from hub1_yandex_import import saved_geography_snapshot
+        def geo_snapshot():
+            raw=t.one(con,"SELECT settings_json FROM hub_campaigns WHERE account_id=77 AND external_id='501'")['settings_json']
+            return saved_geography_snapshot(json.loads(raw).get('direct_geography_snapshot'))
+        geo=geo_snapshot()
+        t.assertIsNotNone(geo)
+        t.assertEqual([(x['region_id'],x['spend']) for x in geo['regions']],
+                      [('172','20.50'),('54','30.50')])
+        t.assertEqual(geo['saved_days'],[str(x['metric_date']) for x in direct_rows])
+        t.assertTrue(any(x[0]=='geography' for x in calls))
+        t.assertEqual(len(direct_rows),2)
         # A missing conversion or final goal cell must not update a previous
         # measurement, even when earlier cells/chunks were valid.
         state.update(bad_direct=True,bad_metrica=True)
@@ -182,6 +200,19 @@ def verify_yandex_import_lifecycle(t):
         recovery=worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
         t.assertEqual(recovery['query_rows'],1)
         t.assertIsNone(connection('yandex_direct_live_api')['last_error'])
+        # A mismatched geographical report must not contaminate the native
+        # campaign totals, retain a stale observation, or report a success.
+        state['bad_geo']=True
+        recovery=worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        t.assertEqual((recovery['rows'],recovery['geography_campaigns']),(2,0))
+        t.assertIsNone(geo_snapshot())
+        t.assertIn('geography:',connection('yandex_direct_live_api')['last_error'])
+        t.assertEqual(len(rows()[0]),2)
+        state['bad_geo']=False
+        recovery=worker.sync_yandex_direct_live(con,77,date_from=a,date_to=b)
+        t.assertEqual(recovery['geography_campaigns'],1)
+        t.assertIsNotNone(geo_snapshot())
+        t.assertIsNone(connection('yandex_direct_live_api')['last_error'])
         # All report calls used only the replaced transport and selected counter.
         t.assertTrue(any(x[0]=='goals' for x in calls))
 
@@ -194,6 +225,9 @@ def verify_yandex_import_lifecycle(t):
         session=readers.ReadSession(con,budget={'max_rows':200,'max_queries':30,'per_query_rows':100})
         saved=readers.direct_metrics(session,sc)
         metrica_saved=readers.metrica_metrics(session,sc)
+        geo_read=readers.direct_campaigns(session,sc)
+        geo_record=next(x for x in geo_read['records'] if str(x['object_id'])=='501')
+        t.assertEqual(json.loads(geo_record['data']['geography_observation_json']),geo_snapshot())
         cv=[m for m in saved['metrics'] if m['name']=='conversions']
         t.assertEqual([m['value'] for m in cv],[0,1.25])
         t.assertTrue(all(m['coverage']['saved_calendar_complete'] for m in cv))
