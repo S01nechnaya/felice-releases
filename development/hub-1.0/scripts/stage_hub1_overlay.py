@@ -102,6 +102,32 @@ def _apply_release(target: Path, version: str, expected_base: str) -> int:
     return len(report['changed_files'])
 
 
+
+def _patch_avito_saved_pages(app: Path) -> None:
+    """Keep the original reader calculations/proofs; replace only bounded SELECTs."""
+    reader = app / 'agent_management_readers.py'
+    code = reader.read_text(encoding='utf-8')
+    anchor = 'import agent_capabilities\n'
+    if code.count(anchor) != 1 or '_hub1_read_avito_pages' in code:
+        raise RuntimeError('Published Avito reader import changed')
+    code = code.replace(anchor, anchor +
+        'from hub1_avito_reader import read_pages as _hub1_read_avito_pages\n', 1)
+    for function, label, keys in (
+            ('avito_items', 'avito_items', ('item_id',)),
+            ('avito_account_metrics_saved', 'avito_account_metrics_saved', ('metric_date', 'metric_code')),
+            ('avito_item_metrics', 'avito_item_metrics', ('item_id', 'metric_date', 'metric_code'))):
+        start = code.index('\ndef ' + function + '(')
+        end = code.index('\ndef ', start + 1)
+        body = code[start:end]
+        old = "label='" + label + "')"
+        if body.count('session.query(') != 1 or body.count(old) != 1:
+            raise RuntimeError('Published Avito SELECT changed: ' + function)
+        body = body.replace('session.query(', '_hub1_read_avito_pages(session, ', 1)
+        body = body.replace(old, "label='" + label + "', keys=" + repr(keys) + ")", 1)
+        code = code[:start] + body + code[end:]
+    reader.write_text(code, encoding='utf-8')
+
+
 def stage(target: Path) -> dict:
     target=target.resolve()
     if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
@@ -117,6 +143,7 @@ def stage(target: Path) -> dict:
         verified.append({'release':key.replace('_','.'),'files':applied})
         previous=key.replace('_','.')
     app=target/'felice_private/hub/app'
+    _patch_avito_saved_pages(app)
     # Also support test harnesses importing this script by file location.
     import importlib.util
     cross_spec=importlib.util.spec_from_file_location('hub1_cross_stage_patch', DEV/'scripts/patch_cross_review.py')
@@ -130,7 +157,7 @@ def stage(target: Path) -> dict:
                  'hub1_strategy_enhance.py','hub1_interim_goals.py',
                  'hub1_inventory_enhance.py','hub1_proposals.py',
                  'hub1_stock_context.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py',
-                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py'):
+                 'hub1_approved_experience.py','hub1_direct_effect_job.py','hub1_inventory_resume.py','hub1_avito_reader.py'):
         shutil.copyfile(DEV/'overlay/felice_private/hub/app'/name,app/name)
     # Register the bounded reader and explicitly consented queue job. Ordinary
     # management analysis and existing collectors retain their own dispatch.
