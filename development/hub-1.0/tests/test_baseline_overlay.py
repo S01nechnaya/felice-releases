@@ -494,6 +494,60 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('Номенклатура без датированных движений',rendered.stdout)
         self.assertNotIn('Warning',rendered.stderr)
 
+    def test_idle_catalog_checkpoint_before_first_row_can_resume(self):
+        import json
+        from test_entity30_reader import SQLiteSession
+        import agent_management as management
+        import agent_management_readers as readers
+        import hub1_inventory_resume as resume
+        from unittest.mock import patch
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        request={'domain':'inventory','source':'inventory','warehouses':['ЮГ'],
+                 'periods':[{'from':'2026-09-01','to':'2026-10-12'}]}
+        actor={'user_id':1,'is_admin':True,'permissions':{}}
+        scope=management.scope_for_request(request)
+        original=readers.ReadSession.query
+        def interrupted(session,sql,args=(),limit=None,label='saved_read'):
+            if label=='crm_native_idle_catalog':raise RuntimeError('fixture budget interruption before first row')
+            return original(session,sql,args,limit=limit,label=label)
+        with patch.object(readers.ReadSession,'query',interrupted):
+            first=management.run_management(db.con,request,'Анализ склада',actor,{})
+        self.assertEqual(management.validate_execution(first,scope,1),[])
+        marker=next(r['data'] for r in first['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['movement_complete'])
+        self.assertFalse(marker['catalog_complete'])
+        self.assertEqual(marker['rows_scanned'],0)
+        self.assertEqual(marker['last_catalog_id'],0)
+        self.assertEqual(marker['catalog_prefix_rows'],[])
+        self.assertIsNone(marker['next_after_id'])
+        db.con.execute("CREATE TABLE hub_agent_jobs(id INTEGER PRIMARY KEY,created_by INTEGER,job_type TEXT,status TEXT,payload_json TEXT)")
+        db.con.execute("INSERT INTO hub_agent_jobs VALUES(10,1,'user_request','done',?)",
+            (json.dumps({'management_run':first},ensure_ascii=False),))
+        def one(con,sql,args):
+            row=con.execute(sql.replace('%s','?'),args).fetchone()
+            return dict(row) if row else None
+        followup=dict(request,management_followup=True,current_job_id=11)
+        case={'baseline':{'scope':scope,'analysis_job_id':10}}
+        trusted=resume.load_owned_resume({'one':one},db.con,'Продолжи расчёт',followup,
+            case,actor,scope,management.validate_execution)
+        self.assertIsNotNone(trusted)
+        self.assertTrue(trusted['catalog'])
+        with patch.object(readers.ReadSession,'query',interrupted):
+            failed=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted})
+        self.assertEqual(management.validate_execution(failed,scope,1),[])
+        self.assertTrue(resume.preserve_checkpoint_on_failed_resume(trusted,failed))
+        self.assertFalse(failed['strategy_review']['hub1_native_idle_catalog']['catalog_complete'])
+        final=management.run_management(db.con,followup,'Продолжи расчёт',actor,{'hub1_inventory_resume':trusted})
+        self.assertEqual(management.validate_execution(final,scope,1),[])
+        marker=next(r['data'] for r in final['evidence']['records'] if r.get('kind')=='crm_entity27_idle_page')
+        self.assertTrue(marker['catalog_complete'])
+        self.assertEqual(marker['rows_scanned'],2)
+        self.assertEqual(marker['resumed_verified_catalog_rows'],0)
+        self.assertFalse(resume.preserve_checkpoint_on_failed_resume(trusted,final))
+        facts=final['strategy_review']['hub1_native_idle_catalog']['rows']
+        self.assertEqual({row['product_id'] for row in facts},{'27','28'})
+        self.assertIsNone(resume._extract(final,scope,11,1))
+
     def test_idle_opening_retry_uses_owned_complete_catalog_and_fresh_balance(self):
         import json,subprocess
         from test_entity30_reader import SQLiteSession
