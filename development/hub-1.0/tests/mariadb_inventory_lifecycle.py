@@ -174,6 +174,11 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
     def assert_saved_cross_review(self):
         # Actual free-text multi-source route, with no advertising data in the
         # fixture. One source's limitation must not erase the native project.
+        # A second native product with positive stock but no selected-period
+        # movements yields a distinct catalog inspection, as in the existing
+        # SQLite integration. Keep this isolated row out of subsequent tests.
+        self.execute("INSERT INTO app_global_lists_choices VALUES (119,12,'компл')")
+        self.execute("INSERT INTO app_entity_27 VALUES (28,'Комплект','SKU-28',119,'компл','3','2','0','25','26')")
         jid=20
         text='Сквозной анализ Авито «Фабрика мебели» и склада ЮГ за период 01.09.2026–12.10.2026'
         self.assertEqual(worker._explicit_date_ranges(text),[(date(2026,9,1),date(2026,10,12),'numeric_dates')])
@@ -200,6 +205,12 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         project=next(p for p in review['proposals'] if (p.get('hub1_proposal') or {}).get('source')=='inventory')
         self.assertEqual(project['hub1_proposal']['forecast']['expected_14d'],'28.00')
         self.assertEqual(project['hub1_proposal']['warehouse'],'ЮГ')
+        idle=next(p for p in review['proposals'] if p.get('code')=='hub1_crm27_idle_stock_review')
+        self.assertEqual(str(idle['hub1_proposal']['object_id']),'28')
+        self.assertEqual(idle['hub1_proposal']['warehouse'],'ЮГ')
+        self.assertEqual(project['domain'],idle['domain'])
+        self.assertNotEqual(project['priority'],idle['priority'])
+        self.assertLessEqual(len(review['proposals']),3)
         self.assertEqual(payload['understanding']['cross_pin']['accounts']['sales']['warehouses'],['yug'])
         # Use the real PHP history, shared question renderer, POST endpoint and
         # MariaDB transaction. Change only DB constants in a disposable copy
@@ -240,9 +251,12 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertNotIn('name="hub1_origin" value="cross_job"',php('render',admin=False))
         self.assertEqual(php('render',uid=2),'')
         forms=re.findall(r'<form[^>]*data-hub1-review-form[^>]*>(.*?)</form>',page,re.S)
-        self.assertGreaterEqual(len(forms),1,page)
-        form=next(f for f in forms if 'value="hs1_' in f)
-        values={name:html.unescape(value) for name,value in re.findall(r'<input[^>]*name="([^"]+)" value="([^"]*)"',form)}
+        self.assertEqual(len(forms),2,page)
+        form_values=[{name:html.unescape(value) for name,value in re.findall(
+            r'<input[^>]*name="([^"]+)" value="([^"]*)"',form)} for form in forms]
+        self.assertEqual(len({f['hub1_proposal_id'] for f in form_values}),2)
+        self.assertTrue(all(f['hub1_proposal_id'].startswith('hs1_') for f in form_values))
+        values,other=form_values
         self.assertEqual(values['case_id'],str(jid))
         self.assertEqual(values['job_id'],str(jid))
         self.assertEqual(values['hub1_revision'],'0')
@@ -276,19 +290,34 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertTrue(second['ok'],second)
         self.assertEqual(second['revision'],2)
         self.assertIn('Отклонено',php('render',token=second['csrf']))
+        # The other selected project still has its own revision and decision.
+        other_post=dict(other,hub1_decision='approved_for_preparation',
+                        hub1_comment='Сверить остаток',felice_agent086_csrf=second['csrf'])
+        independent=json.loads(php('decision',token=second['csrf'],post=other_post))
+        self.assertTrue(independent['ok'],independent)
+        self.assertEqual(independent['revision'],1)
+        self.assertFalse(independent['external_writes_performed'])
+        final_page=php('render',token=independent['csrf'])
+        self.assertIn('Отклонено',final_page)
+        self.assertIn('Предложение согласовано.',final_page)
         events=self.many("SELECT * FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision' ORDER BY id")
-        self.assertEqual(len(events),audit_before+2)
-        entry=json.loads(events[-1]['payload_json'])
-        evidence=json.loads(events[-1]['evidence_json'])
+        self.assertEqual(len(events),audit_before+3)
+        first_events=[e for e in events if e['scope_key']=='hub1_cross_proposal:'+str(jid)+':'+values['hub1_proposal_id']]
+        self.assertEqual(len(first_events),2)
+        entry=json.loads(first_events[-1]['payload_json'])
+        evidence=json.loads(first_events[-1]['evidence_json'])
         self.assertEqual(entry['origin'],'cross_job')
         self.assertEqual(entry['job_id'],jid)
         self.assertFalse(entry['execution_allowed'])
         self.assertEqual(evidence['cross_origin']['review_sha256'],review['sha256'])
-        self.assertEqual(events[-1]['scope_key'],'hub1_cross_proposal:'+str(jid)+':'+values['hub1_proposal_id'])
+        self.assertEqual(events[-1]['scope_key'],'hub1_cross_proposal:'+str(jid)+':'+other['hub1_proposal_id'])
+        self.assertEqual(json.loads(events[-1]['payload_json'])['revision'],1)
         self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_strategy_memory')['n'],cases_before)
         self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_jobs')['n'],jobs_before)
         self.assertEqual(self.job(jid),job)
-        print('Saved cross worker → PHP renderer/POST → MariaDB decision: OK')
+        self.execute("DELETE FROM app_entity_27 WHERE id=28")
+        self.execute("DELETE FROM app_global_lists_choices WHERE id=119 AND lists_id=12")
+        print('Saved cross worker → two independent PHP cards/POST → MariaDB decisions: OK')
 
     def assert_avito_owned_worker_continuation(self):
         # The existing lifecycle already owns the disposable MariaDB service.

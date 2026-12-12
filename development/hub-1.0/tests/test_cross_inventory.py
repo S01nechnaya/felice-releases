@@ -159,3 +159,29 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertEqual(valid[1]['fact'],'observed_search_query_spend')
         self.assertIsNone(valid[1]['economic_effect'])
         self.assertGreater(valid[0][0], title_score[0][0])
+
+    def test_manual_direct_projects_rank_as_inspection_not_configuration_write(self):
+        import agent_business_cross as cross
+        from copy import deepcopy
+        before={'observed_strategy_type':'AVERAGE_CPA'}
+        cases=[
+            {'strategy_type_to_review':'AVERAGE_CPC','manual_review_only':True},
+            {'comparison_spend_rub':'20.50','reference_period':{'from':'2026-11-20','to':'2026-11-21'},
+             'comparison_days':2,'configured_budget_rub':None,'manual_review_only':True},
+            {'presence_region_id_to_review':'172','presence_region_name_to_review':'Уфа',
+             'configured_targeting_region_ids':None,'manual_review_only':True},
+            {'counter_id':'701','goal_id':'16','test_goal_trigger':True,
+             'manual_review_only':True,'configured_trigger':None},
+        ]
+        for after in cases:
+            with self.subTest(after=after):
+                project={'source':'yandex_direct','object_id':'501','before':before,
+                         'after':after,'can_execute':False}
+                risk=cross._project_risk_and_cost(project)
+                self.assertEqual(risk[2],'manual_comparison_only')
+                self.assertIn('не разрешено',risk[3])
+                self.assertIn('будущие затраты неизвестны',risk[4])
+                extra=deepcopy(project)
+                extra['after']['daily_budget']='1000'
+                self.assertEqual(cross._project_risk_and_cost(extra)[2],'unassessed_change')
+                self.assertEqual(cross._project_risk_and_cost(dict(project,can_execute=True))[2],'unassessed_change')

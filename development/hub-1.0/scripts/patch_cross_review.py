@@ -136,6 +136,24 @@ def _project_risk_and_cost(project):
                 'Количество, срок и условия закупки требуют проверки.',
                 'Цена и объём новой закупки неизвестны.')
     if isinstance(before, dict) and isinstance(after, dict):
+        # The new Direct manual projects describe an inspection or comparison,
+        # not a ready configuration diff. Recognize only their exact shapes;
+        # an arbitrary extra field (e.g. a budget write) is not low risk.
+        manual_shapes = (
+            {'comparison_spend_rub','reference_period','comparison_days','configured_budget_rub','manual_review_only'},
+            {'strategy_type_to_review','manual_review_only'},
+            {'presence_region_id_to_review','presence_region_name_to_review','configured_targeting_region_ids','manual_review_only'},
+            {'counter_id','goal_id','test_goal_trigger','manual_review_only','configured_trigger'},
+        )
+        if (project.get('source') == 'yandex_direct'
+                and after.get('manual_review_only') is True
+                and set(after) in manual_shapes
+                and all(after.get(key) is None for key in
+                        ('configured_budget_rub','configured_targeting_region_ids','configured_trigger'))
+                and project.get('can_execute') is False):
+            return (3, 1, 'manual_comparison_only',
+                    'Ручная проверка или сравнение сохранённых фактов; изменение настроек не разрешено.',
+                    'Расход на внешнее действие не предлагается; будущие затраты неизвестны.')
         if (project.get('source') == 'avito' and set(before) == set(after) == {'title'}
                 and isinstance(before['title'], str) and isinstance(after['title'], str)
                 and before['title'] != after['title']):
