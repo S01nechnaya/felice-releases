@@ -371,8 +371,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         first_count=len(markers(first)['avito_item_metrics']['rows'])
         self.assertGreater(first_count,0)
         real_init=readers.ReadSession.__init__
-        def bounded(session,con,budget=None):
-            return real_init(session,con,budget=small)
+        def bounded(session,con,budget=None,*args,**kwargs):
+            return real_init(session,con,small,*args,**kwargs)
         def queued(jid,cid,owner=1):
             payload={'text':'Продолжи анализ Авито','case_id':cid,'actor_context':dict(actor,user_id=owner)}
             self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,%s,'user_request','pending',%s)",
