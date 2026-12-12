@@ -188,13 +188,25 @@ class BaselineIntegrationTests(unittest.TestCase):
         from test_entity30_reader import SQLiteSession
         import json,subprocess
         db=SQLiteSession();self.addCleanup(db.con.close)
-        # No movement rows at all; the known catalog remains useful.
+        # No dated movements in the selected period. Independently read a
+        # positive opening for one SKU; the other current stocks alone do
+        # not establish historical presence.
+        db.movement(101,'4','153','12',frm=None,dest='101',day='2026-08-31',prod='28')
+        db.movement(102,'4','153','99',frm=None,dest='101',day='2026-11-01',prod='28')
         result=self._run_native_inventory_management(db)
         review=result['strategy_review']
         self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],0)
         idle=review['hub1_native_idle_catalog']
         self.assertTrue(idle['catalog_complete'])
         self.assertEqual(len(idle['rows']),4)
+        proved=next(x for x in idle['rows'] if x['product_id']=='28' and x['warehouse']=='ЮГ')
+        self.assertEqual(proved['stock_quantity'],'2')
+        self.assertEqual(proved['historical_turnover']['opening_quantity'],'12')
+        self.assertEqual(proved['historical_turnover']['closing_quantity'],'12')
+        self.assertEqual(proved['historical_turnover']['turns'],'0.0000')
+        self.assertEqual(proved['forecast']['expected_14d'],'0.00')
+        self.assertEqual(proved['forecast']['expected_30d'],'0.00')
+        self.assertTrue(all(x['forecast'] is None for x in idle['rows'] if x is not proved))
         proposal=next(p for p in review['priorities'] if p.get('code')=='hub1_crm27_idle_stock_review')
         self.assertTrue(proposal['evidence_refs'])
         self.assertEqual(proposal['hub1_proposal']['source_movement_ids'],[])
@@ -205,6 +217,11 @@ class BaselineIntegrationTests(unittest.TestCase):
                                text=True,capture_output=True,check=True)
         self.assertIn('Номенклатура без датированных движений',rendered.stdout)
         self.assertIn('Ниже критического остатка',rendered.stdout)
+        self.assertIn('Начало / конец: 12 / 12',rendered.stdout)
+        self.assertIn('обороты: 0.0000',rendered.stdout)
+        self.assertIn('0.00 / 0.00 компл',rendered.stdout)
+        self.assertIn('Нет положительного исторического остатка',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
         case={'scope':result['execution']['request_scope'],'action':{'proposal':{'strategy_review':review}}}
         php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
         output=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
