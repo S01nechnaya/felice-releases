@@ -52,8 +52,20 @@ function felice_hub1_case_projects(array $case):array {
                     !is_array($idle['period']??null)||!in_array($idle['period'],(array)($scope['periods']??[]),true)||
                     !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['from']??''))||
                     !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($idle['period']['to']??''))||
-                    empty($p['evidence_refs'])||($d['purchase_quantity']??null)!==null||
-                    !empty($d['purchase_document_ids']))continue;
+                    empty($p['evidence_refs'])||($d['purchase_quantity']??null)!==null)continue;
+                // A no-movement product can have actual current purchase
+                // documents. Only IDs in the accompanying canonical plan
+                // are eligible, never a fabricated movement reference.
+                $idlePurchaseIds=[];
+                foreach((array)($d['purchase_plan']['lines']??[]) as $line){
+                    if(!is_array($line)||!felice_hub1_positive_id($line['line_id']??null)||
+                        !felice_hub1_positive_id($line['purchase_id']??null))continue;
+                    $idlePurchaseIds[]=(string)$line['purchase_id'];
+                }
+                $idlePurchaseIds=array_values(array_unique($idlePurchaseIds));sort($idlePurchaseIds,SORT_STRING);
+                $givenPurchaseIds=array_values(array_unique(array_map('strval',(array)($d['purchase_document_ids']??[]))));
+                sort($givenPurchaseIds,SORT_STRING);
+                if($givenPurchaseIds!==$idlePurchaseIds)continue;
                 $stockFields=['ЮГ'=>'field_718','юг'=>'field_718','yug'=>'field_718',
                     'Радуга'=>'field_965','радуга'=>'field_965','raduga'=>'field_965'];
                 if(($stockFields[$warehouse]??null)!==$idle['stock_field'])continue;

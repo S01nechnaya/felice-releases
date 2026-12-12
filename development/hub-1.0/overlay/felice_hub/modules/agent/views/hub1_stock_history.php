@@ -260,7 +260,7 @@ if(!empty($p['unknown_quantity_or_unit_count']))echo '; неизвестное �
 <?php endforeach;?></tbody></table></div></details>
 <?php endif;
 $hub1PurchaseRows=[];
-foreach($hub1Signals as $s){
+foreach(array_merge($hub1Signals,(array)($hub1Idle['rows']??[])) as $s){
     $p=$s['purchase_plan']??null;
     if(is_array($p))$hub1PurchaseRows[($s['product_id']??'').'|'.($s['warehouse']??'')]=[$s,$p];
 }

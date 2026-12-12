@@ -81,8 +81,6 @@ def attach(readers):
         # Ordinary first reads keep the existing priority for opening balances.
         catalog_resume=getattr(session,'_hub1_catalog_resume',None)
         idle=read_idle_catalog(session,scope,native,resume=catalog_resume) if catalog_resume else None
-        # Order/purchase context is optional: never hide an actual movement.
-        context=read_stock_context(session,scope,native)
         # Re-read opening aggregates after any owner-scoped continuation;
         # never reuse an old opening balance from a saved cursor.
         for period in native:
@@ -97,6 +95,9 @@ def attach(readers):
             if len(matching)==1:
                 period['opening_balances'].extend(
                     read_opening_balances(session,period,idle_facts=matching[0]['facts']))
+        # Include the observed idle catalogue in the same read-only document
+        # query. Its context cannot take budget away from physical balances.
+        context=read_stock_context(session,scope,native,idle_pages=idle)
         try:baseline=current(session,scope)
         except Exception:baseline={'status':'partial','records':[],'metrics':[],
                 'limitations':['Старый источник строк продаж недоступен.']}
@@ -144,7 +145,8 @@ def attach(readers):
             'data':{'status':context['status'],'reason':context['reason'],
                 'order_lines_more':context['order_lines_more'],
                 'purchase_lines_more':context['purchase_lines_more'],
-                'purchase_read_complete':context['purchase_read_complete']}})
+                'purchase_read_complete':context['purchase_read_complete'],
+                'purchase_product_ids':context.get('purchase_product_ids',[])}})
         for page in idle:
             for fact in page['facts']:
                 records.append({'kind':'crm_entity27_stock_without_movement','source':'inventory',

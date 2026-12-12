@@ -271,6 +271,67 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertFalse(item['can_execute'])
         self.assertIsNone(item['after']['purchase_quantity'])
 
+    def test_idle_catalog_purchase_context_is_scoped_and_rendered(self):
+        from test_entity30_reader import SQLiteSession
+        import json,subprocess
+        db=SQLiteSession();self.addCleanup(db.con.close)
+        db.con.executescript("""
+            UPDATE app_entity_27 SET field_718='2' WHERE id=27;
+            CREATE TABLE app_entity_37 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+                field_602 TEXT,field_606 TEXT,field_604 INTEGER,field_616 TEXT);
+            CREATE TABLE app_entity_52 (id INTEGER PRIMARY KEY,field_1063 TEXT,
+                field_1065 INTEGER,field_1066 BIGINT);
+            CREATE TABLE app_entity_53 (id INTEGER PRIMARY KEY,parent_item_id INTEGER,
+                field_1083 TEXT,field_1086 TEXT,field_1087 TEXT,field_1088 TEXT,
+                field_1089 TEXT,field_1091 BIGINT);
+            INSERT INTO app_entity_52 VALUES (55,'101',162,0),(56,'102',162,0),(57,'103',162,0);
+            INSERT INTO app_entity_53 VALUES
+                (201,55,'27','шт','12','2','189.50',0),
+                (202,56,'28','компл','3','0','100',0),
+                (203,57,'27','шт','999','0','100',0);
+        """)
+        result=self._run_native_inventory_management(db)
+        review=result['strategy_review']
+        self.assertEqual(review['hub1_native_entity30_summary']['movement_count_observed'],0)
+        rows={(x['product_id'],x['warehouse']):x for x in review['hub1_native_idle_catalog']['rows']}
+        first=rows['27','ЮГ']
+        self.assertTrue(first['purchase_plan']['quantities_complete'])
+        self.assertEqual(first['purchase_plan']['planned_quantities']['confirmed'],'10')
+        self.assertIsNone(first['purchase_plan']['confirmed_remaining_quantity'])
+        self.assertEqual(rows['27','Радуга']['purchase_plan']['planned_quantities']['confirmed'],'0')
+        self.assertEqual(rows['28','Радуга']['purchase_plan']['planned_quantities']['confirmed'],'3')
+        self.assertEqual(first['purchase_document_ids'],['55'])
+        self.assertIsNone(first['replenishment_scenario']['purchase_quantity'])
+        project=next(p for p in review['priorities'] if p.get('code')=='hub1_crm27_idle_stock_review')
+        self.assertIn('№55',project['action'])
+        self.assertEqual(project['hub1_proposal']['purchase_document_ids'],['55'])
+        self.assertFalse(project['hub1_proposal']['can_execute'])
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_stock_history.php'
+        code="function felice080_e($x){return htmlspecialchars((string)$x,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');} $sr=json_decode(stream_get_contents(STDIN),true);require $argv[1];"
+        rendered=subprocess.run(['php','-r',code,str(view)],input=json.dumps(review,ensure_ascii=False),
+                               text=True,capture_output=True,check=True)
+        self.assertIn('Открытые закупочные заявки по товарам',rendered.stdout)
+        self.assertIn('№55 / строка №201',rendered.stdout)
+        self.assertNotIn('№57 / строка №203',rendered.stdout)
+        self.assertNotIn('Warning',rendered.stderr)
+        case={'scope':result['execution']['request_scope'],'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        output=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        item=next(iter(json.loads(output.stdout).values()))
+        self.assertTrue(item['evidence_refs'][0].startswith('27:'))
+        self.assertIn('52:55',item['evidence_refs'])
+        self.assertFalse(item['can_execute'])
+        self.assertIsNone(item['after']['purchase_quantity'])
+
+        # Removing the coverage marker must not turn a missing document
+        # scope into a proven zero even when some other product was read.
+        import hub1_inventory_enhance as enhance
+        old=enhance._with_crm_documents([dict(first)],[],[],
+            {'purchase_read_complete':True},idle=True)[0]
+        self.assertFalse(old['purchase_plan']['quantities_complete'])
+        self.assertIsNone(old['purchase_plan']['planned_quantities']['confirmed'])
+
     def test_native_management_two_periods_are_independently_covered(self):
         from datetime import date,timedelta
         from test_entity30_reader import SQLiteSession

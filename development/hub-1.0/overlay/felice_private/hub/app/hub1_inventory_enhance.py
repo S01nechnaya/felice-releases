@@ -675,7 +675,7 @@ def _replenishment_scenario(signal):
     return out
 
 
-def _with_crm_documents(signals,orders,purchases,context_page=None):
+def _with_crm_documents(signals,orders,purchases,context_page=None,*,idle=False):
     by_key={}
     for kind,items in (('orders',orders),('purchases',purchases)):
         for row in items:
@@ -692,8 +692,18 @@ def _with_crm_documents(signals,orders,purchases,context_page=None):
                                            if p.get('purchase_id') is not None})
         s['order_line_count_on_page']=len(ctx['orders'])
         s['purchase_line_count_on_page']=len(ctx['purchases'])
-        s['purchase_plan']=_purchase_plan(ctx['purchases'],s.get('unit') if 'unit_unknown' not in s['data_quality']['reasons'] else None,
-            bool(context_page and context_page.get('purchase_read_complete') is True))
+        # Legacy movement results have no product list in their marker.
+        # Idle rows require the new explicit coverage, never infer zero
+        # purchases for a product absent from the queried document scope.
+        covered=context_page and context_page.get('purchase_product_ids')
+        complete=bool(context_page and context_page.get('purchase_read_complete') is True
+                      and ((not idle and covered is None) or s['product_id'] in (covered or [])))
+        unit=s.get('unit') if (s.get('unit_resolved') is True if idle else
+                              'unit_unknown' not in s['data_quality']['reasons']) else None
+        s['purchase_plan']=_purchase_plan(ctx['purchases'],unit,complete)
+        if idle:
+            s['sale_issue_units_observed']='0'  # full dated period, no dated movements
+
         stock,critical=_decimal(s.get('stock_quantity')),_decimal(s.get('critical_stock'))
         if stock is not None and critical is not None and stock>=0 and critical>=0:
             shortage=max(critical-stock,Decimal(0))
@@ -802,13 +812,29 @@ def _idle_catalog_project(report,result,draft):
         reason+=' Не доказано, что товар был в наличии весь период. Проверить историю остатка и документы.'
     if first['candidate']=='below_critical':
         reason+=f' Текущий остаток ниже критического порога на {first["gap_to_critical_stock"]} {first["unit"]}.'
-    elif first['candidate']=='negative_stock':
+    plan=first['purchase_plan']
+    open_ids=sorted({str(row['purchase_id']) for row in plan['lines']
+                     if row['state'] in ('draft','sent','confirmed','unknown') and row.get('purchase_id') is not None})
+    if open_ids:
+        reason+=' Сверить имеющиеся закупки №'+', '.join(open_ids)+': план не является фактом поступления.'
+        if first['candidate']=='below_critical':
+            action=f'Сверить имеющуюся закупку №{open_ids[0]}: {label} — {first["warehouse"]}'
+    if not plan['quantities_complete']:
+        reason+=' Закупочный контекст неполный или содержит некорректные данные.'
+    elif plan['confirmed_remaining_quantity'] is None:
+        reason+=' Неполученное количество неизвестно: нет количества фактического получения по строке закупки.'
+    if first['candidate']=='negative_stock':
         reason+=' Текущий остаток отрицательный; необходима сверка.'
     expected='Проверенное объяснение остатка конкретного товара и склада, без изменения CRM.'
     criterion='Сверены карточка товара, текущий остаток и история; внешнее действие не выполнено.'
     step_ids=[s['id'] for s in (result.get('execution') or {}).get('steps',[])
               if s.get('capability')=='inventory.movements_saved' and s.get('finished_at') and s.get('id')]
-    refs=list(dict.fromkeys(first['evidence_refs']))[:12]
+    purchase_line_ids=set(first['purchase_line_ids'])
+    purchase_refs=[r['evidence_id'] for r in (result.get('evidence') or {}).get('records',[])
+        if isinstance(r,dict) and r.get('kind')=='crm_purchase_line' and r.get('source')=='inventory'
+        and (r.get('data') or {}).get('line_id') in purchase_line_ids
+        and r.get('evidence_id')]
+    refs=list(dict.fromkeys(first['evidence_refs']+purchase_refs))[:12]
     code='hub1_crm27_idle_stock_review'
     project=(draft(code,action,reason,expected,criterion,refs,step_ids) if draft is not None else
         {'code':code,'action':action,'reason':reason,'expected_result':expected,'completion_criteria':criterion,
@@ -820,7 +846,9 @@ def _idle_catalog_project(report,result,draft):
         'catalog_idle_evidence':{k:first[k] for k in ('product_id','warehouse_id','warehouse','stock_field',
             'period','dated_movement_count','dated_movement_read_complete','current_snapshot_not_period_balance')},
         'stock_quantity':first['stock_quantity'],'critical_stock':first['critical_stock'],
-        'gap_to_critical_stock':first['gap_to_critical_stock'],'forecast':first['forecast'],'purchase_document_ids':[],
+        'gap_to_critical_stock':first['gap_to_critical_stock'],'forecast':first['forecast'],
+        'purchase_document_ids':first['purchase_document_ids'],'purchase_line_ids':first['purchase_line_ids'],
+        'purchase_plan':plan,'replenishment_scenario':first['replenishment_scenario'],
         'purchase_quantity':None,'approval_status':'not_requested','execution_status':'not_started','can_execute':False})
     return project
 
@@ -840,6 +868,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     working['hub1_native_product_warehouse_signals']=signals
     working['hub1_native_group_totals']=native_group_totals(signals,daily_by_series)
     idle=_idle_catalog_review(records,scope)
+    _with_crm_documents(idle['rows'],orders,purchases,context_page,idle=True)
     working['hub1_native_idle_catalog']=idle
     quality_limits=[]
     for signal in signals:

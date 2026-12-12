@@ -90,7 +90,7 @@ def _read_document_lines(session,products,warehouse_ids,query_for_batch,id_field
     return observed,False,None
 
 
-def read_stock_context(session,scope,native_pages,*,limit=250):
+def read_stock_context(session,scope,native_pages,*,idle_pages=None,limit=250):
     """Current document facts for the products in the observed movement history.
 
     The query limit is a batch size, not a document total. These facts are not
@@ -107,13 +107,31 @@ def read_stock_context(session,scope,native_pages,*,limit=250):
     if not pages:return _result('unavailable','no_readable_native_movement_page')
     pairs={(_text(m.get('product_id')),p.get('period',{}).get('from'))
            for p in pages for m in p.get('movements',[]) if isinstance(m,dict)}
-    products=sorted({pid for pid,_ in pairs if pid}|{_text(x) for x in (scope.get('objects') or []) if _text(x)})
     names={_text(wid):_text(label) for p in pages for wid,label in (p.get('warehouse_names') or {}).items()}
+    selected={_text(x) for x in (scope.get('objects') or []) if _text(x)}
+    # Catalog facts are already read through the same inventory session.
+    # Include observed no-movement products, not arbitrary catalogue IDs.
+    idle_products=set()
+    for page in idle_pages or []:
+        if not isinstance(page,dict) or page.get('movement_complete') is not True:
+            continue
+        if not any(p.get('complete_read') is True and p.get('period')==page.get('period')
+                   and p.get('warehouse_names')==page.get('warehouse_names') for p in pages):
+            continue
+        for fact in page.get('facts') or []:
+            pid,wid=_text(fact.get('product_id')),_text(fact.get('warehouse_id'))
+            if (pid.isdecimal() and int(pid)>0 and (not selected or pid in selected)
+                and fact.get('source_table')=='app_entity_27'
+                and fact.get('dated_movement_read_complete') is True
+                and fact.get('dated_movement_count')==0 and names.get(wid)
+                and names[wid]==fact.get('warehouse')):
+                idle_products.add(pid)
+    products=sorted({pid for pid,_ in pairs if pid}|selected|idle_products)
     warehouse_ids=sorted(k for k in names if k)
     if not products or not warehouse_ids:return _result('ok','no_selected_products_or_warehouses')
     # Use exact IDs from native warehouse resolution; never read unrelated stock sites.
     wmarks=','.join(['%s']*len(warehouse_ids))
-    result=_result(product_count=len(products),warehouse_count=len(warehouse_ids))
+    result=_result(product_count=len(products),warehouse_count=len(warehouse_ids),purchase_product_ids=products)
     try:
         tz=ZoneInfo(str(pages[0].get('timezone') or 'Asia/Yekaterinburg'))
     except (KeyError,ValueError,TypeError):
