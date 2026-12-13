@@ -914,6 +914,59 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertFalse(project45['can_execute'])
         self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),[])
         print('Native purchase horizon refusal → queued user input → saved case → PHP reason: OK')
+        # The actual legacy intent-first classifier, not a prepared request,
+        # must select the native inventory route and preserve the literal SKU,
+        # warehouse and dates. Only unrelated services and writes are blocked.
+        self.assertTrue(worker._stock_replenishment_request('Что нужно докупить по складу ЮГ и почему?'))
+        self.assertFalse(worker._stock_replenishment_request('Как изменились закупочные цены по складу ЮГ?'))
+        self.assertFalse(worker._stock_replenishment_request('Реклама: пополнение бюджета Авито и остатки на складе'))
+        for jid,with_open in [(46,False),(47,True)]:
+            if with_open:
+                self.execute("INSERT INTO app_entity_53 VALUES (201,55,'27','шт','12','2','189.50',%s)",(expected,))
+            documents_before_real=list(self.many('SELECT * FROM app_entity_53 ORDER BY id'))
+            raw_real=json.dumps({'text':text,'actor_context':self.actor},ensure_ascii=False)
+            self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",(jid,raw_real))
+            with patch.object(host,'_services',return_value={}), \
+                 patch.object(worker,'agent_policy',return_value={'level':0}), \
+                 patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+                 patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+                 patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+                self.assertEqual(worker.process_jobs(self.con),1)
+            real_job=self.job(jid)
+            self.assertEqual(real_job['status'],'done',real_job['error_text'])
+            real_payload=json.loads(real_job['payload_json'])
+            u=real_payload['understanding']
+            self.assertEqual(u['skill'],'inventory',u)
+            self.assertEqual(u['intent'],'management_insight',u)
+            self.assertFalse(u['needs_clarification'],u)
+            real_scope=management.scope_for_request(u)
+            for key in ('domain','source','objects','warehouses','periods','purchase_lead_time_days'):
+                self.assertEqual(real_scope[key],scoped[key],(key,real_scope))
+            self.assertTrue(real_payload['answer_validation']['publishable'])
+            self.assertEqual(management.validate_execution(real_payload['management_run'],real_scope,1),[])
+            real_meta=real_payload['answer_meta']
+            self.assertTrue(real_meta['analysis_record_saved'])
+            self.assertFalse(real_meta['external_write_performed'])
+            real_saved=cases.load_case(self.con,real_meta['management_case_id'],1)
+            real_review=real_saved['action']['proposal']['strategy_review']
+            real_scenario=real_review['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+            real_case={'scope':real_saved['baseline']['scope'],'action':real_saved['action']}
+            real_php=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+                input=json.dumps(real_case,ensure_ascii=False),text=True,capture_output=True,check=True)
+            real_project=next(iter(json.loads(real_php.stdout).values()))
+            self.assertEqual(real_scenario['supplier_lead_time_days'],7)
+            self.assertFalse(real_project['can_execute'])
+            if with_open:
+                self.assertIsNone(real_scenario['purchase_quantity'])
+                self.assertIsNone(real_project['after']['purchase_quantity'])
+                self.assertIn('open_purchase_plan_needs_reconciliation',real_project['after']['purchase_block_reasons'])
+                self.assertIn('необходимо сверить ещё не полученное количество',real_project['rationale'])
+            else:
+                self.assertEqual(real_scenario['purchase_quantity'],'47')
+                self.assertEqual(real_project['after']['purchase_quantity'],'47')
+            self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),documents_before_real)
+        self.execute("DELETE FROM app_entity_53 WHERE id=201")
+        print('Real intent-first purchase → native worker → saved positive and open-plan refusal → PHP: OK')
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)

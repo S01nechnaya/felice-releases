@@ -411,6 +411,41 @@ def stage(target: Path) -> dict:
                 raise RuntimeError('Published commercial reply contract changed: ' + function)
             body = body.replace(old, new, 1)
         worker_code = worker_code[:start] + body + worker_code[end:]
+    # A standalone inventory replenishment question is not a request about
+    # purchase-price changes or an implicit continuation of old Avito context.
+    # Extend the existing intent-first classifier, without a second dispatcher.
+    stock_anchor = '\ndef _management_intent_plan(low):'
+    stock_helper = r'''
+def _stock_replenishment_request(text):
+    x=agent_contracts.positive_request(str(text or '')).lower().replace('ё','е')
+    return bool(re.search(r'\b(?:склад\w*|остат\w*)\b',x)
+                and re.search(r'\b(?:докуп\w*|пополн\w*|(?:что|сколько)\s+(?:нужно\s+|надо\s+)?закуп\w*)\b',x)
+                and not re.search(r'\b(?:авито|avito|директ\w*|метрик\w*|реклам\w*|маркетинг\w*)\b',x))
+'''
+    if worker_code.count(stock_anchor)!=1 or 'def _stock_replenishment_request(' in worker_code:
+        raise RuntimeError('Published stock management route anchor changed')
+    worker_code=worker_code.replace(stock_anchor,'\n'+stock_helper+stock_anchor,1)
+    stock_route = "    explicit_marketing_sources=_explicit_marketing_sources(x);management_route="
+    stock_branch = (
+        "    if not (avito or direct or metrika or marketing_word) and _stock_replenishment_request(original or x):\n"
+        "        plan={'stages':['management_insight'],'primary':'management_insight','no_create':True}\n"
+        "        return {'intent':'management_insight','skill':'inventory','sources':['inventory'],'confidence':.995,\n"
+        "                'why':'Явный самостоятельный вопрос о пополнении склада; нужен нативный прогноз и ручной проект закупки.',\n"
+        "                'expected_output':'management_insight','management_plan':plan}\n")
+    for old,new in (
+        (stock_route,stock_branch+stock_route),
+        ("separate_source=bool(primary_task_domain in ('sales','direct') or ",
+         "separate_source=bool(_stock_replenishment_request(original) or primary_task_domain in ('sales','direct') or "),
+        ("management_followup=bool(management_plan.get('primary') and not _explicit_marketing_sources(low)",
+         "management_followup=bool(management_plan.get('primary') and not _stock_replenishment_request(original) and not _explicit_marketing_sources(low)"),
+        ("'warehouses':list(invp.get('warehouses') or []) if skill=='inventory' and intent=='inventory_product_list' else []",
+         "'warehouses':list(invp.get('warehouses') or []) if skill=='inventory' and (intent=='inventory_product_list' or _stock_replenishment_request(original)) else []"),
+        ("bool(_management_marketing_answer_requested(low) or management_plan.get('primary'))",
+         "bool(_management_marketing_answer_requested(low) or management_plan.get('primary') or _stock_replenishment_request(original))"),
+    ):
+        if worker_code.count(old)!=1:
+            raise RuntimeError('Published replenishment classifier anchor changed: '+old)
+        worker_code=worker_code.replace(old,new,1)
     # Pin user-stated lead time in the same understanding used by answer
     # validation; the host repeats the extraction at its own boundary.
     lead_input_anchor = "    u=agent_management_host.normalize_management_request(u)\n    original=str(u.get('original_task_text')"
