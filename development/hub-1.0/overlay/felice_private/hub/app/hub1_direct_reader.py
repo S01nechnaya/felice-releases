@@ -156,9 +156,11 @@ def read_verified_direct_contacts(session, scope: dict) -> list[dict]:
         event_columns = session.columns(EVENT_TABLE)
         cover_columns = session.columns(COVERAGE_TABLE)
     except Exception:
-        return [_status('missing', 'confirmed_event_or_coverage_table_unavailable') for _ in periods]
+        return [dict(_status('missing', 'confirmed_event_or_coverage_table_unavailable'),
+                     period={'from': a, 'to': b}) for a, b in periods]
     if not EVENT_REQUIRED <= event_columns or not COVERAGE_REQUIRED <= cover_columns:
-        return [_status('ambiguous', 'event_or_coverage_schema_not_supported') for _ in periods]
+        return [dict(_status('ambiguous', 'event_or_coverage_schema_not_supported'),
+                     period={'from': a, 'to': b}) for a, b in periods]
     results = []
     for a, b in periods:
         try:
@@ -191,6 +193,10 @@ def attach(readers):
         metrics = list(baseline.get('metrics') or [])
         for item in statuses:
             period = item.get('period')
+            # A denied or invalid scope has no authorized period identity.
+            # Preserve the diagnostic, but never manufacture a metric key.
+            if period is None:
+                continue
             metrics.append({
                 'name': 'confirmed_contacts',
                 'definition_id': 'direct.confirmed_contacts.v1',

@@ -77,6 +77,42 @@ class DirectSavedReaderTests(unittest.TestCase):
         self.assertNotEqual(r['status'],'verified')
         self.assertIsNone(r['confirmed_contacts'])
 
+    def test_two_periods_missing_or_incompatible_ledger_preserve_identity(self):
+        periods = [{'from':'2026-10-01','to':'2026-10-07'},
+                   {'from':'2026-11-09','to':'2026-11-15'}]
+        sc = dict(scope(), periods=periods)
+        absent = Session(with_tables=False)
+        incompatible = Session()
+        incompatible.con.execute('DROP TABLE hub_direct_contact_coverage')
+        incompatible.con.execute('CREATE TABLE hub_direct_contact_coverage(metric_date TEXT)')
+        for session, status in ((absent,'missing'), (incompatible,'ambiguous')):
+            with self.subTest(status=status):
+                readers = types.SimpleNamespace(READERS={'direct.metrics_saved':
+                    lambda s, scope: {'metrics':[{'name':'conversions','value':99}], 'limitations':[]}})
+                d.attach(readers)
+                reply = readers.READERS['direct.metrics_saved'](session,sc)
+                rows = reply['hub1_direct_contacts']
+                self.assertEqual([x['period'] for x in rows], periods)
+                self.assertEqual([x['status'] for x in rows], [status,status])
+                self.assertTrue(all(x['confirmed_contacts'] is None for x in rows))
+                metrics = reply['metrics'][1:]
+                self.assertEqual(reply['metrics'][0]['value'],99)
+                self.assertEqual([x['period'] for x in metrics],periods)
+                self.assertEqual([x['state'] for x in metrics],['missing','missing'])
+                self.assertTrue(all(x['value'] is None for x in metrics))
+                self.assertEqual(session.seen,[])
+
+    def test_invalid_period_does_not_create_periodless_metric(self):
+        readers = types.SimpleNamespace(READERS={'direct.metrics_saved':
+            lambda s, scope: {'metrics':[], 'limitations':[]}})
+        d.attach(readers)
+        s = Session(with_tables=False)
+        reply = readers.READERS['direct.metrics_saved'](s,scope('2026-11-10','2026-11-09'))
+        self.assertEqual(reply['metrics'],[])
+        self.assertEqual(reply['hub1_direct_contacts'][0]['status'],'ambiguous')
+        self.assertTrue(reply['limitations'])
+        self.assertEqual(s.seen,[])
+
     def test_full_coverage_known_zero(self):
         s=Session();s.coverage(['2026-11-09'])
         r=d.read_verified_direct_contacts(s,scope())[0]
