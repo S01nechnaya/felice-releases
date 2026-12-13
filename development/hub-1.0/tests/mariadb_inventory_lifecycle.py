@@ -608,6 +608,50 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(budget_rows(),before_budget)
         print('Native Avito account budget → saved case → queued continuation → owned PHP card: OK')
 
+        # Separate selected reference with proven growth: no category or new
+        # listing ID is available in the existing native catalog. The concept
+        # must preserve the reference and remain a manual draft.
+        self.execute("UPDATE hub_avito_item_metric_coverage SET metric_value=4 WHERE account_id=27 AND item_id=80 AND metric_date>='2026-11-23'")
+        listing_rows=budget_rows()
+        selected_request=dict(request,objects=['80'])
+        selected_scope=management.scope_for_request(selected_request)
+        self.assertEqual(selected_scope['objects'],['80'])
+        new_draft=management.run_management(self.con,selected_request,
+            'Подготовь черновик нового объявления на основе объявления 80',actor,services,
+            context={'budget':small},checkpoint=self.start_job(61))
+        self.assertEqual(management.validate_execution(new_draft,selected_scope,1),[],new_draft.get('answer'))
+        self.finish_job(61)
+        proposal=next((p for p in new_draft['strategy_review']['priorities']
+                       if p.get('code')=='hub1_avito_new_listing_draft'),None)
+        self.assertIsNotNone(proposal,new_draft.get('answer'))
+        descriptor=proposal['hub1_proposal']
+        self.assertEqual(descriptor['object_id'],'80')
+        self.assertEqual((descriptor['before']['earlier_contacts'],descriptor['before']['later_contacts']),(2,8))
+        self.assertEqual(descriptor['after']['draft_title'],'Кухня на заказ — обсудим проект')
+        self.assertIsNone(descriptor['after']['new_item_id'])
+        self.assertIsNone(descriptor['after']['category_id'])
+        self.assertIsNone(descriptor['after']['placement_cost_rub'])
+        self.assertFalse(descriptor['can_execute'])
+        case=cases.save_analysis(self.con,1,61,new_draft,{'mode':'saved_only'})
+        jid=62
+        job=queued(jid,case['id'])
+        self.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        self.assertTrue(payload['answer_validation']['publishable'])
+        self.assertEqual(management.validate_execution(payload['management_run'],selected_scope,1),[])
+        saved=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities']
+                   if p.get('code')=='hub1_avito_new_listing_draft')
+        self.assertEqual(saved,descriptor)
+        self.assertFalse(payload['answer_meta'].get('external_write_performed'))
+        page=render(1)
+        self.assertIn('черновик нового объявления',page)
+        self.assertIn('Кухня на заказ — обсудим проект',page)
+        self.assertIn('name="hub1_proposal_id" value="'+descriptor['proposal_id']+'"',page)
+        self.assertNotIn('data-hub1-execute-confirm',page)
+        self.assertEqual(render(2),'')
+        self.assertEqual(budget_rows(),listing_rows)
+        print('Native Avito new listing concept → saved case → queued continuation → owned PHP card: OK')
+
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
         session = readers.ReadSession(self.con, budget={'max_rows':2000,'max_queries':45})
