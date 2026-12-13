@@ -166,6 +166,22 @@ def _project_risk_and_cost(project):
             return (3, 1, 'manual_comparison_only',
                     'Ручное сравнение расхода аккаунта; изменение бюджета не разрешено.',
                     'Расход на внешнее действие не предлагается; будущие затраты неизвестны.')
+        if (project.get('source') == 'avito'
+                and set(after) == {'reference_item_id','new_item_id','category_id','draft_title',
+                                   'draft_text','price_rub','placement_cost_rub','max_cost_rub',
+                                   'manual_review_only','new_listing_not_existing_item'}
+                and after.get('manual_review_only') is True
+                and after.get('new_listing_not_existing_item') is True
+                and str(project.get('object_id') or '') == after.get('reference_item_id')
+                and before.get('reference_item_id') == after.get('reference_item_id')
+                and isinstance(after.get('draft_title'), str) and bool(after['draft_title'].strip())
+                and isinstance(after.get('draft_text'), str) and bool(after['draft_text'].strip())
+                and all(after.get(key) is None for key in
+                        ('new_item_id','category_id','price_rub','placement_cost_rub','max_cost_rub'))
+                and project.get('can_execute') is False):
+            return (3, 1, 'manual_new_listing_concept',
+                    'Только подготовка текста; проверить допустимость отдельного объявления и отсутствие дубля.',
+                    'Размещение не предлагается к исполнению; стоимость неизвестна.')
         if (project.get('source') == 'avito' and set(before) == set(after) == {'title'}
                 and isinstance(before['title'], str) and isinstance(after['title'], str)
                 and before['title'] != after['title']):
