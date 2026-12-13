@@ -64,7 +64,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         CREATE TABLE app_related_items_30_36 (entity_30_items_id INTEGER, entity_36_items_id INTEGER);
         CREATE TABLE app_related_items_30_37 (entity_30_items_id INTEGER, entity_37_items_id INTEGER);
         CREATE TABLE hub_accounts (id INTEGER PRIMARY KEY,external_id VARCHAR(160),name VARCHAR(255),
-            source_code VARCHAR(40),enabled INTEGER);
+            source_code VARCHAR(40),enabled INTEGER,region VARCHAR(255) DEFAULT '',
+            status VARCHAR(32) DEFAULT 'configured',settings_json LONGTEXT);
         CREATE TABLE hub_agent_jobs (id BIGINT PRIMARY KEY, created_by INTEGER,
             job_type VARCHAR(80), status VARCHAR(32), payload_json LONGTEXT,
             result_text LONGTEXT, error_text TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -89,7 +90,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         for statement in ddl.split(';'):
             if statement.strip():
                 self.execute(statement)
-        self.execute("INSERT INTO hub_accounts VALUES (1,'avito-1','Фабрика мебели','avito',1)")
+        self.execute("INSERT INTO hub_accounts(id,external_id,name,source_code,enabled) VALUES (1,'avito-1','Фабрика мебели','avito',1)")
         self.execute("INSERT INTO app_entity_29 VALUES (101,'ЮГ'),(102,'Радуга')")
         self.execute("INSERT INTO app_configuration VALUES ('CFG_APP_TIMEZONE','Asia/Yekaterinburg')")
         self.execute("INSERT INTO app_global_lists_choices VALUES (108,12,'шт')")
@@ -342,7 +343,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         from copy import deepcopy
         import agent_capabilities as capabilities
         import hub1_avito_reader as avito
-        self.execute("INSERT INTO hub_accounts VALUES (27,'synthetic-selected','Тест Авито','avito',1),(28,'foreign','Другой аккаунт','avito',1)")
+        self.execute("INSERT INTO hub_accounts(id,external_id,name,source_code,enabled) VALUES (27,'synthetic-selected','Тест Авито','avito',1),(28,'foreign','Другой аккаунт','avito',1)")
         self.execute("CREATE TABLE hub_avito_items (account_id INTEGER,item_id BIGINT,title VARCHAR(255),status VARCHAR(40),url VARCHAR(255),PRIMARY KEY(account_id,item_id)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci")
         self.execute("CREATE TABLE hub_avito_item_metric_coverage (account_id INTEGER,item_id BIGINT,metric_date DATE,metric_code VARCHAR(40),metric_value DECIMAL(18,2),coverage_status VARCHAR(40),verified_at DATETIME,origin VARCHAR(80),run_id BIGINT,details_json LONGTEXT,PRIMARY KEY(account_id,item_id,metric_date,metric_code)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci")
         request={'domain':'avito','source':'avito','skill':'avito','platform':'avito',

@@ -257,9 +257,6 @@ def verify_dialogue_lifecycle(t):
         import agent_management_host as host
         # Native account catalog selects region/status/settings_json, not just
         # the five fields needed by the previous inventory fixture.
-        t.execute("ALTER TABLE hub_accounts ADD COLUMN region VARCHAR(255) DEFAULT '',"
-                  " ADD COLUMN status VARCHAR(32) DEFAULT 'configured',"
-                  " ADD COLUMN settings_json LONGTEXT")
         t.execute("INSERT INTO hub_accounts(id,external_id,name,source_code,enabled) "
                   "VALUES (2,'fixture-2','ФеличеПРО','avito',1)")
         account_names = {1:'Фабрика мебели',2:'ФеличеПРО'}
