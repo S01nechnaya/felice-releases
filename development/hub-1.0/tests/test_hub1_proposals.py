@@ -331,6 +331,58 @@ class ProposalsTests(unittest.TestCase):
         self.assertEqual(len(d['evidence_refs']),4)
         self.assertIn('не новый лимит',p['rationale'])
 
+    def _avito_broker_budget_result(self):
+        r=self._avito_budget_result()
+        for m in r['evidence']['metrics']:
+            del m['is_partial_sum']
+            m.update(provenance='hub_metrics_daily',reliability='confirmed',raw_state='value',
+                     definition_id={'contacts':'avito.profile.contacts',
+                                    'spend':'avito.account.spendings'}[m['name']],
+                     pagination={'status':'complete','pages_read':1})
+            m['coverage'].update(metric_complete=True,day_coverage_complete=True,missing_dates=[],
+                                 observed_dates=[m['period']['from'],m['period']['to']])
+        return r
+
+    def test_avito_budget_accepts_authorized_broker_proof_and_observed_zero(self):
+        for contacts in (1,0):
+            r=self._avito_broker_budget_result()
+            r['evidence']['metrics'][1]['value']=contacts
+            p=h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+            self.assertEqual(p['code'],'hub1_avito_budget_review')
+            d=p['hub1_proposal']
+            self.assertEqual(d['before']['observed_contacts'],contacts)
+            self.assertEqual(d['after']['comparison_spend_rub'],'260')
+            self.assertEqual(len(d['evidence_refs']),4)
+            self.assertFalse(d['can_execute'])
+
+    def test_avito_budget_rejects_incomplete_or_wrong_broker_proof(self):
+        for mode in ('partial','unknown_reliability','wrong_provenance','wrong_definition',
+                     'metric_incomplete','day_incomplete','missing','duplicate_day','outside_day',
+                     'missing_dates_proof','bad_day','partial_pages','missing_pages','wrong_account',
+                     'derived','wrong_unit','unknown_state'):
+            with self.subTest(mode=mode):
+                r=self._avito_broker_budget_result()
+                m=r['evidence']['metrics'][3]
+                c=m['coverage']
+                if mode=='partial': m['is_partial_sum']=True
+                if mode=='unknown_reliability': m['reliability']='unknown'
+                if mode=='wrong_provenance': m['provenance']='hub_avito_spend_detail_daily'
+                if mode=='wrong_definition': m['definition_id']='avito.profile.contacts'
+                if mode=='metric_incomplete': c['metric_complete']=False
+                if mode=='day_incomplete': c['day_coverage_complete']=False
+                if mode=='missing': c['missing_dates']=[m['period']['to']]
+                if mode=='duplicate_day': c['observed_dates']=[m['period']['from']]*2
+                if mode=='outside_day': c['observed_dates']=['2026-11-22',m['period']['to']]
+                if mode=='missing_dates_proof': del c['observed_dates']
+                if mode=='bad_day': c['observed_dates']=[None,m['period']['to']]
+                if mode=='partial_pages': m['pagination']['status']='partial'
+                if mode=='missing_pages': del m['pagination']
+                if mode=='wrong_account': m['account_external_id']='foreign'
+                if mode=='derived': m['provenance']='derived_from_verified_same_coverage'
+                if mode=='wrong_unit': m['unit']='count'
+                if mode=='unknown_state': m['state']='unknown'
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def test_avito_budget_rejects_unconfirmed_or_incomparable_totals(self):
         for mode in ('foreign','partial','missing_day','duplicate','wrong_table','item',
                      'no_loss','no_growth','zero_prior','unit','unequal','overlap','selected_item','fraction'):

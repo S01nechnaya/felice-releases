@@ -274,6 +274,43 @@ def _avito_observed_promotion(result: dict, scope: dict) -> tuple | None:
     return max(eligible, key=lambda row: (bool(row[1]), row[0], row[2], row[1]))
 
 
+def _avito_account_total_proven(metric: dict, field: str, period: dict, duration: int) -> bool:
+    """Accept the two existing account evidence contracts, not derived or item totals.
+
+    The native saved reader carries a table provenance object and explicit
+    is_partial_sum flag. The authorized metrics_quality broker normalizes its
+    own completeness proof and retains a string provenance, reliability and
+    observed dates instead. Do not interpret a missing native flag as complete
+    for arbitrary records.
+    """
+    cov, proof = metric.get('coverage'), metric.get('provenance')
+    if (not isinstance(cov, dict) or metric.get('state') != 'confirmed'
+            or cov.get('complete') is not True
+            or cov.get('expected_days') != duration or cov.get('observed_days') != duration):
+        return False
+    if isinstance(proof, dict):
+        return (metric.get('is_partial_sum') is False
+                and proof.get('table') in ('hub_avito_metric_coverage', 'hub_metrics_daily'))
+    definition = {'contacts': 'avito.profile.contacts', 'spend': 'avito.account.spendings'}[field]
+    pagination = metric.get('pagination')
+    if (proof != 'hub_metrics_daily' or metric.get('definition_id') != definition
+            or metric.get('reliability') != 'confirmed'
+            or ('is_partial_sum' in metric and metric['is_partial_sum'] is not False)
+            or cov.get('metric_complete') is not True or cov.get('day_coverage_complete') is not True
+            or cov.get('missing_dates') != []
+            or not isinstance(pagination, dict) or pagination.get('status') != 'complete'):
+        return False
+    observed = cov.get('observed_dates')
+    if not isinstance(observed, list) or len(observed) != duration:
+        return False
+    try:
+        dates = {date.fromisoformat(day) for day in observed}
+        first, last = date.fromisoformat(period['from']), date.fromisoformat(period['to'])
+    except (ValueError, KeyError, TypeError):
+        return False
+    return len(dates) == duration and min(dates) == first and max(dates) == last
+
+
 def _avito_budget_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     """Compare confirmed account totals, not configured limits or item costs."""
     if scope.get('objects'):
@@ -303,14 +340,9 @@ def _avito_budget_candidate(result: dict, scope: dict, draft=None) -> dict | Non
             if len(matches) != 1:
                 return None
             m = matches[0]
-            cov, proof = m.get('coverage') or {}, m.get('provenance') or {}
             value = _decimal(m.get('value'))
-            if (not isinstance(cov, dict) or not isinstance(proof, dict)
-                    or m.get('state') != 'confirmed' or m.get('is_partial_sum') is not False
+            if (not _avito_account_total_proven(m, field, period, duration)
                     or str(m.get('unit')).lower() != ('count' if field == 'contacts' else 'rub')
-                    or cov.get('complete') is not True
-                    or cov.get('expected_days') != duration or cov.get('observed_days') != duration
-                    or proof.get('table') not in ('hub_avito_metric_coverage', 'hub_metrics_daily')
                     or value is None or (field == 'contacts' and value != value.to_integral_value())
                     or not isinstance(m.get('evidence_id'), str) or not m['evidence_id'].strip()):
                 return None
