@@ -562,7 +562,10 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(budget['validation_errors'],[],budget.get('answer'))
         self.assertEqual(management.validate_execution(budget,scope,1),[])
         self.finish_job(59)
-        p=next(p for p in budget['strategy_review']['priorities'] if p.get('hub1_proposal'))
+        p=next((p for p in budget['strategy_review']['priorities'] if p.get('hub1_proposal')),None)
+        self.assertIsNotNone(p,{'account_metrics':[m for m in budget['evidence']['metrics']
+            if m.get('object_id') in (None,'')], 'steps':budget['execution']['steps'],
+            'answer':budget.get('answer')})
         self.assertEqual(p['code'],'hub1_avito_budget_review')
         descriptor=p['hub1_proposal']
         self.assertEqual(descriptor['object_id'],'account:27')
