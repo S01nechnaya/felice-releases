@@ -6,8 +6,9 @@ Pagination is a viewing detail and must be displayed distinctly from data facts.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_FLOOR
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_CEILING
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import re
 
 from hub1_entity30_reader import BALANCE_NUMBER_PATTERN
@@ -25,6 +26,22 @@ def _decimal(value):
     try:out=Decimal(str(value).replace(',','.'))
     except (ValueError,TypeError,InvalidOperation):return None
     return out if out.is_finite() else None
+
+
+def bind_purchase_input(request, question):
+    """Only an explicit line in the original question may supply a lead time."""
+    request=dict(request)
+    nested=request.get('scope')
+    if isinstance(nested,dict):
+        nested=dict(nested)
+        nested.pop('purchase_lead_time_days',None)
+        request['scope']=nested
+    request.pop('purchase_lead_time_days',None)
+    matches=re.findall(r'(?im)^[ \t]*срок поставки[ \t]*:[ \t]*([0-9]{1,2})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$',str(question or ''))
+    mentions=re.findall(r'(?i)срок[ \t]+поставки',str(question or ''))
+    if len(matches)==1 and len(mentions)==1 and 1<=int(matches[0])<=30:
+        request['purchase_lead_time_days']=int(matches[0])
+    return request
 
 
 def _native_records(records,scope):
@@ -635,11 +652,11 @@ def _purchase_plan(rows, unit, complete):
         'can_execute':False}
 
 
-def _replenishment_scenario(signal):
+def _replenishment_scenario(signal, lead_days=None, as_of=None):
     """Conditional requirement against today's CRM stock, not an order.
 
-    52/53 planned receipt dates are not a new supplier lead time; no
-    unreceived confirmed quantity can be derived from a positive plan.
+    A positive draft requires explicit lead time and complete zero-open-plan
+    context. 52/53 planned dates never establish the lead time of a new order.
     """
     plan=signal['purchase_plan']
     stock,critical=_decimal(signal.get('stock_quantity')),_decimal(signal.get('critical_stock'))
@@ -647,7 +664,7 @@ def _replenishment_scenario(signal):
     out={'method':'current_stock_plus_catalog_threshold_14_30',
          'required_to_keep_threshold_14d':None,'required_to_keep_threshold_30d':None,
          'days_until_below_threshold':None,'purchase_quantity':None,'order_date':None,
-         'supplier_lead_time_days':None,'reasons':['supplier_lead_time_missing'],
+         'supplier_lead_time_days':lead_days,'reasons':([] if type(lead_days) is int and 1<=lead_days<=30 else ['supplier_lead_time_missing']),
          'can_execute':False,'conditional_no_receipts':True}
     if not plan['quantities_complete']:
         out['reasons'].append('purchase_context_incomplete')
@@ -672,10 +689,44 @@ def _replenishment_scenario(signal):
     elif rate>0:
         # First whole-day close strictly below the threshold.
         out['days_until_below_threshold']=int(((stock-critical)/rate).to_integral_value(rounding=ROUND_FLOOR))+1
+    # Fixed 30-day planning horizon from the current snapshot.
+    if out['reasons']:return out
+    if not isinstance(as_of,date) or date.fromisoformat(signal['period']['to'])>=as_of:
+        out['reasons'].append('purchase_snapshot_date_or_completed_history_required')
+        return out
+    gap=max(critical+rate*30-stock,Decimal(0))
+    breach=out['days_until_below_threshold']
+    if gap<=0 or breach is None or breach>30:
+        out['reasons'].append('no_projected_30d_shortage')
+        return out
+    order_offset=max(0,breach-lead_days)
+    arrival_offset=order_offset+lead_days
+    step=Decimal('1') if str(signal.get('unit') or '').strip().casefold() in ('шт','шт.','компл','компл.') else Decimal('0.01')
+    qty=gap.quantize(step,rounding=ROUND_CEILING)
+    out.update(purchase_quantity=format(qty,'f'),
+        order_date=(as_of+timedelta(days=order_offset)).isoformat(),
+        expected_receipt_date=(as_of+timedelta(days=arrival_offset)).isoformat(),
+        calculation_date=as_of.isoformat(),purchase_horizon_days=30,
+        supplier_lead_time_source='explicit_user_input_not_supplier_confirmation',
+        threshold_breach_before_receipt=breach<arrival_offset,
+        purchase_quantity_rounding=format(step,'f'),
+        purchase_method='current_stock_threshold_30d_zero_open_plans')
     return out
 
 
-def _with_crm_documents(signals,orders,purchases,context_page=None,*,idle=False):
+def _purchase_snapshot_date(result,records,scope):
+    # Rebuild from immutable execution time and native page timezone.
+    if len(scope.get('periods') or [])!=1:return None
+    _,pages=_native_records(records,scope)
+    if len(pages)!=1 or not pages[0].get('timezone'):return None
+    try:
+        stamp=datetime.fromisoformat(str((result.get('execution') or {}).get('started_at')).replace('Z','+00:00'))
+        if stamp.tzinfo is None:return None
+        return stamp.astimezone(ZoneInfo(pages[0]['timezone'])).date()
+    except (ValueError,TypeError,ZoneInfoNotFoundError,OverflowError):return None
+
+
+def _with_crm_documents(signals,orders,purchases,context_page=None,*,idle=False,lead_days=None,as_of=None):
     by_key={}
     for kind,items in (('orders',orders),('purchases',purchases)):
         for row in items:
@@ -712,7 +763,8 @@ def _with_crm_documents(signals,orders,purchases,context_page=None,*,idle=False)
         else:
             s['below_critical_stock']=None
             s['gap_to_critical_stock']=None
-        s['replenishment_scenario']=_replenishment_scenario(s)
+        s['replenishment_scenario']=_replenishment_scenario(s,lead_days,as_of)
+        s['purchase_quantity']=s['replenishment_scenario']['purchase_quantity']
         s['read_only']=True
     return signals
 
@@ -866,7 +918,13 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     if not summary:return built
     orders,purchases,context_page=_native_orders_and_purchases(records,scope)
     daily_by_series={}
-    signals=_with_crm_documents(native_product_warehouse_signals(records,scope,daily_by_series=daily_by_series),orders,purchases,context_page)
+    lead=scope.get('purchase_lead_time_days')
+    if (type(lead) is not int or not 1<=lead<=30 or len(scope.get('objects') or [])!=1
+        or len(scope.get('warehouses') or [])!=1 or len(scope.get('periods') or [])!=1 or scope.get('entity30_after_id')):
+        lead=None
+    snapshot=_purchase_snapshot_date(result,records,scope) if lead is not None else None
+    signals=_with_crm_documents(native_product_warehouse_signals(records,scope,daily_by_series=daily_by_series),orders,purchases,context_page,
+                                lead_days=lead,as_of=snapshot)
     _with_quantity_abc(signals,scope)
     working=dict(built)
     working['hub1_native_entity30_summary']=summary
@@ -980,6 +1038,18 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                      f'требуется дополнительно {scenario["required_to_keep_threshold_14d"]} / '
                      f'{scenario["required_to_keep_threshold_30d"]} {first.get("unit")} за 14 / 30 дней. '
                      'Это условная потребность, не объём заказа; срок новой поставки неизвестен.')
+        if scenario['purchase_quantity'] is not None:
+            action=f'Подготовить проект закупки: {item_name} — {first["warehouse"]}, {scenario["purchase_quantity"]} {first.get("unit") or "ед."}'
+            reason=(f'Проект на 30 дней от {scenario["calculation_date"]}: '
+                    f'{scenario["purchase_quantity"]} {first.get("unit") or "ед."}, дата заказа {scenario["order_date"]}, '
+                    f'расчётная дата поступления {scenario["expected_receipt_date"]}. '
+                    f'Срок {scenario["supplier_lead_time_days"]} календарных дней указан пользователем, поставщиком не подтверждён. '
+                    'По полному чтению нет положительных открытых планов; расчёт по историческому среднему, текущему остатку и критическому порогу. '
+                    'Цена, минимальная партия и фактический срок поставщика требуют ручной проверки. Закупка не создана.')
+            if scenario['threshold_breach_before_receipt']:
+                reason+=' Прогнозируется снижение ниже порога до расчётного поступления: проверить срочную альтернативу.'
+        elif scenario['supplier_lead_time_days'] is not None:
+            reason+=f' Срок {scenario["supplier_lead_time_days"]} дней указан пользователем; проект количества и даты не рассчитан.'
         if plan['quantities_complete']:
             reason+=f' Подтверждено по заявкам (заказано минус отменено): {plan["planned_quantities"]["confirmed"]} {first.get("unit") or "ед."}. Это план, не факт остатка поставки.'
         if plan['remaining_reason']=='received_quantity_and_exact_receipt_link_missing':
@@ -1028,7 +1098,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
                     'purchase_plan':plan,
                     'replenishment_scenario':scenario,
                     'stock_observations':observations,
-                    'purchase_quantity':None,'approval_status':'not_requested',
+                    'purchase_quantity':scenario['purchase_quantity'],'approval_status':'not_requested',
                     'execution_status':'not_started','can_execute':False}})
         previous=[dict(x) for x in (working.get('priorities') or [])
                   if isinstance(x,dict) and isinstance(x.get('hub1_proposal'),dict)

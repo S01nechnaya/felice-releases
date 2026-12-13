@@ -170,13 +170,18 @@ if($hub1Signals):?>
 <summary>Условная потребность в пополнении и проверка прогноза</summary>
 <p class="text-muted">Потребность за 14 / 30 дней = прогноз расхода + критический остаток − текущий остаток (не ниже нуля), при отсутствии новых поступлений. Это не количество заказа. Дата заказа требует срока новой поставки; планы закупок не считаются фактически неполученным товаром.</p>
 <div class="table-responsive"><table class="table table-condensed table-striped">
-<thead><tr><th>Товар / склад / период</th><th>Потребность 14 / 30</th><th>До снижения ниже порога, дней</th><th>Ограничения</th><th>Проверка прогноза на истории</th></tr></thead><tbody>
+<thead><tr><th>Товар / склад / период</th><th>Потребность 14 / 30</th><th>До снижения ниже порога, дней</th><th>Проект закупки (30 дней)</th><th>Ограничения</th><th>Проверка прогноза на истории</th></tr></thead><tbody>
 <?php foreach($hub1Signals as $s):
 $p=(array)($s['replenishment_scenario']??[]);
-$reasons=['supplier_lead_time_missing'=>'Неизвестен срок новой поставки','purchase_context_incomplete'=>'Закупочный контекст неполный','open_purchase_plan_needs_reconciliation'=>'Необходимо сверить открытые закупки','complete_valid_forecast_required'=>'Нет полного корректного прогноза','stock_or_threshold_unknown_or_invalid'=>'Неизвестен или некорректен остаток либо порог','negative_customer_demand'=>'Некорректный отрицательный расход']; ?>
+$reasons=['supplier_lead_time_missing'=>'Неизвестен срок новой поставки','purchase_context_incomplete'=>'Закупочный контекст неполный','open_purchase_plan_needs_reconciliation'=>'Необходимо сверить открытые закупки','complete_valid_forecast_required'=>'Нет полного корректного прогноза','stock_or_threshold_unknown_or_invalid'=>'Неизвестен или некорректен остаток либо порог','negative_customer_demand'=>'Некорректный отрицательный расход','purchase_snapshot_date_or_completed_history_required'=>'Нет даты текущего расчёта или история включает незавершённый день','no_projected_30d_shortage'=>'Нет прогнозируемой потребности за 30 дней']; ?>
 <tr><td><?php echo $hub1Cell($s['product_name']??$s['product_id']??null);?> · <?php echo $hub1Cell($s['warehouse']??null);?> · <?php echo $hub1Cell($s['period']['from']??null);?> — <?php echo $hub1Cell($s['period']['to']??null);?></td>
 <td><?php echo $hub1Cell($p['required_to_keep_threshold_14d']??null);?> / <?php echo $hub1Cell($p['required_to_keep_threshold_30d']??null);?> <?php echo $hub1Cell($s['unit']??null);?></td>
 <td><?php echo $hub1Cell($p['days_until_below_threshold']??null);?></td>
+<td><?php if(isset($p['purchase_quantity'])):?>
+<div><?php echo $hub1Cell($p['purchase_quantity']);?> <?php echo $hub1Cell($s['unit']??null);?> · заказать <?php echo $hub1Cell($p['order_date']??null);?></div>
+<div>Расчётное поступление <?php echo $hub1Cell($p['expected_receipt_date']??null);?>; срок <?php echo $hub1Cell($p['supplier_lead_time_days']??null);?> дней (ввод пользователя).</div>
+<?php if(!empty($p['threshold_breach_before_receipt'])):?>До поступления прогнозируется снижение ниже порога.<?php endif;?>
+<?php else:?>—<?php endif;?></td>
 <td><?php foreach((array)($p['reasons']??[]) as $reason)echo '<div>'.$hub1Cell($reasons[$reason]??$reason).'</div>';?></td>
 <td><?php $tests=(array)($s['forecast']['backtests']??[]);if(!$tests)echo 'Недостаточно полной истории для проверки';foreach($tests as $b):?>
 <div><?php echo $hub1Cell($b['days']??null);?> дн. (<?php echo $hub1Cell($b['actual_period']['from']??null);?> — <?php echo $hub1Cell($b['actual_period']['to']??null);?>): прогноз <?php echo $hub1Cell($b['predicted_quantity']??null);?>, факт <?php echo $hub1Cell($b['actual_quantity']??null);?>, отклонение <?php echo $hub1Cell($b['signed_error_actual_minus_forecast']??null);?>; причина не установлена.</div>

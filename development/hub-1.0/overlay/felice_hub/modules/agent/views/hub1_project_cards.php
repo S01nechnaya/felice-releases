@@ -60,6 +60,15 @@ if($hub1Projects):
     $hub1StatusText=$hub1Labels[$hub1Status]??'История решения временно недоступна';
     $hub1Before=json_encode($hub1Project['before'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE);
     $hub1After=json_encode($hub1Project['after'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE);
+    if($hub1Project['source']==='inventory'&&($hub1Project['after']['manual_review_only']??null)===true&&
+        ($hub1Project['after']['supplier_lead_time_source']??null)==='explicit_user_input_not_supplier_confirmation'){
+        $a=$hub1Project['after'];
+        $hub1After='Проект на 30 дней: '.$a['purchase_quantity'].' '.($a['unit']??'ед.').
+            '; заказать '.$a['order_date'].'; расчётное поступление '.$a['expected_receipt_date'].
+            '. Срок '.$a['supplier_lead_time_days'].' дней указан пользователем, поставщиком не подтверждён.'.
+            (!empty($a['threshold_breach_before_receipt'])?' До поступления прогнозируется снижение ниже порога.':'').
+            ' Проверить условия поставщика; закупка не создана.';
+    }
     if($hub1Project['source']==='avito'&&is_string($hub1Project['before']['title']??null)&&is_string($hub1Project['after']['title']??null)){
         $hub1Before=$hub1Project['before']['title'];$hub1After=$hub1Project['after']['title'];
     }

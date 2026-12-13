@@ -624,6 +624,27 @@ class ManagementTests(unittest.TestCase):
         self.assertIsNone(p['order_date'])
         self.assertEqual(result['priorities'][0]['hub1_proposal']['replenishment_scenario'],p)
         self.assertIn('Подготовить пополнение',result['priorities'][0]['action'])
+        from hub1_inventory_enhance import bind_purchase_input
+        request=bind_purchase_input(dict(sc,objects=['27'],purchase_lead_time_days=1),
+            'Товар 27, склад ЮГ.\nСрок поставки: 7 дней')
+        self.assertEqual(request['purchase_lead_time_days'],7)
+        self.assertNotIn('purchase_lead_time_days',bind_purchase_input(request,'Срок поставки неизвестен'))
+        self.assertNotIn('purchase_lead_time_days',bind_purchase_input(request,'Срок поставки: 7 дней\nСрок поставки: 3 дня'))
+        scoped=context(self.db,request)
+        scoped['execution']['started_at']='2026-12-13T04:00:00+00:00'
+        draft=enhance_inventory(self.old,scoped)
+        p2=draft['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+        self.assertEqual(p2['purchase_quantity'],'77',p2)
+        self.assertEqual(p2['order_date'],'2026-12-13')
+        self.assertEqual(p2['expected_receipt_date'],'2026-12-20')
+        self.assertTrue(p2['threshold_breach_before_receipt'])
+        self.assertEqual(p2['supplier_lead_time_source'],'explicit_user_input_not_supplier_confirmation')
+        self.assertEqual(draft['priorities'][0]['hub1_proposal']['purchase_quantity'],'77')
+        self.assertFalse(draft['priorities'][0]['hub1_proposal']['can_execute'])
+        self.assertEqual(enhance_inventory(self.old,scoped),draft)
+        for record in scoped['evidence']['records']:
+            if record['kind']=='crm_stock_context_page':record['data']['purchase_read_complete']=False
+        self.assertIsNone(enhance_inventory(self.old,scoped)['hub1_native_product_warehouse_signals'][0]['purchase_quantity'])
         b={x['days']:x for x in s['forecast']['backtests']}
         self.assertEqual(b[30]['training_period'],{'from':'2026-09-01','to':'2026-09-30'})
         self.assertEqual(b[30]['actual_period'],{'from':'2026-10-01','to':'2026-10-30'})

@@ -441,6 +441,10 @@ def stage(target: Path) -> dict:
                 or (raw_cursor > 0 and len(normalized) != 1)):
             raise readers.ReadFailure('denied', 'invalid_movement_cursor', 'Некорректная страница истории склада.')
         scope['entity30_after_id'] = raw_cursor
+        lead = raw.get('purchase_lead_time_days')
+        if (type(lead) is int and 1 <= lead <= 30 and len(objects) == 1
+                and len(warehouses) == 1 and len(normalized) == 1 and raw_cursor == 0):
+            scope['purchase_lead_time_days'] = lead
     return scope"""
     text = text.replace(cursor_anchor, cursor_hook, 1)
     # Approved observations are scoped data in the existing read budget. The
@@ -484,6 +488,13 @@ def stage(target: Path) -> dict:
     management.write_text(text.replace(HOOK,INJECTION,1),encoding='utf-8')
     host=app/'agent_management_host.py'
     host_code=host.read_text(encoding='utf-8')
+    # Pin only an explicit lead-time line from the actual user question.
+    lead_anchor = "        expected_scope = agent_management.scope_for_request(u)"
+    if host_code.count(lead_anchor)!=1:
+        raise RuntimeError('Published host scope pin changed')
+    host_code=host_code.replace(lead_anchor,
+        "        from hub1_inventory_enhance import bind_purchase_input\n"
+        "        u = bind_purchase_input(u, text)\n"+lead_anchor,1)
     host_anchor = """        result = agent_management.run_management(con, u, text, actor, _services(runtime, con, text, u, actor),
                                                  context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)"""
     if host_code.count(host_anchor)!=1:

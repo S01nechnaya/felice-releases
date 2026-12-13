@@ -84,6 +84,34 @@ function felice_hub1_case_projects(array $case):array {
                 'critical_stock'=>$d['critical_stock']??null,'existing_purchase_ids'=>$d['purchase_document_ids']??[]];
             if($idle!==null)$before['catalog_idle_evidence']=$idle;
             $after=['proposal_to_prepare'=>$title,'purchase_quantity'=>null];
+            $scenario=$d['replenishment_scenario']??null;
+            $quantity=$d['purchase_quantity']??null;
+            if($quantity!==null){
+                if($idle!==null||!is_array($scenario)||!is_string($quantity)||
+                    !preg_match('/^(?:[0-9]+)(?:\.[0-9]{1,2})?$/D',$quantity)||(float)$quantity<=0||
+                    ($scenario['purchase_quantity']??null)!==$quantity||
+                    ($scenario['purchase_method']??null)!=='current_stock_threshold_30d_zero_open_plans'||
+                    ($scenario['supplier_lead_time_source']??null)!=='explicit_user_input_not_supplier_confirmation'||
+                    ($scenario['can_execute']??null)!==false||($scenario['reasons']??null)!==[]||
+                    ($scope['purchase_lead_time_days']??null)!==($scenario['supplier_lead_time_days']??null)||
+                    !is_int($scope['purchase_lead_time_days']??null)||
+                    array_map('strval',(array)($scope['objects']??[]))!==[$id]||
+                    count((array)($scope['warehouses']??[]))!==1||count((array)($scope['periods']??[]))!==1||
+                    ($d['purchase_plan']['quantities_complete']??null)!==true)continue;
+                $planned=$d['purchase_plan']['planned_quantities']??[];
+                if(!is_array($planned)||count($planned)!==3||array_diff(['draft','sent','confirmed'],array_keys($planned)))continue;
+                foreach($planned as $amount){if(!is_string($amount)||!preg_match('/^0+(?:\.0+)?$/D',$amount))continue 2;}
+                foreach(['calculation_date','order_date','expected_receipt_date'] as $key){
+                    if(!is_string($scenario[$key]??null)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$scenario[$key]))continue 2;
+                }
+                $after=['proposal_to_prepare'=>$title,'purchase_quantity'=>$quantity,'unit'=>$d['unit']??null,
+                    'calculation_date'=>$scenario['calculation_date'],'order_date'=>$scenario['order_date'],
+                    'expected_receipt_date'=>$scenario['expected_receipt_date'],
+                    'supplier_lead_time_days'=>$scenario['supplier_lead_time_days'],
+                    'supplier_lead_time_source'=>$scenario['supplier_lead_time_source'],
+                    'purchase_horizon_days'=>30,'threshold_breach_before_receipt'=>$scenario['threshold_breach_before_receipt']??null,
+                    'manual_review_only'=>true];
+            }
             $kpi='stock_coverage';
         }else{
             if(($d['schema']??'')!=='felice.hub.proposal_draft.v1')continue;

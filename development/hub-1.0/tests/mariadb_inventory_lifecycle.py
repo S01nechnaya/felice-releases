@@ -807,6 +807,36 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertIsNone(item['after']['purchase_quantity'])
         self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),documents_before)
         self.assertEqual(self.many('SELECT * FROM app_entity_30 ORDER BY id'),later_movements)
+        # Isolated positive draft, exact SKU/warehouse and no open positive plan.
+        self.execute("DELETE FROM app_entity_53")
+        self.execute("DELETE FROM app_entity_30")
+        for i in range(42):
+            day=date(2026,9,1)+timedelta(days=i)
+            stamp=int(datetime.combine(day,datetime.min.time(),ZoneInfo('Asia/Yekaterinburg')).timestamp())+3600
+            self.execute("INSERT INTO app_entity_30 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (3000+i,'27','2','120','5','101',None,stamp,'150',None))
+        self.execute("UPDATE app_entity_27 SET field_718='18' WHERE id=27")
+        req=dict(self.request,warehouses=['ЮГ'],objects=['27'],
+            periods=[{'from':'2026-09-01','to':'2026-10-12'}],purchase_lead_time_days=7)
+        scoped=management.scope_for_request(req)
+        purchase2=management.run_management(self.con,req,'Товар 27, склад ЮГ.\nСрок поставки: 7 дней',
+            self.actor,{},context={'budget':{'max_rows':2000,'max_queries':70,'per_query_rows':400}},
+            checkpoint=self.start_job(43))
+        self.assertEqual(management.validate_execution(purchase2,scoped,1),[])
+        self.finish_job(43)
+        review2=purchase2['strategy_review']
+        scenario2=review2['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+        self.assertEqual(scenario2['purchase_quantity'],'47',scenario2)
+        self.assertFalse(scenario2['can_execute'])
+        case2={'scope':purchase2['execution']['request_scope'],'action':{'proposal':{'strategy_review':review2}}}
+        projected=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case2,ensure_ascii=False),text=True,capture_output=True,check=True)
+        project2=next(iter(json.loads(projected.stdout).values()))
+        self.assertEqual(project2['after']['purchase_quantity'],'47')
+        self.assertEqual(project2['after']['order_date'],scenario2['order_date'])
+        self.assertFalse(project2['can_execute'])
+        self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),[])
+        print('Native purchase draft → repeated validation → PHP exact proposal: OK')
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)
