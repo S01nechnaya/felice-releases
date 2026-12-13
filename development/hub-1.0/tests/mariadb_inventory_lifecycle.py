@@ -1250,6 +1250,48 @@ class LegacyTrainerRegression(unittest.TestCase):
                 print('Legacy Trainer:', case_id, row['evaluation_level'], row['status'],
                       'intent=' + str(actual.get('intent')), 'handler=' + str(actual.get('handler')),
                       flush=True)
+                if row['status'] != 'passed':
+                    # The existing runner intentionally sanitizes SafetyViolation.
+                    # Reproduce in a separate sandbox for a precise stack trace,
+                    # never allowing the forbidden operation or changing the oracle.
+                    diagnostic = subprocess.run(
+                        [sys.executable, '-I', '-B', '-c',
+                         "import runpy,sys; m=runpy.run_path(sys.argv[1]); "
+                         "s=m['registry'](); a=m['load_agent'](s); "
+                         "c=m['select_cases'](s,sys.argv[2])[0]; "
+                         "m['execute_case'](a,s,c)",
+                         str(runner), 'case:' + case_id],
+                        cwd=tmp, env={'PATH': os.defpath, 'LANG': 'C.UTF-8', 'FELICE_TRAINING_MODE': '1'},
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=35)
+                    print('Staged Trainer failure trace:', case_id, diagnostic.returncode,
+                          diagnostic.stderr[-8000:], flush=True)
+                    # Compare the same original independent oracle on the exact
+                    # unmodified .84, reconstructed by the existing verifier.
+                    import importlib.util
+                    spec = importlib.util.spec_from_file_location('hub1_legacy_base',
+                        Path(__file__).resolve().parents[1] / 'scripts/stage_hub1_overlay.py')
+                    base_stage = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(base_stage)
+                    base = Path(tmp) / 'base084'
+                    base.mkdir()
+                    base_stage._load_base(base)
+                    previous = '0.9.81'
+                    for key in base_stage.CHAIN:
+                        base_stage._apply_release(base, key, previous)
+                        previous = key.replace('_', '.')
+                    self.assertEqual(previous, '0.9.84')
+                    base_runner = base / 'felice_private/hub/app/trainer_foundation.py'
+                    baseline = subprocess.run(
+                        [sys.executable, '-I', '-B', str(base_runner), '--execute', 'case:' + case_id],
+                        cwd=tmp, env={'PATH': os.defpath, 'LANG': 'C.UTF-8', 'FELICE_TRAINING_MODE': '1'},
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=35)
+                    self.assertEqual(baseline.returncode, 0, baseline.stderr[-3000:])
+                    base_report = json.loads(baseline.stdout)
+                    self.assertEqual(base_report['suite_sha256'], suite_digest)
+                    base_row = base_report['cases'][0]
+                    print('Exact .84 comparison:', case_id, base_row['status'],
+                          json.dumps({k: base_row.get(k) for k in ('error_class', 'differences', 'proposal')},
+                                     ensure_ascii=False, default=str)[:3500], flush=True)
                 # A case-scoped report is intentionally not the full Trainer
                 # release gate. Require the actual independent case oracle.
                 self.assertEqual(row['status'], 'passed',
