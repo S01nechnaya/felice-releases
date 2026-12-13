@@ -872,6 +872,48 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertFalse(project44['can_execute'])
         self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),[])
         print('Native purchase draft → queued user input → saved case → PHP exact proposal: OK')
+        # A known lead longer than the fixed horizon survives normal scope
+        # normalization, persisted case and PHP, but creates no order draft.
+        raw45=json.dumps({'text':text.replace(': 7 дней',': 45 дней'),
+                          'actor_context':self.actor},ensure_ascii=False)
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (45,1,'user_request','pending',%s)",(raw45,))
+        with patch.object(worker,'_interpret_question_impl',return_value=interpreted), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            self.assertEqual(worker.process_jobs(self.con),1)
+        job45=self.job(45)
+        self.assertEqual(job45['status'],'done',job45['error_text'])
+        payload45=json.loads(job45['payload_json'])
+        self.assertTrue(payload45['answer_validation']['publishable'])
+        scoped45=management.scope_for_request(payload45['understanding'])
+        self.assertEqual(scoped45['purchase_lead_time_days'],45)
+        self.assertEqual(scoped45['objects'],['27'])
+        self.assertEqual(management.validate_execution(payload45['management_run'],scoped45,1),[])
+        meta45=payload45['answer_meta']
+        self.assertTrue(meta45['analysis_record_saved'])
+        self.assertFalse(meta45['external_write_performed'])
+        saved45=cases.load_case(self.con,meta45['management_case_id'],1)
+        review45=saved45['action']['proposal']['strategy_review']
+        blocked45=review45['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+        self.assertEqual(blocked45['supplier_lead_time_days'],45)
+        self.assertEqual(blocked45['reasons'],['supplier_lead_time_outside_horizon'])
+        self.assertIsNone(blocked45['purchase_quantity'])
+        self.assertIsNone(blocked45['order_date'])
+        case45={'scope':saved45['baseline']['scope'],'action':saved45['action']}
+        rendered45=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case45,ensure_ascii=False),text=True,capture_output=True,check=True)
+        project45=next(iter(json.loads(rendered45.stdout).values()))
+        self.assertIsNone(project45['after']['purchase_quantity'])
+        self.assertEqual(project45['after']['supplier_lead_time_days'],45)
+        self.assertEqual(project45['after']['purchase_block_reasons'],['supplier_lead_time_outside_horizon'])
+        self.assertIn('превышает горизонт прогноза 30 дней',project45['rationale'])
+        self.assertNotIn('срок новой поставки неизвестен',project45['rationale'].lower())
+        self.assertFalse(project45['can_execute'])
+        self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),[])
+        print('Native purchase horizon refusal → queued user input → saved case → PHP reason: OK')
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)

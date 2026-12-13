@@ -95,6 +95,7 @@ function felice_hub1_case_projects(array $case):array {
                     ($scenario['can_execute']??null)!==false||($scenario['reasons']??null)!==[]||
                     ($scope['purchase_lead_time_days']??null)!==($scenario['supplier_lead_time_days']??null)||
                     !is_int($scope['purchase_lead_time_days']??null)||
+                    $scope['purchase_lead_time_days']<1||$scope['purchase_lead_time_days']>30||
                     array_map('strval',(array)($scope['objects']??[]))!==[$id]||
                     count((array)($scope['warehouses']??[]))!==1||count((array)($scope['periods']??[]))!==1||
                     ($d['purchase_plan']['quantities_complete']??null)!==true)continue;
@@ -111,6 +112,24 @@ function felice_hub1_case_projects(array $case):array {
                     'supplier_lead_time_source'=>$scenario['supplier_lead_time_source'],
                     'purchase_horizon_days'=>30,'threshold_breach_before_receipt'=>$scenario['threshold_breach_before_receipt']??null,
                     'manual_review_only'=>true];
+            }elseif(is_array($scenario)&&is_int($scenario['supplier_lead_time_days']??null)&&
+                ($scope['purchase_lead_time_days']??null)===$scenario['supplier_lead_time_days']&&
+                array_map('strval',(array)($scope['objects']??[]))===[$id]&&
+                count((array)($scope['warehouses']??[]))===1&&count((array)($scope['periods']??[]))===1&&
+                ($scenario['can_execute']??null)===false&&($scenario['purchase_quantity']??null)===null&&
+                !empty($scenario['reasons'])&&is_array($scenario['reasons'])){
+                $allowedReasons=['supplier_lead_time_nonpositive','supplier_lead_time_outside_horizon',
+                    'purchase_context_incomplete','open_purchase_plan_needs_reconciliation',
+                    'complete_valid_forecast_required','stock_or_threshold_unknown_or_invalid',
+                    'negative_customer_demand','purchase_snapshot_date_or_completed_history_required',
+                    'no_projected_30d_shortage'];
+                $blockedReasons=$scenario['reasons'];
+                if(array_filter($blockedReasons,static function($reason)use($allowedReasons){
+                    return !is_string($reason)||!in_array($reason,$allowedReasons,true);
+                }))continue;
+                $after['supplier_lead_time_days']=$scenario['supplier_lead_time_days'];
+                $after['purchase_block_reasons']=array_values($blockedReasons);
+                $after['manual_review_only']=true;
             }
             $kpi='stock_coverage';
         }else{

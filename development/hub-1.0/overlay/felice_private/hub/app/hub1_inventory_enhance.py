@@ -40,11 +40,10 @@ def bind_purchase_input(request, question):
     text=str(question or '')
     mentions=re.findall(r'(?i)срок[ \t]+поставки',text)
     if len(mentions)!=1:return request
-    suffix=r'[ \t]*:[ \t]*([0-9]{1,2})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$'
+    suffix=r'[ \t]*:[ \t]*(-?[0-9]{1,9})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$'
     exact=re.findall(r'(?im)^[ \t]*срок поставки товара ID[ \t]+([1-9][0-9]{0,18}),[ \t]*склад[ \t]+(ЮГ|Радуга)'+suffix,text)
     if len(exact)==1:
         pid,warehouse,days=exact[0]
-        if not 1<=int(days)<=30:return request
         raw=dict(request,**(request.get('scope') or {})) if isinstance(request.get('scope'),dict) else request
         if not any(str(raw.get(k) or '').lower() in ('inventory','stock') for k in ('domain','skill','source','platform')):
             return request
@@ -68,7 +67,7 @@ def bind_purchase_input(request, question):
         request['purchase_lead_time_days']=int(days)
         return request
     matches=re.findall(r'(?im)^[ \t]*срок поставки'+suffix,text)
-    if len(matches)==1 and 1<=int(matches[0])<=30:
+    if len(matches)==1:
         request['purchase_lead_time_days']=int(matches[0])
     return request
 
@@ -693,7 +692,10 @@ def _replenishment_scenario(signal, lead_days=None, as_of=None):
     out={'method':'current_stock_plus_catalog_threshold_14_30',
          'required_to_keep_threshold_14d':None,'required_to_keep_threshold_30d':None,
          'days_until_below_threshold':None,'purchase_quantity':None,'order_date':None,
-         'supplier_lead_time_days':lead_days,'reasons':([] if type(lead_days) is int and 1<=lead_days<=30 else ['supplier_lead_time_missing']),
+         'supplier_lead_time_days':lead_days,
+         'reasons':(['supplier_lead_time_missing'] if type(lead_days) is not int else
+                    ['supplier_lead_time_nonpositive'] if lead_days<1 else
+                    ['supplier_lead_time_outside_horizon'] if lead_days>30 else []),
          'can_execute':False,'conditional_no_receipts':True}
     if not plan['quantities_complete']:
         out['reasons'].append('purchase_context_incomplete')
@@ -741,6 +743,27 @@ def _replenishment_scenario(signal, lead_days=None, as_of=None):
         purchase_quantity_rounding=format(step,'f'),
         purchase_method='current_stock_threshold_30d_zero_open_plans')
     return out
+
+
+def _blocked_purchase_explanation(scenario):
+    """Explain a refused explicit-input draft without inventing order facts."""
+    lead=scenario.get('supplier_lead_time_days')
+    if type(lead) is not int or scenario.get('purchase_quantity') is not None:
+        return ''
+    labels={
+        'supplier_lead_time_nonpositive':'допустимый срок для расчёта начинается с 1 календарного дня',
+        'supplier_lead_time_outside_horizon':'указанный срок превышает горизонт прогноза 30 дней; прогноз на более долгий срок не рассчитан',
+        'purchase_context_incomplete':'закупочный контекст неполный или некорректный',
+        'open_purchase_plan_needs_reconciliation':'есть положительные открытые планы; необходимо сверить ещё не полученное количество',
+        'complete_valid_forecast_required':'нет полного корректного прогноза расхода',
+        'stock_or_threshold_unknown_or_invalid':'остаток или критический порог неизвестен либо некорректен',
+        'negative_customer_demand':'некорректный отрицательный расход',
+        'purchase_snapshot_date_or_completed_history_required':'нет надёжной даты расчёта или история включает незавершённый день',
+        'no_projected_30d_shortage':'на 30-дневном горизонте дефицит не прогнозируется',
+    }
+    details='; '.join(labels.get(code,code) for code in scenario.get('reasons',[]))
+    return (f' Срок {lead} дней указан пользователем, поставщиком не подтверждён. '
+            f'Проект количества и даты не рассчитан: {details}.')
 
 
 def _purchase_snapshot_date(result,records,scope):
@@ -883,7 +906,8 @@ def _idle_catalog_project(report,result,draft):
     reason=(f'Номенклатура CRM №{first["product_id"]}, текущий остаток {first["stock_quantity"]} '
             f'{first["unit"]}; за {first["period"]["from"]} — {first["period"]["to"]} датированных '
             'движений по этому складу не найдено при полном чтении периода. '
-            'Количество и срок новой закупки не определены.')
+            'Количество и дата новой закупки не определены.')
+    reason+=_blocked_purchase_explanation(first['replenishment_scenario'])
     if first.get('historical_turnover') is not None:
         t=first['historical_turnover']
         reason+=(f' По формуле CRM начальный и конечный остаток периода: '
@@ -948,7 +972,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     orders,purchases,context_page=_native_orders_and_purchases(records,scope)
     daily_by_series={}
     lead=scope.get('purchase_lead_time_days')
-    if (type(lead) is not int or not 1<=lead<=30 or len(scope.get('objects') or [])!=1
+    if (type(lead) is not int or not -999999999<=lead<=999999999 or len(scope.get('objects') or [])!=1
         or len(scope.get('warehouses') or [])!=1 or len(scope.get('periods') or [])!=1 or scope.get('entity30_after_id')):
         lead=None
     snapshot=_purchase_snapshot_date(result,records,scope) if lead is not None else None
@@ -960,7 +984,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
     working['hub1_native_product_warehouse_signals']=signals
     working['hub1_native_group_totals']=native_group_totals(signals,daily_by_series)
     idle=_idle_catalog_review(records,scope)
-    _with_crm_documents(idle['rows'],orders,purchases,context_page,idle=True)
+    _with_crm_documents(idle['rows'],orders,purchases,context_page,idle=True,lead_days=lead,as_of=snapshot)
     working['hub1_native_idle_catalog']=idle
     quality_limits=[]
     for signal in signals:
@@ -1066,7 +1090,8 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
             reason+=(f' При отсутствии новых поступлений для сохранения критического остатка '
                      f'требуется дополнительно {scenario["required_to_keep_threshold_14d"]} / '
                      f'{scenario["required_to_keep_threshold_30d"]} {first.get("unit")} за 14 / 30 дней. '
-                     'Это условная потребность, не объём заказа; срок новой поставки неизвестен.')
+                     'Это условная потребность, не объём заказа.'+
+                     (' Срок новой поставки неизвестен.' if scenario['supplier_lead_time_days'] is None else ''))
         if scenario['purchase_quantity'] is not None:
             action=f'Подготовить проект закупки: {item_name} — {first["warehouse"]}, {scenario["purchase_quantity"]} {first.get("unit") or "ед."}'
             reason=(f'Проект на 30 дней от {scenario["calculation_date"]}: '
@@ -1078,7 +1103,7 @@ def enhance_inventory(built:dict,result:dict,draft=None)->dict:
             if scenario['threshold_breach_before_receipt']:
                 reason+=' Прогнозируется снижение ниже порога до расчётного поступления: проверить срочную альтернативу.'
         elif scenario['supplier_lead_time_days'] is not None:
-            reason+=f' Срок {scenario["supplier_lead_time_days"]} дней указан пользователем; проект количества и даты не рассчитан.'
+            reason+=_blocked_purchase_explanation(scenario)
         if plan['quantities_complete']:
             reason+=f' Подтверждено по заявкам (заказано минус отменено): {plan["planned_quantities"]["confirmed"]} {first.get("unit") or "ед."}. Это план, не факт остатка поставки.'
         if plan['remaining_reason']=='received_quantity_and_exact_receipt_link_missing':

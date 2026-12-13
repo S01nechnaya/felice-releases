@@ -459,7 +459,7 @@ def stage(target: Path) -> dict:
             raise readers.ReadFailure('denied', 'invalid_movement_cursor', 'Некорректная страница истории склада.')
         scope['entity30_after_id'] = raw_cursor
         lead = raw.get('purchase_lead_time_days')
-        if (type(lead) is int and 1 <= lead <= 30 and len(objects) == 1
+        if (type(lead) is int and -999999999 <= lead <= 999999999 and len(objects) == 1
                 and len(warehouses) == 1 and len(normalized) == 1 and raw_cursor == 0):
             scope['purchase_lead_time_days'] = lead
     return scope"""

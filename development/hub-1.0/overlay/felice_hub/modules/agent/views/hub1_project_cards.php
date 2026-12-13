@@ -69,6 +69,12 @@ if($hub1Projects):
             (!empty($a['threshold_breach_before_receipt'])?' До поступления прогнозируется снижение ниже порога.':'').
             ' Проверить условия поставщика; закупка не создана.';
     }
+    if($hub1Project['source']==='inventory'&&($hub1Project['after']['manual_review_only']??null)===true&&
+        is_int($hub1Project['after']['supplier_lead_time_days']??null)&&
+        !empty($hub1Project['after']['purchase_block_reasons'])){
+        $hub1After='Количество и дата заказа не рассчитаны. Срок '.$hub1Project['after']['supplier_lead_time_days'].
+            ' дней указан пользователем. Причины указаны в обосновании; закупка не создана.';
+    }
     if($hub1Project['source']==='avito'&&is_string($hub1Project['before']['title']??null)&&is_string($hub1Project['after']['title']??null)){
         $hub1Before=$hub1Project['before']['title'];$hub1After=$hub1Project['after']['title'];
     }

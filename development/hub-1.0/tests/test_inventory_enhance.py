@@ -647,9 +647,37 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(draft['priorities'][0]['hub1_proposal']['purchase_quantity'],'77')
         self.assertFalse(draft['priorities'][0]['hub1_proposal']['can_execute'])
         self.assertEqual(enhance_inventory(self.old,scoped),draft)
+        # 30 is supported; 31/90 and explicit non-positive values remain
+        # facts in scope, never turn into a missing supplier lead time.
+        for days,code in [(30,None),(31,'supplier_lead_time_outside_horizon'),
+                          (90,'supplier_lead_time_outside_horizon'),(0,'supplier_lead_time_nonpositive'),
+                          (-1,'supplier_lead_time_nonpositive')]:
+            q=bind_purchase_input(request,f'Срок поставки товара ID 27, склад ЮГ: {days} дней')
+            self.assertEqual(q['purchase_lead_time_days'],days)
+            ctx=context(self.db,q)
+            ctx['execution']['started_at']='2026-12-13T04:00:00+00:00'
+            review=enhance_inventory(self.old,ctx)
+            scenario=review['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+            self.assertEqual(scenario['supplier_lead_time_days'],days)
+            if code is None:
+                self.assertEqual(scenario['purchase_quantity'],'77')
+            else:
+                self.assertIn(code,scenario['reasons'])
+                self.assertIsNone(scenario['purchase_quantity'])
+                self.assertIsNone(scenario['order_date'])
+                rationale=review['priorities'][0]['rationale']
+                self.assertIn(f'Срок {days} дней указан пользователем',rationale)
+                self.assertNotIn('срок новой поставки неизвестен',rationale.lower())
+                if days>30:self.assertIn('превышает горизонт прогноза 30 дней',rationale)
         for record in scoped['evidence']['records']:
             if record['kind']=='crm_stock_context_page':record['data']['purchase_read_complete']=False
-        self.assertIsNone(enhance_inventory(self.old,scoped)['hub1_native_product_warehouse_signals'][0]['purchase_quantity'])
+        incomplete=enhance_inventory(self.old,scoped)
+        refused=incomplete['hub1_native_product_warehouse_signals'][0]['replenishment_scenario']
+        self.assertIsNone(refused['purchase_quantity'])
+        self.assertEqual(refused['supplier_lead_time_days'],7)
+        self.assertIn('purchase_context_incomplete',refused['reasons'])
+        self.assertIn('закупочный контекст неполный',incomplete['priorities'][0]['rationale'].lower())
+        self.assertNotIn('срок новой поставки неизвестен',incomplete['priorities'][0]['rationale'].lower())
         b={x['days']:x for x in s['forecast']['backtests']}
         self.assertEqual(b[30]['training_period'],{'from':'2026-09-01','to':'2026-09-30'})
         self.assertEqual(b[30]['actual_period'],{'from':'2026-10-01','to':'2026-10-30'})
