@@ -680,6 +680,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         for key in ('domain','account_id','account_external_id','objects','periods'):
             self.assertEqual(actual_scope[key],selected_scope[key],(key,understanding))
         self.assertTrue(ordinary['answer_validation']['publishable'])
+        self.assertIn('management_run',ordinary,{'understanding':understanding,'answer_meta':ordinary.get('answer_meta'),'answer':ordinary_job['result_text']})
         self.assertEqual(management.validate_execution(ordinary['management_run'],actual_scope,1),[])
         meta=ordinary['answer_meta']
         self.assertTrue(meta['analysis_record_saved'],meta)

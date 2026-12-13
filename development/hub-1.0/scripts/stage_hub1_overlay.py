@@ -411,6 +411,25 @@ def stage(target: Path) -> dict:
                 raise RuntimeError('Published commercial reply contract changed: ' + function)
             body = body.replace(old, new, 1)
         worker_code = worker_code[:start] + body + worker_code[end:]
+    # Explicit read-only new-listing drafts belong to the existing management
+    # cycle, not to the legacy listing comparison answer (which has no case
+    # or proposal). Keep ordinary comparisons and all Messenger intents.
+    listing_plan_anchor = "    stages=[]\n    # Order reflects the management cycle;"
+    listing_plan_hook = (
+        r"    listing_draft=bool(re.search(r'\b(?:авито|avito)\b',x) and" "\n"
+        r"                       re.search(r'\b(?:подготовь|подготовить|составь|составить|сформируй|сформировать|предложи)\s+(?:черновик|проект|вариант)\s+нового\s+объявления\b',x))" "\n"
+        "    stages=['action_recommendation'] if listing_draft else []\n"
+        "    # Order reflects the management cycle;")
+    listing_start = worker_code.index('\ndef _management_intent_plan(')
+    listing_end = worker_code.index('\ndef ', listing_start + 1)
+    listing_body = worker_code[listing_start:listing_end]
+    listing_no_create = "no_create=bool(_contains(raw,"
+    for old,new in ((listing_plan_anchor,listing_plan_hook),
+                    (listing_no_create,"no_create=bool(listing_draft or _contains(raw,")):
+        if listing_body.count(old)!=1:
+            raise RuntimeError('Published new listing management plan anchor changed')
+        listing_body=listing_body.replace(old,new,1)
+    worker_code=worker_code[:listing_start]+listing_body+worker_code[listing_end:]
     # A standalone inventory replenishment question is not a request about
     # purchase-price changes or an implicit continuation of old Avito context.
     # Extend the existing intent-first classifier, without a second dispatcher.
