@@ -402,11 +402,36 @@ def _avito_new_listing_candidate(result: dict, scope: dict, draft=None) -> dict 
             or data.get('segment') == 'vacancy'):
         return None
     title = data.get('title')
-    # A narrow, exact product offer is sufficient for a neutral draft; don't
-    # infer other services or copy price, locality or delivery claims.
-    if not isinstance(title, str) or not re.fullmatch(
-            r'кухн(?:я|и) на заказ(?: в Уфе)?', title.strip(), re.I):
+    # Recognize only the product or service actually named in the reference.
+    # No account name implies a product; no price, material, location,
+    # installation, delivery or stock claim is copied or invented.
+    if not isinstance(title, str):
         return None
+    offers = (
+        (r'кухн(?:я|и) на заказ(?: в Уфе)?', 'кухни на заказ',
+         'Кухня на заказ — обсудим проект',
+         'Расскажите о размерах кухни и пожеланиях к проекту. Уточните условия изготовления.'),
+        (r'шкаф(?:ы)?(?:-купе)? на заказ(?: в Уфе)?', 'шкафов на заказ',
+         'Шкаф на заказ — обсудим проект',
+         'Расскажите о размерах шкафа и пожеланиях к наполнению. Уточните условия изготовления.'),
+        (r'мебель на заказ(?: в Уфе)?', 'мебели на заказ',
+         'Мебель на заказ — обсудим проект',
+         'Расскажите, какая мебель вам нужна, её размеры и пожелания к проекту. Уточните условия изготовления.'),
+        (r'мебельн(?:ая фурнитура|ые петли|ые ручки|ые направляющие)', None, None, None),
+        (r'(?:петли|ручки|направляющие) (?:для мебели|мебельные)', None, None, None),
+    )
+    offer = next((o for o in offers if re.fullmatch(o[0], title.strip(), re.I)), None)
+    if not offer:
+        return None
+    _, offer_label, draft_title, draft_text = offer
+    if offer_label is None:
+        # The exact safe noun phrase is retained, not a guessed service.
+        product = title.strip().lower()
+        offer_label = product
+        draft_title = product[0].upper() + product[1:] + ' — уточните условия'
+        draft_text = ('Уточните, какая фурнитура вам нужна, её параметры и количество. '
+                      'Уточните актуальное наличие и условия покупки.')
+
     comparison = _avito_contact_comparison(result, scope, oid)
     if not comparison or not (0 <= comparison[0] < comparison[1]):
         return None
@@ -422,7 +447,7 @@ def _avito_new_listing_candidate(result: dict, scope: dict, draft=None) -> dict 
         title=f'Авито, на основе объявления {oid}: черновик нового объявления',
         rationale=(f'У выбранного активного объявления {oid} подтверждены обращения '
                    f'{earlier} → {later} за сопоставимые периоды. '
-                   'Это основание подготовить отдельный вариант предложения о кухне на заказ, '
+                   f'Это основание подготовить отдельный вариант предложения ({offer_label}), '
                    'но не доказательство эффекта текста и не полный рейтинг аккаунта. '
                    'ID нового объявления, категория, стоимость, условия размещения и допустимость '
                    'отдельного объявления неизвестны. Исходное объявление не изменяется.'),
@@ -430,8 +455,8 @@ def _avito_new_listing_candidate(result: dict, scope: dict, draft=None) -> dict 
                 'earlier_period':ordered[0],'later_period':ordered[1],
                 'earlier_contacts':earlier,'later_contacts':later,'new_item_id':None},
         after={'reference_item_id':oid,'new_item_id':None,'category_id':None,
-               'draft_title':'Кухня на заказ — обсудим проект',
-               'draft_text':'Расскажите о размерах кухни и пожеланиях к проекту. Уточните условия изготовления.',
+               'draft_title':draft_title,
+               'draft_text':draft_text,
                'price_rub':None,'placement_cost_rub':None,'max_cost_rub':None,
                'manual_review_only':True,'new_listing_not_existing_item':True},
         evidence=[record['evidence_id']] + refs, expected_kpi='account_contacts',

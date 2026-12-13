@@ -500,6 +500,36 @@ class ProposalsTests(unittest.TestCase):
         self.assertIn('не доказательство эффекта текста',got['rationale'])
         self.assertEqual(h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal'],p)
 
+    def test_new_listing_uses_reference_offer_without_crossing_business_directions(self):
+        for reference, title, required, forbidden in (
+                ('Шкафы-купе на заказ в Уфе', 'Шкаф на заказ — обсудим проект', 'шкафа', 'кухни'),
+                ('Мебель на заказ', 'Мебель на заказ — обсудим проект', 'мебель', 'кухни'),
+                ('Мебельные петли', 'Мебельные петли — уточните условия', 'наличие', 'изготовления'),
+                ('Ручки для мебели', 'Ручки для мебели — уточните условия', 'количество', 'проекту'),
+                ('Мебельная фурнитура', 'Мебельная фурнитура — уточните условия', 'наличие', 'изготовления')):
+            with self.subTest(reference=reference):
+                r=self._new_listing_result()
+                r['evidence']['records'][1]['data']['title']=reference
+                got=h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+                self.assertEqual(got['code'],'hub1_avito_new_listing_draft')
+                p=got['hub1_proposal']
+                self.assertEqual(p['before']['reference_title'],reference)
+                self.assertEqual(p['after']['draft_title'],title)
+                self.assertIn(required,p['after']['draft_text'])
+                self.assertNotIn(forbidden,p['after']['draft_text'])
+                self.assertNotIn('кухн',p['rationale'].lower())
+                self.assertFalse(p['can_execute'])
+                for key in ('new_item_id','category_id','price_rub','placement_cost_rub','max_cost_rub'):
+                    self.assertIsNone(p['after'][key])
+        for reference in ('Мебельные петли бесплатно','Шкафы на заказ с монтажом',
+                          'Вакансия сборщика мебели','Кухни и петли','Кухни на заказ за 1 день'):
+            with self.subTest(reference=reference):
+                r=self._new_listing_result()
+                r['evidence']['records'][1]['data']['title']=reference
+                got=h.enhance_proposals({'priorities':[]},r)
+                self.assertFalse(any(p['code']=='hub1_avito_new_listing_draft'
+                                     for p in got['priorities']),got)
+
     def test_new_listing_rejects_bad_reference_or_unproven_growth(self):
         for mode in ('foreign','duplicate','wrong_id','blocked','vacancy','unknown_title',
                      'no_selection','two_selected','partial','truncated','no_growth',

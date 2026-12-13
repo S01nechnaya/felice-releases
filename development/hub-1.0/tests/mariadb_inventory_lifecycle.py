@@ -651,6 +651,52 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(render(2),'')
         self.assertEqual(budget_rows(),listing_rows)
         print('Native Avito new listing concept → saved case → queued continuation → owned PHP card: OK')
+        # Ordinary text must preserve the literal reference and account through
+        # the real classifier, not just a preconstructed management request.
+        # The same selected-account native rows now describe fittings rather
+        # than a kitchen; a foreign account still has its own untouched rows.
+        self.execute("UPDATE hub_avito_items SET title='Мебельные петли' WHERE account_id=27 AND item_id=80")
+        ordinary_before=budget_rows()
+        jid=63
+        ordinary_text=('Авито: сравни обращения по объявлению ID 80 за периоды '
+                       '09.11.2026–10.11.2026 и 23.11.2026–24.11.2026. '
+                       'Подготовь черновик нового объявления на основе объявления ID 80.')
+        ordinary_payload={'text':ordinary_text,'actor_context':actor}
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
+                     (jid,json.dumps(ordinary_payload,ensure_ascii=False)))
+        with patch.object(readers.ReadSession,'__init__',bounded), \
+             patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+             patch.object(host,'_services',return_value=dict(services)), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            self.assertEqual(worker.process_jobs(self.con),1)
+        ordinary_job=self.job(jid)
+        self.assertEqual(ordinary_job['status'],'done',ordinary_job['error_text'])
+        ordinary=json.loads(ordinary_job['payload_json'])
+        understanding=ordinary['understanding']
+        actual_scope=management.scope_for_request(understanding)
+        for key in ('domain','account_id','account_external_id','objects','periods'):
+            self.assertEqual(actual_scope[key],selected_scope[key],(key,understanding))
+        self.assertTrue(ordinary['answer_validation']['publishable'])
+        self.assertEqual(management.validate_execution(ordinary['management_run'],actual_scope,1),[])
+        meta=ordinary['answer_meta']
+        self.assertTrue(meta['analysis_record_saved'],meta)
+        self.assertFalse(meta.get('external_write_performed'))
+        project=next((p['hub1_proposal'] for p in ordinary['management_run']['strategy_review']['priorities']
+                      if p.get('code')=='hub1_avito_new_listing_draft'),None)
+        self.assertIsNotNone(project,ordinary_job['result_text'])
+        self.assertEqual(project['before']['reference_title'],'Мебельные петли')
+        self.assertEqual(project['after']['draft_title'],'Мебельные петли — уточните условия')
+        self.assertFalse(project['can_execute'])
+        ordinary_page=render(1)
+        self.assertIn('Мебельные петли — уточните условия',ordinary_page)
+        self.assertIn('name="hub1_proposal_id" value="'+project['proposal_id']+'"',ordinary_page)
+        self.assertNotIn('data-hub1-execute-confirm',ordinary_page)
+        self.assertEqual(render(2),'')
+        self.assertEqual(budget_rows(),ordinary_before)
+        print('Real Avito listing intent → native fittings draft → saved owned PHP card: OK')
 
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
