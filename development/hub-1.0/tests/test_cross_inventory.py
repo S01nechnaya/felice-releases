@@ -160,6 +160,24 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertIsNone(valid[1]['economic_effect'])
         self.assertGreater(valid[0][0], title_score[0][0])
 
+    def test_new_listing_draft_risk_is_not_publication(self):
+        import agent_business_cross as cross
+        p={'source':'avito','object_id':'80','can_execute':False,
+           'before':{'reference_item_id':'80'},
+           'after':{'reference_item_id':'80','new_item_id':None,'category_id':None,
+                    'draft_title':'Кухня на заказ','draft_text':'Уточните условия',
+                    'price_rub':None,'placement_cost_rub':None,'max_cost_rub':None,
+                    'manual_review_only':True,'new_listing_not_existing_item':True}}
+        risk=cross._project_risk_and_cost(p)
+        self.assertEqual(risk[2],'manual_new_listing_concept')
+        self.assertIn('стоимость неизвестна',risk[4])
+        self.assertEqual(cross._project_risk_and_cost(dict(p,can_execute=True))[2],'unassessed_change')
+        self.assertEqual(cross._project_risk_and_cost(dict(p,object_id='81'))[2],'unassessed_change')
+        for change in ({'new_item_id':'81'},{'category_id':'12'},{'max_cost_rub':0},
+                       {'publish':True},{'draft_text':''}):
+            self.assertEqual(cross._project_risk_and_cost(dict(p,after=dict(p['after'],**change)))[2],
+                             'unassessed_change')
+
     def test_avito_budget_risk_is_manual_comparison_only(self):
         import agent_business_cross as cross
         p={'source':'avito','object_id':'account:27','can_execute':False,
