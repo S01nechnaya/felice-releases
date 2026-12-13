@@ -316,6 +316,21 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_strategy_memory')['n'],cases_before)
         self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_jobs')['n'],jobs_before)
         self.assertEqual(self.job(jid),job)
+        # Reopen the same two saved objects in a real browser. The browser
+        # fixture uses the same native PHP endpoint and a fresh PHP session.
+        from chromium_cross_review_lifecycle import verify_browser_cards
+        verify_browser_cards(root, jid, values['hub1_proposal_id'], other['hub1_proposal_id'])
+        browser_events=self.many("SELECT * FROM hub_agent_action_log WHERE action_type='hub1_proposal_decision' ORDER BY id")
+        self.assertEqual(len(browser_events),audit_before+5)
+        for event,form,revision in zip(browser_events[-2:],(values,other),(3,2)):
+            self.assertEqual(event['scope_key'],'hub1_cross_proposal:'+str(jid)+':'+form['hub1_proposal_id'])
+            entry=json.loads(event['payload_json'])
+            self.assertEqual(entry['revision'],revision)
+            self.assertFalse(entry['execution_allowed'])
+            self.assertEqual(json.loads(event['evidence_json'])['cross_origin']['review_sha256'],review['sha256'])
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_strategy_memory')['n'],cases_before)
+        self.assertEqual(self.one(self.con,'SELECT COUNT(*) AS n FROM hub_agent_jobs')['n'],jobs_before)
+        self.assertEqual(self.job(jid),job)
         self.execute("DELETE FROM app_entity_27 WHERE id=28")
         self.execute("DELETE FROM app_global_lists_choices WHERE id=119 AND lists_id=12")
         print('Saved cross worker → two independent PHP cards/POST → MariaDB decisions: OK')

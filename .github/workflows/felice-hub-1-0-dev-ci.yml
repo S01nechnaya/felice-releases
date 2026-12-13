@@ -149,7 +149,7 @@ jobs:
           HUB1_TEST_MARIADB_PORT: ${{ job.services.mariadb.ports[3306] }}
         run: |
           python3 -m venv "$RUNNER_TEMP/hub1-db-venv"
-          "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1
+          "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1 playwright==1.51.0
           php -r 'if(!extension_loaded("mysqli")){fwrite(STDERR,"mysqli is required for the native cross-review integration\n");exit(1);}'
           "$RUNNER_TEMP/hub1-db-venv/bin/python" development/hub-1.0/tests/mariadb_inventory_lifecycle.py -v
       - name: Guard update channel during development
