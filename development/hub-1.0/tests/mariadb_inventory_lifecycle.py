@@ -965,9 +965,65 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
             else:
                 self.assertEqual(real_scenario['purchase_quantity'],'47')
                 self.assertEqual(real_project['after']['purchase_quantity'],'47')
+                positive_case_id=real_meta['management_case_id']
             self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),documents_before_real)
         self.execute("DELETE FROM app_entity_53 WHERE id=201")
         print('Real intent-first purchase → native worker → saved positive and open-plan refusal → PHP: OK')
+        # An owned continuation must preserve the explicit input from the
+        # original validated case, not trust a new classifier/payload value.
+        original_case=cases.load_case(self.con,positive_case_id,1)
+        self.assertEqual(original_case['baseline']['scope'],scoped)
+        documents_before_resume=list(self.many('SELECT * FROM app_entity_53 ORDER BY id'))
+        def queued_purchase_followup(jid, owner):
+            raw=json.dumps({'text':'Продолжи расчёт','case_id':positive_case_id,
+                'purchase_lead_time_days':999,'actor_context':dict(self.actor,user_id=owner)},ensure_ascii=False)
+            self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,%s,'user_request','pending',%s)",
+                (jid,owner,raw))
+            with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+                 patch.object(host,'_services',return_value={}), \
+                 patch.object(worker,'agent_policy',return_value={'level':0}), \
+                 patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+                 patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+                 patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+                self.assertEqual(worker.process_jobs(self.con),1)
+            return self.job(jid)
+        wrong=queued_purchase_followup(48,2)
+        self.assertEqual(wrong['status'],'error')
+        self.assertFalse(wrong['result_text'])
+        self.assertEqual(cases.load_case(self.con,positive_case_id,1),original_case)
+        again=queued_purchase_followup(49,1)
+        self.assertEqual(again['status'],'done',again['error_text'])
+        repeated=json.loads(again['payload_json'])
+        self.assertTrue(repeated['answer_validation']['publishable'])
+        self.assertEqual(management.scope_for_request(repeated['understanding']),scoped)
+        self.assertEqual(management.validate_execution(repeated['management_run'],scoped,1),[])
+        again_meta=repeated['answer_meta']
+        self.assertEqual(again_meta['management_case_id'],positive_case_id)
+        self.assertFalse(again_meta['external_write_performed'])
+        again_saved=cases.load_case(self.con,positive_case_id,1)
+        self.assertEqual(again_saved['baseline']['scope'],scoped)
+        again_case={'scope':again_saved['baseline']['scope'],'action':again_saved['action']}
+        again_php=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(again_case,ensure_ascii=False),text=True,capture_output=True,check=True)
+        again_project=next(iter(json.loads(again_php.stdout).values()))
+        self.assertEqual(again_project['after']['purchase_quantity'],'47')
+        self.assertEqual(again_project['after']['supplier_lead_time_days'],7)
+        self.assertFalse(again_project['can_execute'])
+        from hub1_inventory_enhance import bind_purchase_input
+        restored=dict(scoped,skill='inventory',management_followup=True,
+                      case_id=positive_case_id,purchase_lead_time_days=999)
+        self.assertEqual(bind_purchase_input(restored,'Продолжи расчёт',con=self.con,owner_id=1)['purchase_lead_time_days'],7)
+        for changed in (
+            dict(restored,objects=['28']),
+            dict(restored,warehouses=['Радуга']),
+            dict(restored,periods=[{'from':'2026-09-02','to':'2026-10-12'}]),
+            dict(restored,management_followup=False),
+        ):
+            self.assertNotIn('purchase_lead_time_days',bind_purchase_input(changed,'Продолжи расчёт',con=self.con,owner_id=1))
+        self.assertNotIn('purchase_lead_time_days',bind_purchase_input(restored,'Новый расчёт по складу ЮГ',con=self.con,owner_id=1))
+        self.assertNotIn('purchase_lead_time_days',bind_purchase_input(restored,'Срок поставки пока неизвестен',con=self.con,owner_id=1))
+        self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),documents_before_resume)
+        print('Owned purchase continuation → original exact lead/scope → validated saved PHP card; foreign and changed scopes denied reuse: OK')
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)

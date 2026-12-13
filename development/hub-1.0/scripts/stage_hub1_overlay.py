@@ -454,14 +454,14 @@ def _stock_replenishment_request(text):
     worker_code=worker_code.replace(lead_input_anchor,
         "    u=agent_management_host.normalize_management_request(u)\n"
         "    from hub1_inventory_enhance import bind_purchase_input\n"
-        "    u=bind_purchase_input(u,text)\n"
+        "    u=bind_purchase_input(u,text,con=con,owner_id=user_id)\n"
         "    original=str(u.get('original_task_text')",1)
     lead_answer_anchor = "    if normalized_management is not u:u.update(normalized_management)\n"
     if worker_code.count(lead_answer_anchor)!=1:
         raise RuntimeError('Published worker answer scope changed')
     worker_code=worker_code.replace(lead_answer_anchor,lead_answer_anchor+
         "    from hub1_inventory_enhance import bind_purchase_input\n"
-        "    bound=bind_purchase_input(u,text)\n"
+        "    bound=bind_purchase_input(u,text,con=con,owner_id=int(u.get('user_id') or 0))\n"
         "    u.clear();u.update(bound)\n",1)
     worker_code = _patch_yandex_import(worker_code)
     worker.write_text(worker_code,encoding='utf-8')
@@ -546,7 +546,7 @@ def _stock_replenishment_request(text):
         raise RuntimeError('Published host scope pin changed')
     host_code=host_code.replace(lead_anchor,
         "        from hub1_inventory_enhance import bind_purchase_input\n"
-        "        u = bind_purchase_input(u, text)\n"+lead_anchor,1)
+        "        u = bind_purchase_input(u, text, con=con, owner_id=actor['user_id'])\n"+lead_anchor,1)
     host_anchor = """        result = agent_management.run_management(con, u, text, actor, _services(runtime, con, text, u, actor),
                                                  context={'case_id': case_id} if case_id else None, checkpoint=checkpoint)"""
     if host_code.count(host_anchor)!=1:

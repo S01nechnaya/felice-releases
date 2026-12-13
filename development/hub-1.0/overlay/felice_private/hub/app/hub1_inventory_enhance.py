@@ -28,8 +28,12 @@ def _decimal(value):
     return out if out.is_finite() else None
 
 
-def bind_purchase_input(request, question):
-    """Only an explicit line in the original question may supply a lead time."""
+def bind_purchase_input(request, question, *, con=None, owner_id=None):
+    """Pin explicit input, or restore it from an unchanged owned case on continue.
+
+    Never accept a lead time from classifier output, arbitrary payload fields,
+    or a different SKU, warehouse or historical window.
+    """
     request=dict(request)
     nested=request.get('scope')
     if isinstance(nested,dict):
@@ -39,6 +43,8 @@ def bind_purchase_input(request, question):
     request.pop('purchase_lead_time_days',None)
     text=str(question or '')
     mentions=re.findall(r'(?i)срок[ \t]+поставки',text)
+    if not mentions:
+        return _restore_owned_purchase_input(request, text, con, owner_id)
     if len(mentions)!=1:return request
     suffix=r'[ \t]*:[ \t]*(-?[0-9]{1,9})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$'
     exact=re.findall(r'(?im)^[ \t]*срок поставки товара ID[ \t]+([1-9][0-9]{0,18}),[ \t]*склад[ \t]+(ЮГ|Радуга)'+suffix,text)
@@ -69,6 +75,39 @@ def bind_purchase_input(request, question):
     matches=re.findall(r'(?im)^[ \t]*срок поставки'+suffix,text)
     if len(matches)==1:
         request['purchase_lead_time_days']=int(matches[0])
+    return request
+
+
+def _restore_owned_purchase_input(request, text, con, owner_id):
+    # The same narrow continuation vocabulary as the existing inventory
+    # checkpoint. A new task or a new explicit lead-time line cannot use it.
+    if (con is None or type(owner_id) is not int or owner_id <= 0
+            or request.get('management_followup') is not True
+            or request.get('management_operation') == 'recheck'):
+        return request
+    from hub1_inventory_resume import _CONTINUE
+    if not _CONTINUE.fullmatch(text):
+        return request
+    import agent_management
+    import agent_management_cases as cases
+    try:
+        cid = int(request.get('case_id') or request.get('management_case_id') or 0)
+    except (TypeError, ValueError):
+        return request
+    if cid <= 0:
+        return request
+    # Use the persisted owner-bound baseline, not original_task_text or a
+    # client supplied scope. Normal authorization still runs in the host.
+    case = cases.load_case(con, cid, owner_id)
+    previous = dict((case.get('baseline') or {}).get('scope') or {})
+    lead = previous.pop('purchase_lead_time_days', None)
+    if previous.get('domain') != 'inventory' or type(lead) is not int:
+        return request
+    if agent_management.scope_for_request(request) != previous:
+        return request
+    request['purchase_lead_time_days'] = lead
+    if isinstance(request.get('scope'), dict):
+        request['scope']['purchase_lead_time_days'] = lead
     return request
 
 
