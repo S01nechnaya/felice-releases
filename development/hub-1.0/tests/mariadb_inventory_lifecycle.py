@@ -370,6 +370,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.execute("INSERT INTO hub_avito_items VALUES (28,999,'Другой аккаунт','active','')")
         seed(28,'foreign',999,'2026-11-09',999)
         totals = {'2026-11-09':13,'2026-11-23':58}
+        account_budget_native = False
         calls = []
         def broker(req):
             calls.append(deepcopy(req))
@@ -388,8 +389,17 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
                 for period in query['periods']:
                     contacts = totals[period['from']]
                     expected = readers.days(period)
+                    native_metrics = {}
+                    if account_budget_native:
+                        saved = readers.avito_account_metrics_saved(readers.ReadSession(self.con, budget=small),
+                            dict(scope, periods=[period]))
+                        native_metrics = {m['name']:m for m in saved['metrics'] if m.get('state')=='confirmed'}
                     for name in query['metrics']:
-                        value = contacts * {'contacts':1,'views':10,'spend':20}.get(name,1)
+                        if account_budget_native:
+                            self.assertIn(name,native_metrics,saved)
+                            value = native_metrics[name]['value']
+                        else:
+                            value = contacts * {'contacts':1,'views':10,'spend':20}.get(name,1)
                         payload['metrics'].append({'name':name,'period':dict(period),'state':'value',
                             'value':value,'reliability':'confirmed','provenance':'hub_metrics_daily',
                             'coverage':{'observed_dates':expected,'missing_dates':[],'metric_complete':True},
@@ -534,7 +544,7 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(next(row['title'] for row in marker['rows'] if row['item_id']==2),'КУХНЯ НА ЗАКАЗ')
         print('Avito owned worker → repeated MariaDB checkpoint → PHP proposal: OK')
         # A separate account-wide budget project uses native saved account
-        # proofs, not the broker or partial item rows. The synthetic earlier
+        # proofs behind the authorized broker boundary, not partial item rows. The synthetic earlier
         # and later periods are deliberately incomparable to item-level loss.
         self.execute("CREATE TABLE hub_avito_metric_coverage (account_id INTEGER,metric_date DATE,metric_code VARCHAR(40),metric_value DECIMAL(18,2),coverage_status VARCHAR(40),origin VARCHAR(80),verified_at DATETIME,run_id BIGINT,last_attempt_status VARCHAR(40),details_json LONGTEXT,PRIMARY KEY(account_id,metric_date,metric_code)) DEFAULT CHARSET=utf8mb4")
         for day, contacts, spend in [('2026-11-09',5,100),('2026-11-10',8,160),
@@ -555,16 +565,16 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
                 ('hub_avito_item_metric_coverage','account_id,item_id,metric_date,metric_code'),
                 ('hub_avito_metric_coverage','account_id,metric_date,metric_code'))]
         before_budget=budget_rows()
-        services={}
+        account_budget_native=True
         small={'max_rows':2000,'max_queries':80,'per_query_rows':100}
-        budget=management.run_management(self.con,request,'Оцени расход и бюджет Авито',actor,{},
+        budget=management.run_management(self.con,request,'Оцени расход и бюджет Авито',actor,services,
             context={'budget':small},checkpoint=self.start_job(59))
         self.assertEqual(budget['validation_errors'],[],budget.get('answer'))
         self.assertEqual(management.validate_execution(budget,scope,1),[])
         self.finish_job(59)
         p=next((p for p in budget['strategy_review']['priorities'] if p.get('hub1_proposal')),None)
         self.assertIsNotNone(p,{'account_metrics':[m for m in budget['evidence']['metrics']
-            if m.get('object_id') in (None,'')], 'steps':budget['execution']['steps'],
+            if m.get('object_id') in (None,'')], 'steps':[(st.get('capability'),st.get('status'),st.get('error_code')) for st in budget['execution']['steps']],
             'answer':budget.get('answer')})
         self.assertEqual(p['code'],'hub1_avito_budget_review')
         descriptor=p['hub1_proposal']
