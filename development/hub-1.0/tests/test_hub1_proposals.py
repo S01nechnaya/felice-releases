@@ -517,7 +517,7 @@ class ProposalsTests(unittest.TestCase):
                 self.assertEqual(p['after']['draft_title'],title)
                 self.assertIn(required,p['after']['draft_text'])
                 self.assertNotIn(forbidden,p['after']['draft_text'])
-                self.assertNotIn('кухн',p['rationale'].lower())
+                self.assertNotIn('кухн',got['rationale'].lower())
                 self.assertFalse(p['can_execute'])
                 for key in ('new_item_id','category_id','price_rub','placement_cost_rub','max_cost_rub'):
                     self.assertIsNone(p['after'][key])
