@@ -390,6 +390,27 @@ def stage(target: Path) -> dict:
             raise RuntimeError('Published reply style approval guard changed')
         style = style.replace(old, new, 1)
     worker_code = worker_code[:style_start] + style + worker_code[style_end:]
+    # Ordinary commercial requests use inflected Russian nouns. The old
+    # trailing word boundary matched only bare stems (e.g. параметр, not
+    # параметры). Preserve the native sub-intent and validator contract.
+    for function, replacements in (
+        ('_commercial_reply_intents', (
+            (r'уточнить\s+(?:параметр|материал|фасад|комплектац)|квалифицир',
+             r'уточнить\s+(?:параметр\w*|материал\w*|фасад\w*|комплектац\w*)|квалифицир\w*'),
+        )),
+        ('_contact_refused', (
+            (r'|\b(?:только|давайте)\s+',
+             r'|\b(?:не\s+дам|не\s+оставлю|не\s+хочу\s+оставлять|не\s+буду\s+оставлять)\s+(?:свой\s+)?(?:номер|телефон|контакт)\b|\b(?:только|давайте)\s+'),
+        )),
+    ):
+        start = worker_code.index('\ndef ' + function + '(')
+        end = worker_code.index('\ndef ', start + 1)
+        body = worker_code[start:end]
+        for old, new in replacements:
+            if body.count(old) != 1:
+                raise RuntimeError('Published commercial reply contract changed: ' + function)
+            body = body.replace(old, new, 1)
+        worker_code = worker_code[:start] + body + worker_code[end:]
     worker_code = _patch_yandex_import(worker_code)
     worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')

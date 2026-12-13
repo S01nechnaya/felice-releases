@@ -264,14 +264,14 @@ def verify_dialogue_lifecycle(t):
                   "VALUES (2,'fixture-2','ФеличеПРО','avito',1)")
         account_names = {1:'Фабрика мебели',2:'ФеличеПРО'}
         account_external = {1:'avito-1',2:'fixture-2'}
-        def queued(jid, aid, *, permission=True, actor_id=None):
+        def queued(jid, aid, *, permission=True, actor_id=None, customer_text=style_query, goal=''):
             user = jid + 1000  # no previous request/learning context
             actor = actor_for(actor_id or aid,permission)['actor_context']
             actor['user_id'] = user
             allowed = actor_id or aid
             actor['allowed_accounts']['avito'][0]['account_external_id'] = account_external[allowed]
             question = ('Авито '+account_names[aid]+': подготовь только черновик ответа клиенту: «'
-                        +style_query+'». Ничего не отправляй, задачи не создавай.')
+                        +customer_text+'». '+goal+' Ничего не отправляй, задачи не создавай.')
             payload = {'text':question,'actor_context':actor}
             t.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) "
                       "VALUES (%s,%s,'user_request','pending',%s)",
@@ -309,6 +309,33 @@ def verify_dialogue_lifecycle(t):
                 t.assertNotIn(good,job['result_text'])
             return saved
 
+        def commercial(jid, aid, customer_text, goal, expected):
+            job,saved = queued(jid,aid,customer_text=customer_text,goal=goal)
+            t.assertEqual(job['status'],'done',(job['error_text'],saved.get('job_diagnostics')))
+            validation = saved['answer_validation']
+            t.assertTrue(validation['publishable'])
+            for check in ('commercial_subintents_preserved','commercial_required_elements_present',
+                          'contact_request_optional_and_benefit_explained',
+                          'messenger_reply_no_side_effects','messenger_reply_account_isolation'):
+                t.assertIn(check,validation['checks'])
+            u, meta = saved['understanding'],saved['answer_meta']
+            t.assertFalse(u.get('synthetic'))
+            t.assertEqual(u['intent'],'messenger_reply_draft')
+            t.assertEqual(u['account_id'],aid)
+            t.assertEqual(meta['account_rules_account_id'],aid)
+            t.assertEqual(set(u['commercial_intents']),set(expected))
+            t.assertEqual(set(meta['commercial_intents']),set(expected))
+            t.assertEqual(meta['customer_text'],customer_text)
+            t.assertTrue(meta['no_side_effects'])
+            t.assertFalse(meta['new_api_requests'])
+            t.assertEqual(meta['reasked_known_fields'],[])
+            t.assertFalse(meta['price_claim_present'])
+            t.assertFalse(meta['deadline_claim_present'])
+            t.assertTrue(meta['has_preliminary_quote_offer'])
+            t.assertEqual(saved['answer_sha256'],hashlib.sha256(job['result_text'].encode()).hexdigest())
+            t.assertIn(meta['draft_text'],job['result_text'])
+            return meta
+
         with patch.object(worker,'_avito_http',side_effect=AssertionError('ordinary draft invoked HTTP')), \
              patch.object(worker,'queue_governed_action',side_effect=AssertionError('ordinary draft queued action')):
             answer,meta=ordinary(1)
@@ -333,6 +360,39 @@ def verify_dialogue_lifecycle(t):
             before_messages = t.many("SELECT * FROM hub_avito_messages ORDER BY account_id,chat_id,message_id")
             assert_queued_draft(120,1,True)
             assert_queued_draft(121,2,False)
+            # Ordinary commercial goals through the same actual worker, not a
+            # synthetic training turn or direct handler shortcut. An approved
+            # general template contributes its greeting, not unsafe full text.
+            engage = commercial(125,1,style_query,'Нужно заинтересовать клиента.',('lead_engagement',))
+            t.assertTrue(engage['account_rules_applied'])
+            t.assertTrue(engage['draft_text'].startswith('Добрый день!'))
+            t.assertTrue(engage['has_qualification_question'])
+            t.assertFalse(engage['has_contact_request'])
+            t.assertNotEqual(engage['draft_text'],good)
+            other_engage = commercial(126,2,style_query,'Нужно заинтересовать клиента.',('lead_engagement',))
+            t.assertFalse(other_engage['account_rules_applied'])
+            t.assertTrue(other_engage['draft_text'].startswith('Здравствуйте!'))
+            qualify = commercial(127,1,'Хочу заказать кухню.','Нужно уточнить параметры.',('lead_qualification',))
+            t.assertTrue(qualify['has_qualification_question'])
+            t.assertFalse(qualify['has_contact_request'])
+            contact = commercial(128,1,'Хочу заказать кухню.','Нужно получить контакт.',('contact_request',))
+            t.assertTrue(contact['has_contact_request'])
+            t.assertTrue(contact['contact_optional'])
+            t.assertTrue(contact['contact_benefit_present'])
+            t.assertTrue(contact['avito_continuation_present'])
+            refused = commercial(129,1,'Хочу заказать кухню. Не хочу оставлять телефон.',
+                                 'Нужно получить контакт.',('contact_request',))
+            t.assertTrue(refused['contact_declined'])
+            t.assertFalse(refused['has_contact_request'])
+            t.assertTrue(refused['avito_continuation_present'])
+            known = commercial(130,1,'Хочу заказать кухню. Телефон +7 900 000-00-00.',
+                               'Нужно получить контакт.',('contact_request',))
+            t.assertTrue(known['phone_known'])
+            t.assertFalse(known['has_contact_request'])
+            t.assertTrue(known['manager_task_candidate'])
+            denied_commercial, denied_meta = queued(131,1,permission=False,
+                customer_text=style_query,goal='Нужно заинтересовать клиента и получить контакт.')
+            t.assertEqual(denied_commercial['status'],'error',denied_meta.get('job_diagnostics'))
             denied, denied_payload = queued(122,1,permission=False)
             t.assertEqual(denied['status'],'error',denied_payload.get('job_diagnostics'))
             t.assertNotIn(good,denied.get('result_text') or '')
