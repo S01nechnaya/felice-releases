@@ -411,13 +411,23 @@ def stage(target: Path) -> dict:
                 raise RuntimeError('Published commercial reply contract changed: ' + function)
             body = body.replace(old, new, 1)
         worker_code = worker_code[:start] + body + worker_code[end:]
-    # Explicit read-only new-listing drafts belong to the existing management
-    # cycle, not to the legacy listing comparison answer (which has no case
-    # or proposal). Keep ordinary comparisons and all Messenger intents.
+    # Explicit new-listing drafts are manual management proposals, not
+    # customer replies or implicit account-wide quality checks.
+    listing_anchor = '\ndef _management_intent_plan(low):'
+    listing_helper = r'''
+def _avito_new_listing_draft_requested(text):
+    x=agent_contracts.positive_request(str(text or '')).lower().replace('ё','е')
+    return bool(re.search(r'\b(?:авито|avito)\b',x) and _new_listing_draft_phrase(x))
+
+def _new_listing_draft_phrase(text):
+    return re.search(r'\b(?:подготовь|подготовить|составь|составить|сформируй|сформировать|предложи)\s+(?:черновик|проект|вариант)\s+нового\s+объявления\b',text)
+'''
+    if worker_code.count(listing_anchor)!=1:
+        raise RuntimeError('Published new listing helper anchor changed')
+    worker_code=worker_code.replace(listing_anchor,'\n'+listing_helper+listing_anchor,1)
     listing_plan_anchor = "    stages=[]\n    # Order reflects the management cycle;"
     listing_plan_hook = (
-        r"    listing_draft=bool(re.search(r'\b(?:авито|avito)\b',x) and" "\n"
-        r"                       re.search(r'\b(?:подготовь|подготовить|составь|составить|сформируй|сформировать|предложи)\s+(?:черновик|проект|вариант)\s+нового\s+объявления\b',x))" "\n"
+        "    listing_draft=_avito_new_listing_draft_requested(low)\n"
         "    stages=['action_recommendation'] if listing_draft else []\n"
         "    # Order reflects the management cycle;")
     listing_start = worker_code.index('\ndef _management_intent_plan(')
@@ -430,6 +440,34 @@ def stage(target: Path) -> dict:
             raise RuntimeError('Published new listing management plan anchor changed')
         listing_body=listing_body.replace(old,new,1)
     worker_code=worker_code[:listing_start]+listing_body+worker_code[listing_end:]
+    # Keep explicit quality/causes requests; exclude only the implicit
+    # account-wide inference for a requested listing draft with selected ID.
+    listing_quality_anchor = "quality=quality or (metrics and period_compare and not re.search("
+    if worker_code.count(listing_quality_anchor)!=1:
+        raise RuntimeError('Published listing quality inference anchor changed')
+    worker_code=worker_code.replace(listing_quality_anchor,
+        r"quality=quality or (metrics and period_compare and not (_avito_new_listing_draft_requested(x) and re.search(r'\bпо\s+объявлению\s+(?:id\s*)?\d+\b',x)) and not re.search(",1)
+    # Strip only the listing preparation phrase from reply classification.
+    # An additional explicit request for a customer reply remains visible.
+    listing_reply_start=worker_code.index('\ndef _messenger_reply_draft_request(')
+    listing_reply_end=worker_code.index('\ndef ',listing_reply_start+1)
+    listing_reply_body=worker_code[listing_reply_start:listing_reply_end]
+    listing_reply_anchor="    x=str(low or '').lower().replace('ё','е')"
+    if listing_reply_body.count(listing_reply_anchor)!=1:
+        raise RuntimeError('Published listing reply anchor changed')
+    listing_reply_body=listing_reply_body.replace(listing_reply_anchor,listing_reply_anchor+
+        "\n    if _avito_new_listing_draft_requested(x):\n        phrase=_new_listing_draft_phrase(x)\n        x=x[:phrase.start()]+' '+x[phrase.end():]",1)
+    worker_code=worker_code[:listing_reply_start]+listing_reply_body+worker_code[listing_reply_end:]
+    # Explicit real analytics must stay isolated from synthetic history,
+    # but the diagnostic default must not discard the requested draft.
+    listing_override="        else:\n            intent_hint={'intent':'anomaly_detection','skill':'avito','sources':['avito'],'confidence':.999,'why':'Явные требования текущего вопроса сохранены до подключения контекста:"
+    if worker_code.count(listing_override)!=1:
+        raise RuntimeError('Published listing real analytics anchor changed')
+    worker_code=worker_code.replace(listing_override,
+        "        elif (_avito_new_listing_draft_requested(original) and not request_contract_seed.get('quality_check_requested')\n"
+        "              and not request_contract_seed.get('cause_analysis_requested') and not _messenger_reply_draft_request(low)):\n"
+        "            intent_hint={'intent':'action_recommendation','skill':'avito','sources':['avito'],'confidence':.999,'why':'Явный ручной черновик нового объявления на фактах выбранного объявления.','expected_output':'action_recommendation','management_plan':_management_intent_plan(original)}\n"
+        +listing_override,1)
     # A standalone inventory replenishment question is not a request about
     # purchase-price changes or an implicit continuation of old Avito context.
     # Extend the existing intent-first classifier, without a second dispatcher.
