@@ -156,6 +156,16 @@ def _project_risk_and_cost(project):
             return (3, 1, 'manual_comparison_only',
                     'Ручная проверка или сравнение сохранённых фактов; изменение настроек не разрешено.',
                     'Расход на внешнее действие не предлагается; будущие затраты неизвестны.')
+        if (project.get('source') == 'avito'
+                and str(project.get('object_id') or '').startswith('account:')
+                and set(after) == {'reference_period','comparison_spend_rub','reference_contacts',
+                                   'comparison_days','configured_budget_rub','manual_review_only'}
+                and after.get('manual_review_only') is True
+                and after.get('configured_budget_rub') is None
+                and project.get('can_execute') is False):
+            return (3, 1, 'manual_comparison_only',
+                    'Ручное сравнение расхода аккаунта; изменение бюджета не разрешено.',
+                    'Расход на внешнее действие не предлагается; будущие затраты неизвестны.')
         if (project.get('source') == 'avito' and set(before) == set(after) == {'title'}
                 and isinstance(before['title'], str) and isinstance(after['title'], str)
                 and before['title'] != after['title']):

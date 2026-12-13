@@ -160,6 +160,21 @@ class CrossInventoryTests(unittest.TestCase):
         self.assertIsNone(valid[1]['economic_effect'])
         self.assertGreater(valid[0][0], title_score[0][0])
 
+    def test_avito_budget_risk_is_manual_comparison_only(self):
+        import agent_business_cross as cross
+        p={'source':'avito','object_id':'account:27','can_execute':False,
+           'before':{'observed_spend_rub':'1160','configured_budget_rub':None},
+           'after':{'reference_period':{'from':'2026-11-09','to':'2026-11-10'},
+                    'comparison_spend_rub':'260','reference_contacts':13,'comparison_days':2,
+                    'configured_budget_rub':None,'manual_review_only':True}}
+        risk=cross._project_risk_and_cost(p)
+        self.assertEqual(risk[2],'manual_comparison_only')
+        self.assertIn('не разрешено',risk[3])
+        self.assertIn('будущие затраты неизвестны',risk[4])
+        self.assertEqual(cross._project_risk_and_cost(dict(p,can_execute=True))[2],'unassessed_change')
+        self.assertEqual(cross._project_risk_and_cost(dict(p,after=dict(p['after'],configured_budget_rub='260')))[2],'unassessed_change')
+        self.assertEqual(cross._project_risk_and_cost(dict(p,object_id='701'))[2],'unassessed_change')
+
     def test_manual_direct_projects_rank_as_inspection_not_configuration_write(self):
         import agent_business_cross as cross
         from copy import deepcopy

@@ -533,6 +533,67 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(marker['resumed_rows'],0)
         self.assertEqual(next(row['title'] for row in marker['rows'] if row['item_id']==2),'КУХНЯ НА ЗАКАЗ')
         print('Avito owned worker → repeated MariaDB checkpoint → PHP proposal: OK')
+        # A separate account-wide budget project uses native saved account
+        # proofs, not the broker or partial item rows. The synthetic earlier
+        # and later periods are deliberately incomparable to item-level loss.
+        self.execute("CREATE TABLE hub_avito_metric_coverage (account_id INTEGER,metric_date DATE,metric_code VARCHAR(40),metric_value DECIMAL(18,2),coverage_status VARCHAR(40),origin VARCHAR(80),verified_at DATETIME,run_id BIGINT,last_attempt_status VARCHAR(40),details_json LONGTEXT,PRIMARY KEY(account_id,metric_date,metric_code)) DEFAULT CHARSET=utf8mb4")
+        for day, contacts, spend in [('2026-11-09',5,100),('2026-11-10',8,160),
+                                      ('2026-11-23',0,500),('2026-11-24',1,660)]:
+            for aid in (27,28):
+                for metric,value in [('contacts',contacts),('views',contacts*10),('spend',spend)]:
+                    origin='avito_spendings_api' if metric=='spend' else 'avito_profile_api'
+                    proof={'origin':origin,'metric':metric,'explicit_value':True,'pagination_complete':True,
+                           'response_scope':'account_day','run_id':42,'pages_read':1,
+                           'requested_from':'2026-11-09','requested_to':'2026-11-24'}
+                    self.execute("INSERT INTO hub_avito_metric_coverage VALUES (%s,%s,%s,%s,'complete',%s,'2026-11-25 05:00:00',42,'complete',%s)",
+                        (aid,day,metric,value if aid==27 else 99999,origin,json.dumps(proof)))
+        self.execute("UPDATE hub_avito_items SET title='Кухни на заказ в Уфе' WHERE account_id=27")
+        self.execute("UPDATE hub_avito_item_metric_coverage SET metric_value=1 WHERE account_id=27")
+        def budget_rows():
+            return [self.many("SELECT * FROM "+table+" ORDER BY "+order) for table,order in (
+                ('hub_avito_items','account_id,item_id'),
+                ('hub_avito_item_metric_coverage','account_id,item_id,metric_date,metric_code'),
+                ('hub_avito_metric_coverage','account_id,metric_date,metric_code'))]
+        before_budget=budget_rows()
+        services={}
+        small={'max_rows':2000,'max_queries':80,'per_query_rows':100}
+        budget=management.run_management(self.con,request,'Оцени расход и бюджет Авито',actor,{},
+            context={'budget':small},checkpoint=self.start_job(59))
+        self.assertEqual(budget['validation_errors'],[],budget.get('answer'))
+        self.assertEqual(management.validate_execution(budget,scope,1),[])
+        self.finish_job(59)
+        p=next(p for p in budget['strategy_review']['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(p['code'],'hub1_avito_budget_review')
+        descriptor=p['hub1_proposal']
+        self.assertEqual(descriptor['object_id'],'account:27')
+        self.assertEqual(float(descriptor['before']['observed_spend_rub']),1160)
+        self.assertEqual(float(descriptor['after']['comparison_spend_rub']),260)
+        self.assertEqual(descriptor['before']['observed_contacts'],1)
+        self.assertEqual(descriptor['after']['reference_contacts'],13)
+        self.assertIsNone(descriptor['after']['configured_budget_rub'])
+        self.assertFalse(descriptor['can_execute'])
+        self.assertEqual(len(descriptor['evidence_refs']),4)
+        case=cases.save_analysis(self.con,1,59,budget,{'mode':'saved_only'})
+        jid=60
+        job=queued(jid,case['id'])
+        self.assertEqual(job['status'],'done',job['error_text'])
+        payload=json.loads(job['payload_json'])
+        self.assertTrue(payload['answer_validation']['publishable'])
+        self.assertEqual(management.validate_execution(payload['management_run'],scope,1),[])
+        replayed=next(p['hub1_proposal'] for p in payload['management_run']['strategy_review']['priorities'] if p.get('hub1_proposal'))
+        self.assertEqual(replayed['proposal_id'],descriptor['proposal_id'])
+        self.assertEqual(replayed['after'],descriptor['after'])
+        self.assertFalse(replayed['can_execute'])
+        self.assertFalse(payload['answer_meta'].get('external_write_performed'))
+        page=render(1)
+        self.assertIn('Авито · Объект account:27',page)
+        self.assertIn('Настроенный бюджет неизвестен',page)
+        self.assertIn('Не новый лимит',page)
+        self.assertIn('name="hub1_proposal_id" value="'+descriptor['proposal_id']+'"',page)
+        self.assertNotIn('data-hub1-execute-confirm',page)
+        self.assertEqual(render(2),'')
+        self.assertEqual(budget_rows(),before_budget)
+        print('Native Avito account budget → saved case → queued continuation → owned PHP card: OK')
 
     def test_native_sql_and_actual_case_transactions_preserve_failed_checkpoint(self):
         movements_before = self.many('SELECT * FROM app_entity_30 ORDER BY id')
