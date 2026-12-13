@@ -207,6 +207,23 @@ def _patch_saved_marketing_calendar(app: Path) -> None:
     reader.write_text(code[:start] + body + code[end:], encoding='utf-8')
 
 
+def _patch_saved_trainer_schema(app: Path) -> None:
+    """Keep the original Trainer oracle; align its empty saved tables to native reads."""
+    fixture = app / 'trainer_scenarios.py'
+    code = fixture.read_text(encoding='utf-8')
+    columns = (
+        ('CREATE TABLE hub_campaigns(account_id INTEGER,source_code TEXT,external_id TEXT,name TEXT,status TEXT,enabled INTEGER,updated_at TEXT);',
+         'CREATE TABLE hub_campaigns(account_id INTEGER,source_code TEXT,external_id TEXT,name TEXT,status TEXT,enabled INTEGER,updated_at TEXT,settings_json TEXT);'),
+        ('CREATE TABLE hub_yandex_search_query_daily(account_id INTEGER,metric_date TEXT,row_hash TEXT,campaign_external_id TEXT,campaign_name TEXT,',
+         'CREATE TABLE hub_yandex_search_query_daily(account_id INTEGER,metric_date TEXT,row_hash TEXT,campaign_external_id TEXT,campaign_name TEXT,adgroup_external_id TEXT,adgroup_name TEXT,'),
+    )
+    for old, new in columns:
+        if code.count(old) != 1:
+            raise RuntimeError('Published Trainer fixture schema changed')
+        code = code.replace(old, new, 1)
+    fixture.write_text(code, encoding='utf-8')
+
+
 def _patch_yandex_import(code: str) -> str:
     """Keep the original collectors, credentials, SQL and connection lifecycle."""
     anchor = "\ndef sync_yandex_direct_live("
@@ -328,6 +345,7 @@ def stage(target: Path) -> dict:
     app=target/'felice_private/hub/app'
     _patch_avito_saved_pages(app)
     _patch_saved_marketing_calendar(app)
+    _patch_saved_trainer_schema(app)
     # Also support test harnesses importing this script by file location.
     import importlib.util
     cross_spec=importlib.util.spec_from_file_location('hub1_cross_stage_patch', DEV/'scripts/patch_cross_review.py')
@@ -779,7 +797,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
-            'patched_modules':['agent_management.py','agent_hub1_strategy.py',
+            'patched_modules':['agent_management.py','agent_hub1_strategy.py','trainer_scenarios.py',
                                'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py','hub1_direct_effect_job.py','unified_agent.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
