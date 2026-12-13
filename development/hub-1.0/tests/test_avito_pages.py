@@ -610,5 +610,53 @@ INSERT INTO hub_avito_spend_detail_daily VALUES(28,'2026-11-24','promotion','for
         self.assertNotIn('hub1_direct_execute_confirm',rendered.stdout)
 
 
+    def test_native_account_budget_review_uses_confirmed_totals_and_php_card(self):
+        import agent_management as management
+        import subprocess
+        request=self.seed_comparison()
+        self.con.execute("UPDATE hub_avito_items SET title='Кухни на заказ в Уфе' WHERE account_id=27")
+        self.con.execute("UPDATE hub_avito_metric_coverage SET metric_value=0 WHERE account_id=27 AND metric_code='contacts' AND metric_date='2026-11-23'")
+        self.con.execute("UPDATE hub_avito_metric_coverage SET metric_value=1 WHERE account_id=27 AND metric_code='contacts' AND metric_date='2026-11-24'")
+        actor=management._issue_digest_principal(
+            {'enabled':1,'capability':'analytics_reports','autonomy_level':1,
+             'require_approval':0,'constraints_json':{'management_domains':['avito']}},
+            [{'id':27,'source_code':'avito','external_id':'synthetic-selected'}])
+        normalized=management.scope_for_request(request)
+        before=self.con.total_changes
+        result=management.run_management(self.con,request,'Почему изменился расход Авито?',
+            actor,{},context={'no_state_save':True,'budget':{'max_rows':200,'max_queries':80,'per_query_rows':20}})
+        self.assertEqual(self.con.total_changes,before)
+        self.assertEqual(result['validation_errors'],[],result.get('answer'))
+        self.assertEqual(management.validate_execution(result,normalized,'service:management_digest'),[])
+        metrics=[m for m in result['evidence']['metrics'] if not m.get('object_id') and m['name'] in ('contacts','spend')]
+        review=result['strategy_review']
+        project=next((p for p in review['priorities'] if p.get('hub1_proposal')),None)
+        self.assertIsNotNone(project,metrics)
+        self.assertEqual(project['code'],'hub1_avito_budget_review')
+        d=project['hub1_proposal']
+        self.assertEqual(d['object_id'],'account:27')
+        self.assertEqual(float(d['before']['observed_spend_rub']),1160)
+        self.assertEqual(float(d['after']['comparison_spend_rub']),260)
+        self.assertEqual(d['before']['observed_contacts'],1)
+        self.assertEqual(d['after']['reference_contacts'],13)
+        self.assertEqual(set(d['evidence_refs']),{m['evidence_id'] for m in metrics})
+        self.assertFalse(d['can_execute'])
+        case={'scope':normalized,'action':{'proposal':{'strategy_review':review}}}
+        php=Path(CANDIDATE)/'felice_hub/classes/hub_v100/proposal_review.php'
+        intent=Path(CANDIDATE)/'felice_hub/classes/hub_v100/execution_intent.php'
+        view=Path(CANDIDATE)/'felice_hub/modules/agent/views/hub1_project_cards.php'
+        rendered=subprocess.run(['php','-r',
+            'function felice080_e($s){return htmlspecialchars((string)$s,ENT_QUOTES,"UTF-8");}'
+            'require_once $argv[1];require_once $argv[2];'
+            '$mc=json_decode(stream_get_contents(STDIN),true);$mc["id"]=1;$jobId=1;'
+            '$projects=felice_hub1_case_projects($mc);if(count($projects)!==1)exit(7);'
+            'if(FeliceHub1ExecutionIntent::change(reset($projects))!==null)exit(8);require $argv[3];',
+            str(php),str(intent),str(view)],input=json.dumps(case,ensure_ascii=False),
+            text=True,capture_output=True,check=True)
+        self.assertIn('Настроенный бюджет неизвестен',rendered.stdout)
+        self.assertIn('Не новый лимит',rendered.stdout)
+        self.assertNotIn('hub1_direct_execute_confirm',rendered.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

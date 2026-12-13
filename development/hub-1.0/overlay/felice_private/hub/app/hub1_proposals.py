@@ -274,6 +274,76 @@ def _avito_observed_promotion(result: dict, scope: dict) -> tuple | None:
     return max(eligible, key=lambda row: (bool(row[1]), row[0], row[2], row[1]))
 
 
+def _avito_budget_candidate(result: dict, scope: dict, draft=None) -> dict | None:
+    """Compare confirmed account totals, not configured limits or item costs."""
+    if scope.get('objects'):
+        return None
+    periods = scope.get('periods') or []
+    if len(periods) != 2 or not all(isinstance(p, dict) for p in periods):
+        return None
+    try:
+        ordered = sorted(periods, key=lambda p: p['from'])
+        starts = [date.fromisoformat(p['from']) for p in ordered]
+        ends = [date.fromisoformat(p['to']) for p in ordered]
+    except (ValueError, KeyError, TypeError):
+        return None
+    duration = (ends[0] - starts[0]).days + 1
+    if duration <= 0 or duration != (ends[1] - starts[1]).days + 1 or ends[0] >= starts[1]:
+        return None
+    metrics = (result.get('evidence') or {}).get('metrics') or []
+    values, refs = {}, []
+    for field in ('contacts', 'spend'):
+        pair = []
+        for period in ordered:
+            matches = [m for m in metrics if isinstance(m, dict)
+                       and m.get('name') == field and m.get('object_id') in (None, '')
+                       and m.get('period') == period and m.get('source') == 'avito'
+                       and m.get('account_id') == scope['account_id']
+                       and m.get('account_external_id') == scope['account_external_id']]
+            if len(matches) != 1:
+                return None
+            m = matches[0]
+            cov, proof = m.get('coverage') or {}, m.get('provenance') or {}
+            value = _decimal(m.get('value'))
+            if (not isinstance(cov, dict) or not isinstance(proof, dict)
+                    or m.get('state') != 'confirmed' or m.get('is_partial_sum') is not False
+                    or str(m.get('unit')).lower() != ('count' if field == 'contacts' else 'rub')
+                    or cov.get('complete') is not True
+                    or cov.get('expected_days') != duration or cov.get('observed_days') != duration
+                    or proof.get('table') not in ('hub_avito_metric_coverage', 'hub_metrics_daily')
+                    or value is None or (field == 'contacts' and value != value.to_integral_value())
+                    or not isinstance(m.get('evidence_id'), str) or not m['evidence_id'].strip()):
+                return None
+            pair.append(value)
+            refs.append(m['evidence_id'])
+        values[field] = pair
+    if len(set(refs)) != 4:
+        return None
+    prior_spend, recent_spend = values['spend']
+    prior_contacts, recent_contacts = values['contacts']
+    if not (0 < prior_spend < recent_spend and prior_contacts > recent_contacts):
+        return None
+    return _proposal(scope, code='hub1_avito_budget_review',
+        object_id='account:' + str(scope['account_id']),
+        title='Авито: проверить расход бюджета выбранного аккаунта',
+        rationale=(f'За равные непересекающиеся периоды расход вырос: {format(prior_spend, "f")} → '
+                   f'{format(recent_spend, "f")} ₽, обращения снизились: {int(prior_contacts)} → '
+                   f'{int(recent_contacts)}. Это наблюдение по аккаунту, не причинная связь, '
+                   'не доказанная переплата и не расходы конкретного объявления. '
+                   'Настроенный бюджет неизвестен. Предыдущий расход — сценарий сравнения, '
+                   'не новый лимит и не обещание экономии.'),
+        before={'period': ordered[1], 'observed_spend_rub': format(recent_spend, 'f'),
+                'observed_contacts': int(recent_contacts), 'configured_budget_rub': None},
+        after={'reference_period': ordered[0], 'comparison_spend_rub': format(prior_spend, 'f'),
+               'reference_contacts': int(prior_contacts), 'comparison_days': duration,
+               'configured_budget_rub': None, 'manual_review_only': True},
+        evidence=refs, expected_kpi='account_contacts',
+        pending_checks=['Сверить актуальный бюджет, тариф и обязательные платежи выбранного аккаунта',
+                        'Разобрать расходы на размещение и продвижение без двойного подсчёта услуг',
+                        'Отдельно согласовать точный лимит и срок; сравнить обращения за равные периоды, не менять бюджет автоматически'],
+        draft=draft)
+
+
 def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = _evidence(result, scope, 'listing')
     choices = []
@@ -326,11 +396,14 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
                    f'{before_count} → {after_count} (−{loss}). '
                    'Наибольшая наблюдаемая потеря среди подходящих кандидатов с падением '
                    f'(проверено: {len(observed)}); полный рейтинг аккаунта не доказан. ')
-    elif len(choices) == 1 and choices[0][2] == 'title':
+    else:
+        budget = _avito_budget_candidate(result, scope, draft)
+        if budget:
+            return budget
+        if len(choices) != 1 or choices[0][2] != 'title':
+            return None
         object_id, record, kind, new, _ = choices[0]
         context = 'Единственный наблюдаемый подходящий вариант, без сравнительного ранга. '
-    else:
-        return None
 
     if kind == 'restore':
         return _proposal(scope, code='hub1_avito_listing_restore_review', object_id=object_id,

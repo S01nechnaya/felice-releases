@@ -301,6 +301,59 @@ class ProposalsTests(unittest.TestCase):
                 if mode=='duplicate': records.append(dict(records[2]))
                 self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
 
+    def _avito_budget_result(self):
+        r=result(records=[avito(title='Кухни на заказ в Уфе')])
+        periods=[{'from':'2026-11-09','to':'2026-11-10'},{'from':'2026-11-23','to':'2026-11-24'}]
+        r['execution']['request_scope']['periods']=periods
+        r['evidence']['metrics']=[
+            dict(name=field,definition_id='avito.account.'+field,object_id=None,
+                 period=period,source='avito',account_id=11,account_external_id='factory',
+                 state='confirmed',unit=unit,value=value,is_partial_sum=False,
+                 coverage={'complete':True,'expected_days':2,'observed_days':2},
+                 provenance={'kind':'saved_table','table':'hub_avito_metric_coverage'},
+                 evidence_id=f'{field}-{i}')
+            for field,unit,values in [('contacts','count',(13,1)),('spend','RUB',(260,1160))]
+            for i,(period,value) in enumerate(zip(periods,values))]
+        return r
+
+    def test_avito_budget_is_account_level_manual_comparison(self):
+        p=h.enhance_proposals({'priorities':[]},self._avito_budget_result())['priorities'][0]
+        self.assertEqual(p['code'],'hub1_avito_budget_review')
+        d=p['hub1_proposal']
+        self.assertEqual(d['object_id'],'account:11')
+        self.assertEqual(d['before']['observed_spend_rub'],'1160')
+        self.assertEqual(d['after']['comparison_spend_rub'],'260')
+        self.assertEqual(d['before']['observed_contacts'],1)
+        self.assertEqual(d['after']['reference_contacts'],13)
+        self.assertIsNone(d['before']['configured_budget_rub'])
+        self.assertIsNone(d['after']['configured_budget_rub'])
+        self.assertFalse(d['can_execute'])
+        self.assertEqual(len(d['evidence_refs']),4)
+        self.assertIn('не новый лимит',p['rationale'])
+
+    def test_avito_budget_rejects_unconfirmed_or_incomparable_totals(self):
+        for mode in ('foreign','partial','missing_day','duplicate','wrong_table','item',
+                     'no_loss','no_growth','zero_prior','unit','unequal','overlap','selected_item','fraction'):
+            with self.subTest(mode=mode):
+                r=self._avito_budget_result()
+                m=r['evidence']['metrics']
+                s=r['execution']['request_scope']
+                if mode=='foreign': m[3]['account_id']=88
+                if mode=='partial': m[3]['is_partial_sum']=True
+                if mode=='missing_day': m[3]['coverage']['observed_days']=1
+                if mode=='duplicate': m.append(dict(m[3],evidence_id='dup'))
+                if mode=='wrong_table': m[3]['provenance']['table']='hub_avito_spend_detail_daily'
+                if mode=='item': m[3]['object_id']='123'
+                if mode=='no_loss': m[1]['value']=13
+                if mode=='no_growth': m[3]['value']=260
+                if mode=='zero_prior': m[2]['value']=0
+                if mode=='unit': m[3]['unit']='count'
+                if mode=='unequal': s['periods'][1]['to']='2026-11-25'
+                if mode=='overlap': s['periods'][1]['from']='2026-11-10'
+                if mode=='selected_item': s['objects']=['123']
+                if mode=='fraction': m[1]['value']=1.5
+                self.assertEqual(h.enhance_proposals({'priorities':[]},r),{'priorities':[]})
+
     def test_avito_exact_snapshot_produces_concrete_before_after(self):
         r=result(records=[avito()])
         got=h.enhance_proposals({'headline':'База','priorities':[]},r)

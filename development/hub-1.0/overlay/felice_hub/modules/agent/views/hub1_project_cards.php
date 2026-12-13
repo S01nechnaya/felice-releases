@@ -98,6 +98,21 @@ if($hub1Projects):
             '. Списание не относится к объявлению как доказанная стоимость. Текущая услуга неизвестна.';
         $hub1After='Подготовить ручную проверку применимости услуги, текущих подключений и цены. Стоимость нового подключения неизвестна; лимит не согласован.';
     }
+    $hub1AvitoBudgetReview=$hub1Project['source']==='avito'&&
+        ($hub1Project['after']['manual_review_only']??null)===true&&
+        is_string($hub1Project['before']['observed_spend_rub']??null)&&
+        is_string($hub1Project['after']['comparison_spend_rub']??null);
+    if($hub1AvitoBudgetReview){
+        $period=$hub1Project['before']['period']??[];
+        $reference=$hub1Project['after']['reference_period']??[];
+        $hub1Before='Расход аккаунта: '.$hub1Project['before']['observed_spend_rub'].' ₽ за '.
+            ($period['from']??'').' — '.($period['to']??'').'; обращения: '.
+            ($hub1Project['before']['observed_contacts']??'').'. Настроенный бюджет неизвестен.';
+        $hub1After='Сценарий сравнения: '.$hub1Project['after']['comparison_spend_rub'].' ₽ за '.
+            (int)($hub1Project['after']['comparison_days']??0).' дн. (факт за '.
+            ($reference['from']??'').' — '.($reference['to']??'').'; обращения: '.
+            ($hub1Project['after']['reference_contacts']??'').'). Не новый лимит. Ничего не изменено.';
+    }
     $hub1StrategyReview=$hub1Project['source']==='yandex_direct'&&
         array_keys($hub1Project['before'])===['observed_strategy_type']&&
         is_string($hub1Project['before']['observed_strategy_type'])&&
