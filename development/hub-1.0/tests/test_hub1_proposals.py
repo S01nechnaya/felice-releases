@@ -468,6 +468,66 @@ class ProposalsTests(unittest.TestCase):
         r['evidence']['metrics'] = metrics
         return r
 
+    def _new_listing_result(self):
+        r=self._compared_avito()
+        r['execution']['request_scope']['objects']=['902']
+        r['evidence']['records'][1]=avito(title='Кухни на заказ в Уфе',
+                                         id='listing-902',oid='902')
+        r['evidence']['metrics'][2]['value']=2
+        r['evidence']['metrics'][3]['value']=8
+        return r
+
+    def test_new_listing_manual_concept_is_not_an_existing_item_edit(self):
+        r=self._new_listing_result()
+        got=h.enhance_proposals({'priorities':[]},r)['priorities'][0]
+        p=got['hub1_proposal']
+        self.assertEqual(got['code'],'hub1_avito_new_listing_draft')
+        self.assertEqual(p['object_id'],'902')
+        self.assertEqual(p['before']['reference_item_id'],'902')
+        self.assertEqual(p['before']['earlier_contacts'],2)
+        self.assertEqual(p['before']['later_contacts'],8)
+        self.assertEqual(p['after']['draft_title'],'Кухня на заказ — обсудим проект')
+        self.assertTrue(p['after']['draft_text'])
+        self.assertTrue(p['after']['new_listing_not_existing_item'])
+        self.assertTrue(p['after']['manual_review_only'])
+        for key in ('new_item_id','category_id','price_rub','placement_cost_rub','max_cost_rub'):
+            self.assertIsNone(p['after'][key])
+        self.assertEqual(p['evidence_refs'],['listing-902','metric-902-0','metric-902-1'])
+        self.assertFalse(p['can_execute'])
+        self.assertFalse(p['external_writes_performed'])
+        self.assertEqual(p['approval_status'],'not_requested')
+        self.assertEqual(p['execution_status'],'not_started')
+        self.assertIn('не доказательство эффекта текста',got['rationale'])
+        self.assertEqual(h.enhance_proposals({'priorities':[]},r)['priorities'][0]['hub1_proposal'],p)
+
+    def test_new_listing_rejects_bad_reference_or_unproven_growth(self):
+        for mode in ('foreign','duplicate','wrong_id','blocked','vacancy','unknown_title',
+                     'no_selection','two_selected','partial','truncated','no_growth',
+                     'duplicate_ref','wrong_period','wrong_metric','no_metrics'):
+            with self.subTest(mode=mode):
+                r=self._new_listing_result()
+                records=r['evidence']['records']
+                metrics=r['evidence']['metrics']
+                scope=r['execution']['request_scope']
+                if mode=='foreign': records[1]['account_external_id']='foreign'
+                elif mode=='duplicate': records.append(dict(records[1]))
+                elif mode=='wrong_id': records[1]['data']['item_id']='903'
+                elif mode=='blocked': records[1]['data']['status']='blocked'
+                elif mode=='vacancy': records[1]['data']['segment']='vacancy'
+                elif mode=='unknown_title': records[1]['data']['title']='Ремонт кухонь'
+                elif mode=='no_selection': scope['objects']=[]
+                elif mode=='two_selected': scope['objects']=['101','902']
+                elif mode=='partial': metrics[3]['is_partial_sum']=True
+                elif mode=='truncated': metrics[3]['coverage']['truncated']=True
+                elif mode=='no_growth': metrics[3]['value']=2
+                elif mode=='duplicate_ref': metrics[3]['evidence_id']=records[1]['evidence_id']
+                elif mode=='wrong_period': metrics[3]['period']={'from':'2026-11-25','to':'2026-11-26'}
+                elif mode=='wrong_metric': metrics[3]['definition_id']='avito.profile.contacts'
+                elif mode=='no_metrics': metrics.clear()
+                got=h.enhance_proposals({'priorities':[]},r)
+                self.assertFalse(any(p['code']=='hub1_avito_new_listing_draft'
+                                     for p in got['priorities']),got)
+
     def test_avito_ranks_observed_contact_loss_not_first_id(self):
         r = self._compared_avito()
         got = h.enhance_proposals({'priorities':[]}, r)['priorities'][0]
