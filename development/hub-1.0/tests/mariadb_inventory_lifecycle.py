@@ -1213,5 +1213,49 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         verify_yandex_import_lifecycle(self)
 
 
+class LegacyTrainerRegression(unittest.TestCase):
+    def test_existing_required_scenarios_on_staged_worker(self):
+        # Reuse the published, independent Trainer oracle and its pinned
+        # inputs. Do not run unrelated sales/payment fixtures or modify the
+        # old registry to fit new output. Each selected case runs in the
+        # existing isolated child-process mode (no real DB or network).
+        selected = (
+            'avito_123', 'avito_quality_phrase', 'quality_answer_123',
+            'avito_rank', 'avito_anomaly', 'avito_contacts',
+            'avito_second_public', 'messenger_unanswered', 'messenger_dialog',
+            'messenger_draft', 'messenger_public_draft', 'synthetic_create',
+            'synthetic_public_card', 'inventory_eterno', 'inventory_public_filter',
+            'management_public_task', 'compound_prohibitions_preserved',
+        )
+        runner = APP / 'trainer_foundation.py'
+        self.assertTrue(runner.is_file())
+        worker_digest = hashlib.sha256((APP / 'unified_agent.py').read_bytes()).hexdigest()
+        suite_digest = hashlib.sha256((APP / 'trainer_cases_v1.json').read_bytes()).hexdigest()
+        for case_id in selected:
+            with self.subTest(case=case_id), tempfile.TemporaryDirectory(prefix='hub1-trainer-') as tmp:
+                child = subprocess.run(
+                    [sys.executable, '-I', '-B', str(runner), '--execute', 'case:' + case_id],
+                    cwd=tmp, env={'PATH': os.defpath, 'LANG': 'C.UTF-8', 'FELICE_TRAINING_MODE': '1'},
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=35)
+                self.assertEqual(child.returncode, 0, child.stderr[-3000:])
+                report = json.loads(child.stdout)
+                self.assertEqual(report['mode'], 'fixture_only')
+                self.assertEqual(report['worker_sha256'], worker_digest)
+                self.assertEqual(report['suite_sha256'], suite_digest)
+                self.assertEqual(report['scope'], 'case:' + case_id)
+                self.assertEqual(len(report['cases']), 1)
+                row = report['cases'][0]
+                self.assertEqual(row['case_id'], case_id)
+                actual = row.get('actual') or {}
+                print('Legacy Trainer:', case_id, row['evaluation_level'], row['status'],
+                      'intent=' + str(actual.get('intent')), 'handler=' + str(actual.get('handler')),
+                      flush=True)
+                # A case-scoped report is intentionally not the full Trainer
+                # release gate. Require the actual independent case oracle.
+                self.assertEqual(row['status'], 'passed',
+                    json.dumps({k: row.get(k) for k in ('error_class', 'differences', 'proposal')},
+                               ensure_ascii=False, default=str)[:3500])
+
+
 if __name__ == '__main__':
     unittest.main()
