@@ -926,7 +926,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
             documents_before_real=list(self.many('SELECT * FROM app_entity_53 ORDER BY id'))
             raw_real=json.dumps({'text':text,'actor_context':self.actor},ensure_ascii=False)
             self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",(jid,raw_real))
-            with patch.object(host,'_services',return_value={}), \
+            with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+                 patch.object(host,'_services',return_value={}), \
                  patch.object(worker,'agent_policy',return_value={'level':0}), \
                  patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
                  patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
