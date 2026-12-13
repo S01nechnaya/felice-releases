@@ -376,6 +376,71 @@ def _avito_budget_candidate(result: dict, scope: dict, draft=None) -> dict | Non
         draft=draft)
 
 
+def _avito_new_listing_candidate(result: dict, scope: dict, draft=None) -> dict | None:
+    """A manual new copy concept based on one explicitly selected reference.
+
+    A reference listing is not the ID of the new listing. The saved catalog
+    does not establish a category ID, new price, placement availability or
+    whether a second listing is allowed. No publication payload is produced.
+    """
+    selected = scope.get('objects') or []
+    if len(selected) != 1:
+        return None
+    oid = str(selected[0])
+    if not re.fullmatch(r'[1-9][0-9]{0,19}', oid):
+        return None
+    rows = [r for r in _evidence(result, scope, 'listing')
+            if str(r.get('object_id') or '') == oid
+            or str(r['data'].get('item_id') or '') == oid]
+    if len(rows) != 1:
+        return None
+    record = rows[0]
+    data = record['data']
+    if (str(record.get('object_id') or '') != oid
+            or str(data.get('item_id') or '') != oid
+            or str(data.get('status') or '').strip().lower() != 'active'
+            or data.get('segment') == 'vacancy'):
+        return None
+    title = data.get('title')
+    # A narrow, exact product offer is sufficient for a neutral draft; don't
+    # infer other services or copy price, locality or delivery claims.
+    if not isinstance(title, str) or not re.fullmatch(
+            r'кухн(?:я|и) на заказ(?: в Уфе)?', title.strip(), re.I):
+        return None
+    comparison = _avito_contact_comparison(result, scope, oid)
+    if not comparison or not (0 <= comparison[0] < comparison[1]):
+        return None
+    earlier, later, refs = comparison
+    if len(set([record['evidence_id']] + refs)) != 3:
+        return None
+    if any((m.get('coverage') or {}).get('truncated') is True
+           for m in (result.get('evidence') or {}).get('metrics', [])
+           if isinstance(m, dict) and m.get('evidence_id') in refs):
+        return None
+    ordered = sorted(scope['periods'], key=lambda p:p['from'])
+    return _proposal(scope, code='hub1_avito_new_listing_draft', object_id=oid,
+        title=f'Авито, на основе объявления {oid}: черновик нового объявления',
+        rationale=(f'У выбранного активного объявления {oid} подтверждены обращения '
+                   f'{earlier} → {later} за сопоставимые периоды. '
+                   'Это основание подготовить отдельный вариант предложения о кухне на заказ, '
+                   'но не доказательство эффекта текста и не полный рейтинг аккаунта. '
+                   'ID нового объявления, категория, стоимость, условия размещения и допустимость '
+                   'отдельного объявления неизвестны. Исходное объявление не изменяется.'),
+        before={'reference_item_id':oid,'reference_title':title,'reference_status':data['status'],
+                'earlier_period':ordered[0],'later_period':ordered[1],
+                'earlier_contacts':earlier,'later_contacts':later,'new_item_id':None},
+        after={'reference_item_id':oid,'new_item_id':None,'category_id':None,
+               'draft_title':'Кухня на заказ — обсудим проект',
+               'draft_text':'Расскажите о размерах кухни и пожеланиях к проекту. Уточните условия изготовления.',
+               'price_rub':None,'placement_cost_rub':None,'max_cost_rub':None,
+               'manual_review_only':True,'new_listing_not_existing_item':True},
+        evidence=[record['evidence_id']] + refs, expected_kpi='account_contacts',
+        pending_checks=['Сверить актуальность исходного предложения и допустимость отдельного объявления; не создавать дубль.',
+                        'Определить реальную категорию, регион, фотографии, цену и стоимость размещения в выбранном аккаунте.',
+                        'Отдельно согласовать точный текст, условия и лимит; не публиковать автоматически. Сравнить обращения аккаунта за равные периоды.'],
+        draft=draft)
+
+
 def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
     records = _evidence(result, scope, 'listing')
     choices = []
@@ -432,6 +497,9 @@ def _avito_candidate(result: dict, scope: dict, draft=None) -> dict | None:
         budget = _avito_budget_candidate(result, scope, draft)
         if budget:
             return budget
+        new_listing = _avito_new_listing_candidate(result, scope, draft)
+        if new_listing:
+            return new_listing
         if len(choices) != 1 or choices[0][2] != 'title':
             return None
         object_id, record, kind, new, _ = choices[0]
