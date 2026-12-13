@@ -628,6 +628,11 @@ class ManagementTests(unittest.TestCase):
         request=bind_purchase_input(dict(sc,objects=['27'],purchase_lead_time_days=1),
             'Товар 27, склад ЮГ.\nСрок поставки: 7 дней')
         self.assertEqual(request['purchase_lead_time_days'],7)
+        pinned=bind_purchase_input(dict(sc,objects=[]),'Срок поставки товара ID 27, склад ЮГ: 7 дней')
+        self.assertEqual(pinned['objects'],['27'])
+        self.assertEqual(pinned['purchase_lead_time_days'],7)
+        self.assertNotIn('purchase_lead_time_days',bind_purchase_input(dict(sc,objects=['28']),
+            'Срок поставки товара ID 27, склад ЮГ: 7 дней'))
         self.assertNotIn('purchase_lead_time_days',bind_purchase_input(request,'Срок поставки неизвестен'))
         self.assertNotIn('purchase_lead_time_days',bind_purchase_input(request,'Срок поставки: 7 дней\nСрок поставки: 3 дня'))
         scoped=context(self.db,request)

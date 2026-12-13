@@ -835,8 +835,43 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         self.assertEqual(project2['after']['purchase_quantity'],'47')
         self.assertEqual(project2['after']['order_date'],scenario2['order_date'])
         self.assertFalse(project2['can_execute'])
-        self.assertEqual(self.many('SELECT * FROM app_entity_53 ORDER BY id'),[])
-        print('Native purchase draft → repeated validation → PHP exact proposal: OK')
+        self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),[])
+        # Ordinary worker, original text wins over the simulated classifier's
+        # wrong lead time. Pin the exact product from the explicit user line.
+        text='Что нужно докупить по складу ЮГ за период 01.09.2026–12.10.2026?\nСрок поставки товара ID 27, склад ЮГ: 7 дней'
+        raw=json.dumps({'text':text,'actor_context':self.actor},ensure_ascii=False)
+        self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (44,1,'user_request','pending',%s)",(raw,))
+        interpreted=dict(req,objects=[],purchase_lead_time_days=1,intent='management_insight',
+            needs_clarification=False,period_from='2026-09-01',period_to='2026-10-12')
+        with patch.object(worker,'_interpret_question_impl',return_value=interpreted), \
+             patch.object(host,'_services',return_value={}), \
+             patch.object(worker,'agent_policy',return_value={'level':0}), \
+             patch.object(worker,'queue_governed_action',side_effect=AssertionError('unexpected action')), \
+             patch.object(worker,'sync_all',side_effect=AssertionError('unexpected refresh')), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            self.assertEqual(worker.process_jobs(self.con),1)
+        job44=self.job(44)
+        self.assertEqual(job44['status'],'done',job44['error_text'])
+        payload44=json.loads(job44['payload_json'])
+        self.assertTrue(payload44['answer_validation']['publishable'])
+        self.assertEqual(management.scope_for_request(payload44['understanding']),scoped)
+        result44=payload44['management_run']
+        self.assertEqual(management.validate_execution(result44,scoped,1),[])
+        meta44=payload44['answer_meta']
+        self.assertTrue(meta44['analysis_record_saved'])
+        self.assertFalse(meta44['external_write_performed'])
+        saved44=cases.load_case(self.con,meta44['management_case_id'],1)
+        saved_review=saved44['action']['proposal']['strategy_review']
+        self.assertEqual(saved_review['hub1_native_product_warehouse_signals'][0]['purchase_quantity'],'47')
+        case44={'scope':saved44['baseline']['scope'],'action':saved44['action']}
+        rendered44=subprocess.run(['php','-r','require $argv[1]; $c=json_decode(stream_get_contents(STDIN),true); echo json_encode(felice_hub1_case_projects($c),JSON_THROW_ON_ERROR);',str(php)],
+            input=json.dumps(case44,ensure_ascii=False),text=True,capture_output=True,check=True)
+        project44=next(iter(json.loads(rendered44.stdout).values()))
+        self.assertEqual(project44['after']['purchase_quantity'],'47')
+        self.assertEqual(project44['after']['supplier_lead_time_days'],7)
+        self.assertFalse(project44['can_execute'])
+        self.assertEqual(list(self.many('SELECT * FROM app_entity_53 ORDER BY id')),[])
+        print('Native purchase draft → queued user input → saved case → PHP exact proposal: OK')
         self.assert_avito_owned_worker_continuation()
         from mariadb_dialogue_lifecycle import verify_dialogue_lifecycle
         verify_dialogue_lifecycle(self)

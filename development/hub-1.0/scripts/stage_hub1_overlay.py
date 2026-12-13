@@ -411,6 +411,23 @@ def stage(target: Path) -> dict:
                 raise RuntimeError('Published commercial reply contract changed: ' + function)
             body = body.replace(old, new, 1)
         worker_code = worker_code[:start] + body + worker_code[end:]
+    # Pin user-stated lead time in the same understanding used by answer
+    # validation; the host repeats the extraction at its own boundary.
+    lead_input_anchor = "    u=agent_management_host.normalize_management_request(u)\n    original=str(u.get('original_task_text')"
+    if worker_code.count(lead_input_anchor)!=1:
+        raise RuntimeError('Published worker interpretation scope changed')
+    worker_code=worker_code.replace(lead_input_anchor,
+        "    u=agent_management_host.normalize_management_request(u)\n"
+        "    from hub1_inventory_enhance import bind_purchase_input\n"
+        "    u=bind_purchase_input(u,text)\n"
+        "    original=str(u.get('original_task_text')",1)
+    lead_answer_anchor = "    if normalized_management is not u:u.update(normalized_management)\n"
+    if worker_code.count(lead_answer_anchor)!=1:
+        raise RuntimeError('Published worker answer scope changed')
+    worker_code=worker_code.replace(lead_answer_anchor,lead_answer_anchor+
+        "    from hub1_inventory_enhance import bind_purchase_input\n"
+        "    bound=bind_purchase_input(u,text)\n"
+        "    u.clear();u.update(bound)\n",1)
     worker_code = _patch_yandex_import(worker_code)
     worker.write_text(worker_code,encoding='utf-8')
     shutil.copyfile(DEV/'overlay/felice_private/hub/app/hub1_management_view.py',app/'hub1_management_view.py')

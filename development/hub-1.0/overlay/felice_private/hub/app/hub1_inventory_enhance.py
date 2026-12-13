@@ -37,9 +37,38 @@ def bind_purchase_input(request, question):
         nested.pop('purchase_lead_time_days',None)
         request['scope']=nested
     request.pop('purchase_lead_time_days',None)
-    matches=re.findall(r'(?im)^[ \t]*срок поставки[ \t]*:[ \t]*([0-9]{1,2})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$',str(question or ''))
-    mentions=re.findall(r'(?i)срок[ \t]+поставки',str(question or ''))
-    if len(matches)==1 and len(mentions)==1 and 1<=int(matches[0])<=30:
+    text=str(question or '')
+    mentions=re.findall(r'(?i)срок[ \t]+поставки',text)
+    if len(mentions)!=1:return request
+    suffix=r'[ \t]*:[ \t]*([0-9]{1,2})[ \t]+(?:календарных[ \t]+)?(?:день|дня|дней)[ \t]*\.?[ \t]*$'
+    exact=re.findall(r'(?im)^[ \t]*срок поставки товара ID[ \t]+([1-9][0-9]{0,18}),[ \t]*склад[ \t]+(ЮГ|Радуга)'+suffix,text)
+    if len(exact)==1:
+        pid,warehouse,days=exact[0]
+        if not 1<=int(days)<=30:return request
+        raw=dict(request,**(request.get('scope') or {})) if isinstance(request.get('scope'),dict) else request
+        if not any(str(raw.get(k) or '').lower() in ('inventory','stock') for k in ('domain','skill','source','platform')):
+            return request
+        # The explicit line may pin an otherwise unselected SKU, but must
+        # never override another SKU or a different/multiple warehouse scope.
+        selected=raw.get('objects')
+        if selected is None:
+            for k in ('selected_object_ids','object_ids','item_ids','listing_ids','campaign_ids','product_ids','chat_ids'):
+                if k in raw:
+                    selected=raw[k];break
+        if selected is None and isinstance(raw.get('selected_objects'),list):
+            selected=[r.get('item_id') or r.get('object_id') for r in raw['selected_objects'] if isinstance(r,dict)]
+        if selected and (not isinstance(selected,(list,tuple)) or {str(x) for x in selected}!={pid}):return request
+        warehouse_scope=raw.get('warehouses') or raw.get('warehouse_code') or raw.get('warehouse')
+        if isinstance(warehouse_scope,str):warehouse_scope=[warehouse_scope]
+        aliases={'юг':'yug','south':'yug','радуга':'raduga'}
+        want=aliases[warehouse.casefold()]
+        if not isinstance(warehouse_scope,(list,tuple)) or {aliases.get(str(w).casefold(),str(w).casefold()) for w in warehouse_scope}!={want}:return request
+        request['objects']=[pid]
+        if isinstance(request.get('scope'),dict):request['scope']['objects']=[pid]
+        request['purchase_lead_time_days']=int(days)
+        return request
+    matches=re.findall(r'(?im)^[ \t]*срок поставки'+suffix,text)
+    if len(matches)==1 and 1<=int(matches[0])<=30:
         request['purchase_lead_time_days']=int(matches[0])
     return request
 
