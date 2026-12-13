@@ -1212,6 +1212,21 @@ class BaselineIntegrationTests(unittest.TestCase):
         self.assertIn('Согласовать предложение',project)
         self.assertNotIn("require __DIR__.'/hub1_project_progress.php'",project)
 
+    def test_avito_listing_draft_does_not_consume_customer_reply_intent(self):
+        import unified_agent as worker
+        listing = 'Авито: подготовь черновик нового объявления на основе объявления ID 80.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(listing))
+        self.assertFalse(worker._messenger_reply_draft_request(listing))
+        repeated = listing + ' Составь проект нового объявления.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(repeated))
+        self.assertFalse(worker._messenger_reply_draft_request(repeated))
+        reply = 'Авито: подготовь черновик ответа клиенту.'
+        self.assertFalse(worker._avito_new_listing_draft_requested(reply))
+        self.assertTrue(worker._messenger_reply_draft_request(reply))
+        combined = listing + ' Подготовь черновик ответа клиенту.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(combined))
+        self.assertTrue(worker._messenger_reply_draft_request(combined))
+
     def test_patch_is_in_existing_management_file_without_other_changes(self):
         text=(Path(CANDIDATE)/'felice_private/hub/app/agent_management.py').read_text(encoding='utf-8')
         self.assertEqual(text.count('import hub1_direct_reader as _hub1_direct_reader'),1)

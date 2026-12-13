@@ -456,7 +456,10 @@ def _new_listing_draft_phrase(text):
     if listing_reply_body.count(listing_reply_anchor)!=1:
         raise RuntimeError('Published listing reply anchor changed')
     listing_reply_body=listing_reply_body.replace(listing_reply_anchor,listing_reply_anchor+
-        "\n    if _avito_new_listing_draft_requested(x):\n        phrase=_new_listing_draft_phrase(x)\n        x=x[:phrase.start()]+' '+x[phrase.end():]",1)
+        "\n    if _avito_new_listing_draft_requested(x):\n"
+        "        x=agent_contracts.positive_request(x).lower().replace('ё','е')\n"
+        "        while (phrase:=_new_listing_draft_phrase(x)) is not None:\n"
+        "            x=x[:phrase.start()]+' '+x[phrase.end():]",1)
     worker_code=worker_code[:listing_reply_start]+listing_reply_body+worker_code[listing_reply_end:]
     # Explicit real analytics must stay isolated from synthetic history,
     # but the diagnostic default must not discard the requested draft.
