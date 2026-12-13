@@ -656,11 +656,27 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         # The same selected-account native rows now describe fittings rather
         # than a kitchen; a foreign account still has its own untouched rows.
         self.execute("UPDATE hub_avito_items SET title='Мебельные петли' WHERE account_id=27 AND item_id=80")
+        # Exercise the actual native worker in this fixture (its dependencies
+        # are installed for the MariaDB stage, not the earlier SQLite suite).
+        listing = 'Авито: подготовь черновик нового объявления на основе объявления ID 80.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(listing))
+        self.assertFalse(worker._messenger_reply_draft_request(listing))
+        repeated = listing + ' Составь проект нового объявления.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(repeated))
+        self.assertFalse(worker._messenger_reply_draft_request(repeated))
+        reply = 'Авито: подготовь черновик ответа клиенту.'
+        self.assertFalse(worker._avito_new_listing_draft_requested(reply))
+        self.assertTrue(worker._messenger_reply_draft_request(reply))
+        combined = listing + ' Подготовь черновик ответа клиенту.'
+        self.assertTrue(worker._avito_new_listing_draft_requested(combined))
+        self.assertTrue(worker._messenger_reply_draft_request(combined))
+        print('Listing/reply route separation including repeated request: OK')
         ordinary_before=budget_rows()
         jid=63
         ordinary_text=('Авито: сравни обращения по объявлению ID 80 за периоды '
                        '09.11.2026–10.11.2026 и 23.11.2026–24.11.2026. '
-                       'Подготовь черновик нового объявления на основе объявления ID 80.')
+                       'Подготовь черновик нового объявления на основе объявления ID 80. '
+                       'Составь проект нового объявления.')
         ordinary_payload={'text':ordinary_text,'actor_context':actor}
         self.execute("INSERT INTO hub_agent_jobs (id,created_by,job_type,status,payload_json) VALUES (%s,1,'user_request','pending',%s)",
                      (jid,json.dumps(ordinary_payload,ensure_ascii=False)))
