@@ -169,6 +169,7 @@
       '<div class="hpl-hero-mark" aria-hidden="true"><span>12</span><small>мм</small></div></header>' +
       '<div class="hpl-topline"><span id="hpl-save-note"></span><button type="button" class="hpl-text-button" data-action="refresh">Обновить цены и наличие</button></div>' +
       '<div id="hpl-catalog-notice" class="hpl-notice" role="status" hidden></div>' +
+      '<div id="hpl-catalog-availability" class="hpl-notice hpl-notice-warning" role="status" hidden></div>' +
       '<nav class="hpl-steps" aria-label="Шаги расчёта"><ol id="hpl-step-list"></ol></nav>' +
       '<div class="hpl-layout"><div class="hpl-main">' +
       '<section class="hpl-panel hpl-step-panel" data-step-panel="1" aria-labelledby="hpl-step-title-1">' +
@@ -489,6 +490,19 @@
       }
       return result;
     }
+    function renderCatalogAvailability() {
+      var box = clear($('#hpl-catalog-availability'));
+      box.hidden = catalog.products.length > 0;
+      if (box.hidden) return;
+      box.appendChild(element('strong', { text: 'Нет доступных материалов для расчёта' }));
+      box.appendChild(element('p', { text: 'В каталоге пока нет компакт-плит HPL 12 мм с размерами, ценой и положительным остатком. Вы можете указать размеры и работы; полная сумма появится после подбора материала.' }));
+      var reasons = [];
+      catalog.warnings.forEach(function (warning) {
+        var text = typeof warning === 'string' ? warning : warning && (warning.message || warning.reason);
+        if (text && reasons.indexOf(String(text)) === -1) reasons.push(String(text).slice(0, 600));
+      });
+      if (reasons.length) box.appendChild(element('ul', {}, reasons.slice(0, 3).map(function (text) { return element('li', { text: text }); })));
+    }
     function renderCatalog() {
       var list = clear($('#hpl-material-list')), unavailable = clear($('#hpl-unavailable-list'));
       var candidates = optionsForMode().filter(matchesManufacturer), query = state.search.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
@@ -586,7 +600,7 @@
         productImage(productFor(selectedOption), 'hpl-summary-image'),
         element('div', {}, [element('small', { text: selectedOption.manufacturer }), element('strong', { text: selectedOption.decorName }), element('span', { text: sheetText(selectedOption.sheetCount) })])
       ]));
-      else box.appendChild(element('h3', { text: localErrors.length || (report && !report.ok) ? 'Уточните параметры' : 'Материал ещё не подобран' }));
+      else box.appendChild(element('h3', { text: localErrors.length || (report && !report.ok) ? 'Уточните параметры' : !catalog.products.length ? 'Нет доступных материалов' : 'Материал ещё не подобран' }));
       var facts = element('dl', { class: 'hpl-price-breakdown' });
       facts.appendChild(element('div', {}, [element('dt', { text: 'Материал' }), element('dd', { text: selectedOption ? money(selectedOption.materialTotal) : 'Не подобран' })]));
       facts.appendChild(element('div', {}, [element('dt', { text: 'Обработка' }), element('dd', { text: money(worksTotal()) })]));
@@ -734,7 +748,7 @@
       $('#hpl-step-progress').textContent = step + ' / 5';
     }
     function renderDynamic() {
-      renderValidation(); renderCatalog(); renderPlan(); renderPerimeter(); renderResults(); renderSummary(); updateChoiceStates(); renderNavigation();
+      renderValidation(); renderCatalogAvailability(); renderCatalog(); renderPlan(); renderPerimeter(); renderResults(); renderSummary(); updateChoiceStates(); renderNavigation();
     }
     function announce(text) { $('#hpl-live').textContent = text; }
     function goTo(next, focus) {

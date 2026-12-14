@@ -1,0 +1,496 @@
+<?php
+/** Run with PHP 7.3+ and ext-zip: php tests/hpl_backend.test.php */
+error_reporting(E_ALL);
+set_error_handler(function($severity, $message, $file, $line) {
+    if (error_reporting() & $severity) {
+        throw new ErrorException($message, 0, $severity, $file, $line);
+    }
+    return false;
+});
+$root = dirname(__DIR__);
+require_once $root.'/upload/system/library/felice_countertop/config.php';
+require_once $root.'/upload/system/library/felice_countertop/catalog.php';
+require_once $root.'/upload/system/library/felice_countertop/updater.php';
+
+$passed = 0;
+$failed = array();
+function hplAssert($condition, $message = 'Assertion failed') {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+function hplEqual($actual, $expected, $message = '') {
+    hplAssert($actual === $expected, $message.' expected '.var_export($expected, true).', got '.var_export($actual, true));
+}
+function hplThrows($callback) {
+    try { call_user_func($callback); } catch (Throwable $e) { return $e; }
+    throw new RuntimeException('Expected an exception');
+}
+function hplTest($name, $callback) {
+    global $passed, $failed;
+    try {
+        call_user_func($callback);
+        $passed++;
+        echo "PASS ".$name."\n";
+    } catch (Throwable $e) {
+        $failed[] = array('test' => $name, 'error' => $e->getMessage());
+        echo "FAIL ".$name.": ".$e->getMessage()."\n";
+    }
+}
+function hplProduct($name, $manufacturer = 'Arcobaleno', $id = 101) {
+    return array('product_id' => $id, 'name' => $name, 'manufacturer' => $manufacturer,
+        'quantity' => 5, 'price' => 20000, 'status' => 1, 'tax_class_id' => 1, 'minimum' => 1);
+}
+$azulFull = 'ДБСП HPL Азул 12 мм (лист 3050х1320, СО, сланец, EVO tech, black, нешерохованный, двухсторонний)';
+$azulHalf = 'ДБСП HPL Азул 12 мм (лист 3050х650, СО, сланец, EVO tech, black, нешерохованный, дв)';
+$azulLong = 'ДБСП HPL Азул 12 мм (лист 4200х1320, СО, сланец, EVO tech, black, нешерохованный, двухсторонний)';
+$royalFull = 'ДБСП "Этерно Компакт" ПРО Роял (KPKC-317) 3050х1320х12мм';
+$royalHalf = 'ДБСП "Этерно Компакт" ПРО Роял (KPKC-317) 3050х650х12мм';
+
+hplTest('Default rates and fixed per-side allowance', function() {
+    $cfg = FeliceCountertopConfig::defaults();
+    hplEqual($cfg['settings'], array('kerf'=>2, 'allowance'=>2, 'maxParts'=>20));
+    hplEqual($cfg['rates']['clean'] + 2 * $cfg['rates']['chamfer'], 1020);
+    hplEqual($cfg['rates']['sinkCutout'] + $cfg['rates']['sinkGlue'], 6900);
+    hplEqual($cfg['rates']['hobGroove'], 2900);
+});
+hplTest('Saved tariffs merge without being reset', function() {
+    $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250)));
+    hplEqual($cfg['rates']['rough'], 450.0);
+    hplEqual($cfg['rates']['sinkGlue'], 4250.0);
+    hplEqual($cfg['rates']['holeSmall'], 200);
+});
+hplTest('Tariff and geometry validation rejects invalid numbers', function() {
+    foreach (array(-1, 'NaN', 'Infinity', array(1), 1000001) as $bad) {
+        hplThrows(function() use ($bad) { FeliceCountertopConfig::normalize(array('rates'=>array('rough'=>$bad))); });
+    }
+    hplThrows(function() { FeliceCountertopConfig::normalize(array('settings'=>array('allowance'=>4))); });
+    $cfg = FeliceCountertopConfig::normalize(array('rates'=>array('rough'=>'310,50')));
+    hplEqual($cfg['rates']['rough'], 310.5);
+});
+hplTest('Optional override rows and manual group validation', function() {
+    $rows = array(array('product_id'=>'101','length'=>'3050','width'=>'650','directional'=>'0'));
+    $cfg = FeliceCountertopConfig::normalize(array('overrides'=>FeliceCountertopConfig::overridesFromRows($rows)));
+    hplEqual($cfg['overrides'][101]['directional'], false);
+    hplThrows(function() { FeliceCountertopConfig::normalize(array('overrides'=>array(101=>array('decorKey'=>'same')))); });
+    hplThrows(function() { FeliceCountertopConfig::overridesFromRows(array(array('product_id'=>'101'),array('product_id'=>'101'))); });
+    hplThrows(function() { FeliceCountertopConfig::normalize(array('overrides'=>array('../x'=>array()))); });
+});
+hplTest('Arcobaleno real full, half and long formats share decor', function() use ($azulFull, $azulHalf, $azulLong) {
+    $a = FeliceCountertopCatalog::metadata(hplProduct($azulFull));
+    $b = FeliceCountertopCatalog::metadata(hplProduct($azulHalf, 'Arcobaleno', 102));
+    $c = FeliceCountertopCatalog::metadata(hplProduct($azulLong, 'Аркобалено', 103));
+    hplAssert($a !== null && $b !== null && $c !== null);
+    hplEqual(array($a['length'],$a['width'],$a['thickness']), array(3050,1320,12));
+    hplEqual(array($b['length'],$b['width']), array(3050,650));
+    hplEqual($c['length'], 4200);
+    hplEqual($a['decorKey'], $b['decorKey']);
+    hplEqual($a['decorKey'], $c['decorKey']);
+    hplEqual($a['decorName'], 'Азул');
+});
+hplTest('Eterno Royal format grouping retains common decor code', function() use ($royalFull, $royalHalf) {
+    $a = FeliceCountertopCatalog::metadata(hplProduct($royalFull, 'Этерно', 201));
+    $b = FeliceCountertopCatalog::metadata(hplProduct($royalHalf, 'ЭТЕРНО', 202));
+    hplAssert($a !== null && $b !== null);
+    hplEqual($a['decorKey'], $b['decorKey']);
+    hplEqual($b['width'], 650);
+    hplAssert(strpos($a['decorName'], '(KPKC-317)') !== false);
+});
+hplTest('Arcobaleno small Budda sheet is recognized', function() {
+    $p = FeliceCountertopCatalog::metadata(hplProduct('ДБСП HPL Будда 12 мм (лист 1120х650, СО, стоун EVO tech, black, нешерохованный, двухсторонний)'));
+    hplAssert($p !== null);
+    hplEqual(array($p['length'],$p['width'],$p['decorName']), array(1120,650,'Будда'));
+});
+hplTest('Core colour, finish, CO/CK and manufacturers remain separate', function() use ($azulFull) {
+    $base = FeliceCountertopCatalog::metadata(hplProduct($azulFull));
+    foreach (array(str_replace('СО', 'СК', $azulFull), str_replace('black','white',$azulFull),
+        str_replace('сланец','стоун',$azulFull), str_replace('двухсторонний','односторонний',$azulFull),
+        str_replace('EVO tech','',$azulFull)) as $different) {
+        $p = FeliceCountertopCatalog::metadata(hplProduct($different));
+        hplAssert($p !== null && $base['decorKey'] !== $p['decorKey']);
+    }
+    $other = FeliceCountertopCatalog::metadata(hplProduct($azulFull, 'Этерно'));
+    hplAssert($other !== null && $base['decorKey'] !== $other['decorKey']);
+});
+hplTest('Thin panel, MDF and chipboard exclusions use Unicode boundaries', function() use ($azulFull) {
+    foreach (array(str_replace('12 мм','4 мм',$azulFull), 'Плита МДФ HPL Азул 3050х1320х12мм',
+        'Плита ДСП HPL Азул 3050х1320х12мм', 'Плита HPL-МДФ 3050х1320х12мм') as $name) {
+        hplEqual(FeliceCountertopCatalog::metadata(hplProduct($name)), null);
+    }
+});
+hplTest('Stock and price exclusions do not create free or unavailable sheets', function() use ($azulFull) {
+    foreach (array(0, -1, null, INF, 0.001) as $price) {
+        $p = hplProduct($azulFull); $p['price'] = $price;
+        hplEqual(FeliceCountertopCatalog::metadata($p), null);
+    }
+    foreach (array(0, -2, 0.5) as $stock) {
+        $p = hplProduct($azulFull); $p['quantity'] = $stock;
+        hplEqual(FeliceCountertopCatalog::metadata($p), null);
+    }
+    $p = hplProduct($azulFull); $p['quantity'] = 1.8;
+    hplEqual(FeliceCountertopCatalog::metadata($p)['quantity'], 1);
+    hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull), array(), array('enabled'=>false)), null);
+    hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull, 'Другой производитель')), null);
+});
+hplTest('Attribute dimensions convert declared units, override only selected fields', function() use ($azulFull) {
+    $attributes = array(array('attribute'=>array(
+        array('name'=>'Длина, м','text'=>'3,05'), array('name'=>'Ширина','text'=>'132 см'), array('name'=>'Толщина','text'=>'12 мм'))));
+    $d = FeliceCountertopCatalog::parseDimensions('Компакт HPL Азул', $attributes, array('width'=>650));
+    hplEqual(array($d['length'],$d['width'],$d['thickness']), array(3050.0,650.0,12.0));
+    $conflict = array(array('name'=>'Толщина','text'=>'4 мм'));
+    hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull), $conflict), null);
+});
+hplTest('Unknown decor falls back to unique SKU, explicit group stays manufacturer-scoped', function() {
+    $a = FeliceCountertopCatalog::metadata(hplProduct('ДБСП HPL 12 мм (лист 3050х1320)', 'Arcobaleno', 1));
+    $b = FeliceCountertopCatalog::metadata(hplProduct('ДБСП HPL 12 мм (лист 3050х650)', 'Arcobaleno', 2));
+    hplAssert($a !== null && $b !== null && $a['decorKey'] !== $b['decorKey']);
+    $override = array('decorKey'=>'shared', 'finish'=>'СО slate black', 'directional'=>false);
+    $a = FeliceCountertopCatalog::metadata(hplProduct('ДБСП HPL Альфа 12 мм (лист 3050х1320)'), array(), $override);
+    $b = FeliceCountertopCatalog::metadata(hplProduct('ДБСП HPL Бета 12 мм (лист 3050х650)'), array(), $override);
+    hplEqual($a['decorKey'], $b['decorKey']);
+    hplEqual($a['directional'], false);
+});
+
+class HplTestRegistry {
+    public $data = array();
+    public function get($key) { return isset($this->data[$key]) ? $this->data[$key] : null; }
+}
+class HplTestConfig {
+    public $data = array();
+    public function get($key) { return isset($this->data[$key]) ? $this->data[$key] : null; }
+}
+class HplTestDb {
+    public $rows = array();
+    public $lastSql = '';
+    public function query($sql) { $this->lastSql = $sql; return (object)array('rows'=>$this->rows); }
+}
+class HplTestProductModel {
+    public $products = array();
+    public $options = array();
+    public function getProduct($id) { return isset($this->products[$id]) ? $this->products[$id] : null; }
+    public function getProductAttributes($id) { return array(); }
+    public function getProductOptions($id) { return isset($this->options[$id]) ? $this->options[$id] : array(); }
+}
+class HplTestCustomer { public $logged = true; public function isLogged() { return $this->logged; } }
+class HplTestCurrency {
+    public function has($code) { return $code === 'RUB'; }
+    public function convert($value, $from, $to) { hplEqual($from,'EUR'); hplEqual($to,'RUB'); return $value * 100; }
+}
+class HplTestTax { public function calculate($price, $class, $include) { return $include ? $price * 1.2 : $price; } }
+class HplTestImage { public function resize($image, $w, $h) { return 'https://felice.test/image/'.$image; } }
+class HplTestUrl { public function link($route, $args = '', $secure = false) { return 'https://felice.test/index.php?route='.$route.($args !== '' ? '&'.$args : ''); } }
+if (!defined('DB_PREFIX')) define('DB_PREFIX', 'oc_');
+function hplRegistry($product) {
+    $r = new HplTestRegistry();
+    $r->data['config'] = new HplTestConfig();
+    $r->data['config']->data = array('config_currency'=>'EUR','config_tax'=>true,'config_store_id'=>0,'config_language_id'=>1);
+    $r->data['db'] = new HplTestDb();
+    $r->data['db']->rows = array(array('product_id'=>$product['product_id'],'manufacturer'=>$product['manufacturer']));
+    $r->data['model_catalog_product'] = new HplTestProductModel();
+    $r->data['model_catalog_product']->products[$product['product_id']] = $product;
+    $r->data['customer'] = new HplTestCustomer();
+    $r->data['currency'] = new HplTestCurrency();
+    $r->data['tax'] = new HplTestTax();
+    $r->data['model_tool_image'] = new HplTestImage();
+    $r->data['url'] = new HplTestUrl();
+    return $r;
+}
+hplTest('Native special price, tax and RUB conversion are used', function() use ($azulFull) {
+    $p = hplProduct($azulFull); $p['price'] = 100; $p['special'] = 80;
+    $r = hplRegistry($p);
+    $out = (new FeliceCountertopCatalog($r))->build(FeliceCountertopConfig::defaults());
+    hplEqual(count($out['products']), 1);
+    hplEqual($out['products'][0]['price'], 9600.0);
+    hplEqual($out['currency'], 'RUB');
+    hplAssert(strpos($r->data['db']->lastSql, 'p.quantity>=1') !== false);
+});
+hplTest('Guest price restriction and required product options are respected', function() use ($azulFull) {
+    $r = hplRegistry(hplProduct($azulFull));
+    $r->data['config']->data['config_customer_price'] = true;
+    $r->data['customer']->logged = false;
+    hplEqual((new FeliceCountertopCatalog($r))->build(array())['products'], array());
+    $r->data['customer']->logged = true;
+    $r->data['model_catalog_product']->options[101] = array(array('required'=>1));
+    hplEqual((new FeliceCountertopCatalog($r))->build(array())['products'], array());
+});
+
+function hplFeed($version = '0.2.1') {
+    return array('schema'=>FeliceCountertopUpdater::FEED_SCHEMA, 'module'=>'felice_countertop', 'version'=>$version,
+        'package_url'=>'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_1.ocmod.zip',
+        'sha256'=>str_repeat('a',64), 'min_opencart'=>'3.0.0.0', 'max_opencart_exclusive'=>'4.0.0.0', 'min_php'=>'7.3.0', 'notes'=>'Test');
+}
+hplTest('Update feed accepts CE suffix but rejects incompatible versions', function() {
+    hplEqual(FeliceCountertopUpdater::validateFeed(hplFeed(),'0.2.0','3.0.3.8-ce.1.1','7.3.33')['version'],'0.2.1');
+    foreach (array(array('3.0.3.8','7.2.34'),array('4.0.2.3','8.3.0'),array('2.3.0.2','7.3.0')) as $bad) {
+        hplThrows(function() use ($bad) { FeliceCountertopUpdater::validateFeed(hplFeed(),'0.2.0',$bad[0],$bad[1]); });
+    }
+    hplThrows(function() { FeliceCountertopUpdater::validateFeed(hplFeed('0.2.0'),'0.2.0','3.0.3.8','7.3.33'); });
+    hplThrows(function() { FeliceCountertopUpdater::validateFeed(hplFeed('0.1.3'),'0.2.0','3.0.3.8','7.3.33'); });
+});
+hplTest('Updater restricts package origin and all destination paths', function() {
+    hplAssert(FeliceCountertopUpdater::allowedPackageUrl(hplFeed()['package_url']));
+    foreach (array('https://raw.githubusercontent.com/Other/felice-releases/main/releases/test.ocmod.zip',
+        'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/test.ocmod.zip',
+        'https://evil.test/release.ocmod.zip',hplFeed()['package_url'].'?redirect=evil','file:///tmp/test.ocmod.zip') as $bad) {
+        hplAssert(!FeliceCountertopUpdater::allowedPackageUrl($bad));
+    }
+    foreach (array('catalog/view/stylesheet/felice_countertop/editor.css','system/library/felice_countertop/config.php',
+        'admin/controller/extension/module/felice_countertop.php') as $good) hplAssert(FeliceCountertopUpdater::allowedPath($good));
+    foreach (array('../config.php','admin/config.php','catalog/../../config.php','/system/library/felice_countertop/config.php',
+        'system/library/felice_countertop/../evil.php','system/library/felice_countertop/install.php',
+        'system\\library\\felice_countertop\\config.php',"system/library/felice_countertop/x.php\0.txt") as $bad) {
+        hplAssert(!FeliceCountertopUpdater::allowedPath($bad), $bad);
+    }
+});
+
+$temp = sys_get_temp_dir().'/felice_hpl_backend_'.bin2hex(random_bytes(8));
+mkdir($temp, 0700);
+function hplWrite($path, $data) {
+    if (!is_dir(dirname($path))) mkdir(dirname($path), 0755, true);
+    file_put_contents($path, $data);
+}
+function hplZip($path, $files, $extra = array(), $version = '0.2.1', $manifestMutator = null) {
+    $manifest = array('schema'=>FeliceCountertopUpdater::PACKAGE_SCHEMA,'module'=>'felice_countertop','version'=>$version,'files'=>array());
+    foreach ($files as $name=>$data) $manifest['files'][] = array('path'=>$name,'sha256'=>hash('sha256',$data));
+    if ($manifestMutator) $manifest = $manifestMutator($manifest);
+    $zip = new ZipArchive();
+    hplAssert($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true);
+    $zip->addFromString('felice-countertop-package.json', json_encode($manifest));
+    $zip->addFromString('README_RU.md', 'Информационный файл.');
+    foreach ($files as $name=>$data) $zip->addFromString('upload/'.$name, $data);
+    foreach ($extra as $name=>$data) $zip->addFromString($name,$data);
+    $zip->close();
+    $feed = hplFeed($version);
+    $feed['sha256'] = hash_file('sha256',$path);
+    return $feed;
+}
+function hplSite($base) {
+    $roots = array('admin'=>$base.'/renamed-admin','catalog'=>$base.'/catalog','system'=>$base.'/system');
+    foreach ($roots as $path) mkdir($path,0755,true);
+    mkdir($base.'/storage',0700);
+    hplWrite($roots['system'].'/library/felice_countertop/config.php', "<?php class BeforeConfig { const VERSION = '0.2.0'; }\n");
+    hplWrite($roots['admin'].'/controller/extension/module/felice_countertop.php', "<?php // previous controller\n");
+    return $roots;
+}
+class HplFailingUpdater extends FeliceCountertopUpdater {
+    public $failPath = '';
+    public $failCount = 0;
+    protected function writeFile($path,$data,$mode=0644) {
+        if ($this->failCount > 0 && $path === $this->failPath) {
+            $this->failCount--;
+            throw new RuntimeException('Injected filesystem replacement failure');
+        }
+        parent::writeFile($path,$data,$mode);
+    }
+}
+hplTest('ZipArchive extension is available for the installation gate', function() { hplAssert(class_exists('ZipArchive')); });
+if (class_exists('ZipArchive')) {
+    $payload = array(
+        'system/library/felice_countertop/config.php'=>"<?php class AfterConfig { const VERSION = '0.2.1'; }\n",
+        'admin/controller/extension/module/felice_countertop.php'=>"<?php // next controller\n",
+        'catalog/view/javascript/felice_countertop/new-file.js'=>"/* new payload */\n"
+    );
+    hplTest('Real ZIP passport and informational README are accepted', function() use ($temp,$payload) {
+        $file = $temp.'/valid.zip'; $feed = hplZip($file,$payload);
+        $checked = FeliceCountertopUpdater::inspectArchive($file,$feed);
+        hplEqual($checked['files'],$payload);
+    });
+    hplTest('ZIP traversal and unlisted payload are rejected before writes', function() use ($temp,$payload) {
+        foreach (array('upload/../../outside.php','upload/admin/config.php','upload/catalog/view/javascript/felice_countertop/unlisted.js') as $i=>$bad) {
+            $file=$temp.'/bad-path-'.$i.'.zip'; $feed=hplZip($file,$payload,array($bad=>'bad'));
+            hplThrows(function() use($file,$feed) { FeliceCountertopUpdater::inspectArchive($file,$feed); });
+        }
+    });
+    hplTest('ZIP whole-package SHA, file SHA and declared version are checked', function() use($temp,$payload) {
+        $file=$temp.'/hash.zip'; $feed=hplZip($file,$payload);
+        $bad=$feed; $bad['sha256']=str_repeat('0',64);
+        hplThrows(function() use($file,$bad) { FeliceCountertopUpdater::inspectArchive($file,$bad); });
+        $feed=hplZip($file,$payload,array(),'0.2.1',function($m) { $m['files'][0]['sha256']=str_repeat('0',64);return $m; });
+        hplThrows(function() use($file,$feed) { FeliceCountertopUpdater::inspectArchive($file,$feed); });
+        $feed=hplZip($file,$payload,array(),'0.2.2');
+        hplThrows(function() use($file,$feed) { FeliceCountertopUpdater::inspectArchive($file,$feed); });
+    });
+    hplTest('ZIP symbolic link and excessive compression are rejected', function() use($temp,$payload) {
+        $file=$temp.'/symlink.zip'; $feed=hplZip($file,$payload);
+        $zip=new ZipArchive();$zip->open($file);
+        $zip->setExternalAttributesName('upload/catalog/view/javascript/felice_countertop/new-file.js',ZipArchive::OPSYS_UNIX,0120777 << 16);
+        $zip->close();$feed['sha256']=hash_file('sha256',$file);
+        hplThrows(function() use($file,$feed) { FeliceCountertopUpdater::inspectArchive($file,$feed); });
+        $bomb=$payload;$bomb['catalog/view/javascript/felice_countertop/new-file.js']=str_repeat('A',1048576);
+        $feed=hplZip($file,$bomb);
+        hplThrows(function() use($file,$feed) { FeliceCountertopUpdater::inspectArchive($file,$feed); });
+    });
+    hplTest('Install and rollback restore originals and remove only newly added files', function() use($temp,$payload) {
+        $base=$temp.'/site-ok';$roots=hplSite($base);
+        $before=file_get_contents($roots['system'].'/library/felice_countertop/config.php');
+        hplWrite($base.'/settings.json','{"legacy":"keep","rough":450}');
+        $file=$temp.'/install.zip';$feed=hplZip($file,$payload);
+        $updater=new FeliceCountertopUpdater($roots,$base.'/storage','0.2.0','3.0.3.8-ce.1.1','7.3.33');
+        $record=$updater->installArchive($file,$feed);
+        hplEqual($record['state'],'installed');
+        hplEqual(file_get_contents($roots['system'].'/library/felice_countertop/config.php'),$payload['system/library/felice_countertop/config.php']);
+        hplAssert(is_file($roots['catalog'].'/view/javascript/felice_countertop/new-file.js'));
+        hplThrows(function() use($updater) { $updater->rollback('wrong-copy'); });
+        $updater->rollback($record['id']);
+        hplEqual(file_get_contents($roots['system'].'/library/felice_countertop/config.php'),$before);
+        hplAssert(!is_file($roots['catalog'].'/view/javascript/felice_countertop/new-file.js'));
+        hplEqual(file_get_contents($base.'/settings.json'),'{"legacy":"keep","rough":450}');
+        hplAssert(!is_file($base.'/storage/felice_countertop_updates/busy.json'));
+    });
+    hplTest('Failure after partial replacement automatically rolls back', function() use($temp,$payload) {
+        $base=$temp.'/site-failure';$roots=hplSite($base);
+        $oldConfig=file_get_contents($roots['system'].'/library/felice_countertop/config.php');
+        $oldController=file_get_contents($roots['admin'].'/controller/extension/module/felice_countertop.php');
+        $file=$temp.'/failure.zip';$feed=hplZip($file,$payload);
+        $updater=new HplFailingUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+        $updater->failPath=$roots['system'].'/library/felice_countertop/config.php';$updater->failCount=1;
+        hplThrows(function() use($updater,$file,$feed) { $updater->installArchive($file,$feed); });
+        hplEqual(file_get_contents($roots['system'].'/library/felice_countertop/config.php'),$oldConfig);
+        hplEqual(file_get_contents($roots['admin'].'/controller/extension/module/felice_countertop.php'),$oldController);
+        hplAssert(!is_file($roots['catalog'].'/view/javascript/felice_countertop/new-file.js'));
+        hplEqual($updater->status()['state'],'rolled_back');
+    });
+    hplTest('A manual code change blocks rollback without altering other files', function() use($temp,$payload) {
+        $base=$temp.'/site-edited';$roots=hplSite($base);$file=$temp.'/edited.zip';$feed=hplZip($file,$payload);
+        $updater=new FeliceCountertopUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+        $record=$updater->installArchive($file,$feed);
+        $target=$roots['admin'].'/controller/extension/module/felice_countertop.php';file_put_contents($target,'manual edit');
+        hplThrows(function() use($updater,$record) { $updater->rollback($record['id']); });
+        hplEqual(file_get_contents($target),'manual edit');
+        hplEqual(file_get_contents($roots['system'].'/library/felice_countertop/config.php'),$payload['system/library/felice_countertop/config.php']);
+    });
+    hplTest('Updater lock prevents overlapping installations', function() use($temp,$payload) {
+        $base=$temp.'/site-lock';$roots=hplSite($base);$file=$temp.'/lock.zip';$feed=hplZip($file,$payload);
+        mkdir($base.'/storage/felice_countertop_updates',0700);
+        $lock=fopen($base.'/storage/felice_countertop_updates/update.lock','c+');flock($lock,LOCK_EX);
+        try {
+            $updater=new FeliceCountertopUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+            hplThrows(function() use($updater,$file,$feed) { $updater->installArchive($file,$feed); });
+        } finally {flock($lock,LOCK_UN);fclose($lock);}
+        hplAssert(!is_file($roots['catalog'].'/view/javascript/felice_countertop/new-file.js'));
+    });
+    hplTest('Destination symlink cannot overwrite an unrelated file', function() use($temp,$payload) {
+        $base=$temp.'/site-link';$roots=hplSite($base);$file=$temp.'/link.zip';$feed=hplZip($file,$payload);
+        $outside=$base.'/outside.txt';file_put_contents($outside,'untouched');
+        $target=$roots['admin'].'/controller/extension/module/felice_countertop.php';unlink($target);symlink($outside,$target);
+        $updater=new FeliceCountertopUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+        hplThrows(function() use($updater,$file,$feed) { $updater->installArchive($file,$feed); });
+        hplEqual(file_get_contents($outside),'untouched');
+    });
+    hplTest('Downloaded PHP files are copied without being executed', function() use($temp,$payload) {
+        $base=$temp.'/site-no-exec';$roots=hplSite($base);
+        $marker=$base.'/unexpected-execution.txt';
+        $withProbe=$payload;
+        $withProbe['system/library/felice_countertop/probe.php']='<?php file_put_contents('.var_export($marker,true).', "executed");';
+        $file=$temp.'/no-exec.zip';$feed=hplZip($file,$withProbe);
+        $updater=new FeliceCountertopUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+        $updater->installArchive($file,$feed);
+        hplAssert(is_file($roots['system'].'/library/felice_countertop/probe.php'));
+        hplAssert(!file_exists($marker));
+    });
+    hplTest('Interrupted manual rollback keeps maintenance and can resume', function() use($temp,$payload) {
+        $base=$temp.'/site-rollback-retry';$roots=hplSite($base);
+        $before=file_get_contents($roots['system'].'/library/felice_countertop/config.php');
+        $file=$temp.'/rollback-retry.zip';$feed=hplZip($file,$payload);
+        $updater=new HplFailingUpdater($roots,$base.'/storage','0.2.0','3.0.3.8','7.3.33');
+        $record=$updater->installArchive($file,$feed);
+        $updater->failPath=$roots['admin'].'/controller/extension/module/felice_countertop.php';$updater->failCount=1;
+        hplThrows(function() use($updater,$record) { $updater->rollback($record['id']); });
+        hplEqual($updater->status()['state'],'failed');
+        hplAssert(is_file($base.'/storage/felice_countertop_updates/busy.json'));
+        hplEqual(file_get_contents($roots['system'].'/library/felice_countertop/config.php'),$before);
+        $updater->rollback($record['id']);
+        hplEqual($updater->status()['state'],'rolled_back');
+        hplAssert(!is_file($roots['catalog'].'/view/javascript/felice_countertop/new-file.js'));
+        hplAssert(!is_file($base.'/storage/felice_countertop_updates/busy.json'));
+    });
+}
+
+// Exercise the actual OpenCart admin controller with native-model stubs.
+if (!defined('DIR_SYSTEM')) define('DIR_SYSTEM',$root.'/upload/system/');
+if (!defined('DIR_APPLICATION')) define('DIR_APPLICATION',$root.'/upload/admin/');
+if (!defined('DIR_CATALOG')) define('DIR_CATALOG',$root.'/upload/catalog/');
+if (!defined('DIR_STORAGE')) define('DIR_STORAGE',$temp.'/controller-storage/');
+if (!defined('HTTPS_CATALOG')) define('HTTPS_CATALOG','https://felice.test/');
+class Controller {
+    protected $registry;
+    public function __construct($registry) { $this->registry=$registry; }
+    public function __get($key) { return $this->registry->get($key); }
+}
+class HplTestLoad {
+    public function model($name) {}
+    public function language($name) {}
+    public function controller($name) { return ''; }
+    public function view($name,$data) { return json_encode($data); }
+}
+class HplTestSettings {
+    public $saved=array();
+    public function getSetting($code,$store=0) { return $this->saved; }
+    public function editSetting($code,$data,$store=0) { hplEqual($code,'module_felice_countertop');$this->saved=$data; }
+}
+class HplTestUser {
+    public $modify=true;
+    public function hasPermission($permission,$route) { return $permission!=='modify'||$this->modify; }
+    public function getGroupId() { return 1; }
+}
+class HplTestGroups { public function addPermission($group,$permission,$route) {} }
+class HplTestDocument { public function setTitle($text) {} }
+class HplTestLanguage { public function get($key) { return $key; } }
+class HplTestResponse {
+    public $output='';public $location='';
+    public function addHeader($header) {}
+    public function setOutput($output) { $this->output=$output; }
+    public function redirect($url) { $this->location=$url; }
+}
+require_once $root.'/upload/admin/controller/extension/module/felice_countertop.php';
+function hplAdmin($saved=array()) {
+    $r=new HplTestRegistry();
+    $r->data['request']=(object)array('get'=>array('user_token'=>'test-token'),'post'=>array(),'server'=>array('REQUEST_METHOD'=>'POST'));
+    $r->data['session']=(object)array('data'=>array('user_token'=>'test-token'));
+    $r->data['user']=new HplTestUser();$r->data['load']=new HplTestLoad();
+    $r->data['model_setting_setting']=new HplTestSettings();$r->data['model_setting_setting']->saved=$saved;
+    $r->data['model_user_user_group']=new HplTestGroups();
+    $r->data['document']=new HplTestDocument();$r->data['language']=new HplTestLanguage();
+    $r->data['response']=new HplTestResponse();$r->data['url']=new HplTestUrl();
+    $r->data['config']=new HplTestConfig();
+    return array(new ControllerExtensionModuleFeliceCountertop($r),$r);
+}
+hplTest('Native install preserves legacy data and explicitly disabled status',function() {
+    $saved=array('module_felice_countertop_status'=>0,'module_felice_countertop_data'=>array('products'=>array(123),'systems'=>array('legacy')),'module_felice_countertop_extra'=>'keep');
+    list($controller,$r)=hplAdmin($saved);$controller->install();$after=$r->data['model_setting_setting']->saved;
+    foreach($saved as $key=>$value) hplEqual($after[$key],$value);
+    hplAssert(isset($after['module_felice_countertop_hpl']));
+    list($controller,$r)=hplAdmin();$controller->install();
+    hplEqual($r->data['model_setting_setting']->saved['module_felice_countertop_status'],1);
+});
+hplTest('Native save retains old data and saves only module settings',function() {
+    $saved=array('module_felice_countertop_data'=>array('legacy'=>'untouched'),'module_felice_countertop_extra'=>'keep');
+    list($controller,$r)=hplAdmin($saved);
+    $rates=FeliceCountertopConfig::defaults()['rates'];$rates['rough']='499.50';
+    $r->data['request']->post=array('hpl_form_complete'=>'1','rates'=>$rates,'module_felice_countertop_status'=>'1');
+    $controller->index();$after=$r->data['model_setting_setting']->saved;
+    hplEqual($after['module_felice_countertop_data'],$saved['module_felice_countertop_data']);
+    hplEqual($after['module_felice_countertop_extra'],'keep');
+    hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],499.5);
+});
+hplTest('Update HTTP actions require POST, correct token and modify permission',function() {
+    foreach(array('method','token','permission') as $case) {
+        list($controller,$r)=hplAdmin();
+        if($case==='method')$r->data['request']->server['REQUEST_METHOD']='GET';
+        if($case==='token')$r->data['request']->get['user_token']='wrong';
+        if($case==='permission')$r->data['user']->modify=false;
+        $controller->installUpdate();
+        hplAssert(!empty($r->data['session']->data['felice_hpl_error']));
+        hplEqual($r->data['model_setting_setting']->saved,array());
+    }
+});
+
+function hplRemoveTree($path) {
+    if (is_link($path) || is_file($path)) {unlink($path);return;}
+    if (!is_dir($path)) return;
+    foreach(scandir($path) as $entry) if($entry!=='.'&&$entry!=='..') hplRemoveTree($path.'/'.$entry);
+    rmdir($path);
+}
+hplRemoveTree($temp);
+echo json_encode(array('passed'=>$passed,'failed'=>count($failed),'failures'=>$failed),JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT)."\n";
+exit(count($failed) ? 1 : 0);
