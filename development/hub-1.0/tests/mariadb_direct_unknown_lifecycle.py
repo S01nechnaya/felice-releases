@@ -144,6 +144,10 @@ def verify_direct_unknown_lifecycle(t):
                             else:blocked.append(route.request.url);route.abort()
                         context.route('**/*',local_only)
                         page=context.new_page();page.on('pageerror',lambda exc:errors.append(str(exc)))
+                        # Keep browser Date on the same isolated timeline as PHP
+                        # and the worker. Real polling timers continue to run.
+                        # The UI's actual expiry checks must remain enabled.
+                        page.clock.set_fixed_time(FixtureClock.now(timezone.utc))
                         def open_card(jid):
                             response=page.goto(address+'/?job='+str(jid),wait_until='domcontentloaded')
                             assert response is not None and response.ok
@@ -210,6 +214,7 @@ def verify_direct_unknown_lifecycle(t):
                         clock_file.write_text('+0s\n')
                         clock_offset=timedelta(0)
                         check_php_clock()
+                        page.clock.set_fixed_time(FixtureClock.now(timezone.utc))
                         attempt=json.loads(t.job(second)['payload_json'])['execution_attempt_started_at']
                         observed=applied['observed_at']
                         from zoneinfo import ZoneInfo
