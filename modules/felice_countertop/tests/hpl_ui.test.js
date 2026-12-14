@@ -194,6 +194,7 @@ async function categoryRegression(browser, address, dir) {
     assert.equal(await page.locator('#felice-hpl-open').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#felice-hpl').count(), 1, 'duplicate editor roots');
     assert.equal(await page.locator('#felice-hpl-bootstrap').count(), 1, 'duplicate bootstraps');
+    assert.equal(await page.locator('h1').count(), 1, 'embedded editor must preserve the category as the only page H1');
     await page.evaluate(() => { window.hplTestEditor = document.getElementById('felice-hpl'); });
     assert.equal(await page.evaluate(() => window.FeliceHplEditor.init(document.getElementById('felice-hpl'))), true, 'public init should safely accept an initialized root');
     await assertCategoryPreserved(page);
@@ -218,6 +219,26 @@ async function categoryRegression(browser, address, dir) {
     };
     assert(/5\s*\/\s*5/.test(before.step), 'result step did not open');
     assert(/[0-9]/.test(before.total), 'inline quote total is missing');
+    // The real print action must work when the editor lives inside a category.
+    // Only the native dialog is replaced; clone creation, print CSS and cleanup run unchanged.
+    await page.evaluate(() => { window.hplTestPrintCalls = 0; window.print = () => { window.hplTestPrintCalls++; }; });
+    await page.locator('#hpl-result [data-action="print"]').click();
+    assert.equal(await page.evaluate(() => window.hplTestPrintCalls), 1, 'print action did not reach the native dialog boundary');
+    assert(await page.evaluate(() => document.getElementById('felice-hpl-printout').parentNode === document.body), 'print result remains trapped inside category ancestors');
+    assert(await page.evaluate(() => {
+      const copy = document.getElementById('felice-hpl-printout');
+      return [...copy.querySelectorAll('[marker-start],[marker-end]')].every(node => ['marker-start','marker-end'].every(attribute => {
+        const match = /url\(#([^)]*)\)/.exec(node.getAttribute(attribute) || '');
+        return !match || copy.contains(document.getElementById(match[1]));
+      }));
+    }), 'printed SVG references the hidden original drawing');
+    await page.emulateMedia({media:'print'});
+    assert(await page.locator('#felice-hpl-printout').isVisible(), 'print media hides the inline estimate');
+    assert(await page.locator('#test-category-products').isHidden(), 'print media includes unrelated category products');
+    await page.emulateMedia({media:null});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#felice-hpl-printout').count(), 0, 'print/cancel left a duplicate estimate in the document');
+    await assertCategoryPreserved(page);
     await page.locator('#felice-hpl-collapse').click();
     assert(await page.locator('#felice-hpl-inline').isHidden(), 'collapse must hide the wrapper');
     assert.equal(await page.locator('#felice-hpl-open').getAttribute('aria-expanded'), 'false');
@@ -251,7 +272,7 @@ async function categoryRegression(browser, address, dir) {
     assert.equal(navigations, 0, 'inline flow navigated away from category');
     assert.equal(page.url(), url, 'inline flow changed category filter URL');
     assert.deepEqual(errors, [], 'inline browser JavaScript errors');
-    console.log('PASS real category Twig/JS: lazy fragment and scripts, brand-free entry, inline CTA, native products/filter preserved, quote/step/dimensions survive collapse, 390px/desktop no overflow');
+    console.log('PASS real category Twig/JS: lazy fragment and scripts, brand-free entry, inline CTA, native products/filter preserved, quote/step/dimensions survive collapse, inline print/cancel, 390px/desktop no overflow');
     return {closed, opened, mobile};
   } catch (error) {
     await page.screenshot({path:path.join(dir,'category-failure.jpg'), type:'jpeg', quality:60}).catch(() => {});
