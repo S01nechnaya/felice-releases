@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 from unittest.mock import patch
 
 import agent_learning as policy
@@ -57,16 +59,16 @@ def verify_learning_versions(t):
         if(!function_exists('felice080_e')){function felice080_e($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}}
         ob_start();require $argv[1].'/modules/agent/views/learning_review.php';$value=ob_get_clean();
       }
-      elseif($a['op']==='test'){ $review->requestTest(910,$a['fingerprint'],json_encode($a['expected']),$a['case'],true);$value=true;}
-      elseif($a['op']==='approve'){ $review->approve(910,$a['fingerprint']);$value=true;}
-      elseif($a['op']==='revoke'){ $review->rollback(910,$a['fingerprint']);$value=true;}
+      elseif($a['op']==='test'){ $review->requestTest((int)$a['rule_id'],$a['fingerprint'],json_encode($a['expected']),$a['case'],true);$value=true;}
+      elseif($a['op']==='approve'){ $review->approve((int)$a['rule_id'],$a['fingerprint']);$value=true;}
+      elseif($a['op']==='revoke'){ $review->rollback((int)$a['rule_id'],$a['fingerprint']);$value=true;}
       else throw new RuntimeException('Unexpected fixture op');
       echo json_encode(['ok'=>true,'value'=>$value],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     }catch(RuntimeException $e){echo json_encode(['ok'=>false,'error'=>$e->getMessage()],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);}
     """
-    def call(op,owner=1,admin=True,**args):
+    def call(op,owner=1,admin=True,rule_id=910,**args):
         p=subprocess.run(['php','-r',php,str(root),str(app)],input=encoded(
-            dict(op=op,owner=owner,admin=admin,**args)),text=True,capture_output=True,check=True)
+            dict(op=op,owner=owner,admin=admin,rule_id=rule_id,**args)),text=True,capture_output=True,check=True)
         t.assertEqual(p.stderr,'')
         return json.loads(p.stdout)
 
@@ -145,3 +147,94 @@ def verify_learning_versions(t):
     t.assertFalse(call('approve',fingerprint=old_fingerprint)['ok'])
     t.assertTrue(state()['governance']['history'])
     print('Native PHP rule version gate → worker selection/account isolation → revoke; synthetic evaluator receipt only: OK',flush=True)
+
+    # A separate candidate must earn a real receipt. Reuse the published
+    # Trainer's factual second-account handler without rewriting its oracle.
+    # The reviewed default is deliberately narrower than the normal summary.
+    real_id=911
+    real_question='Авито ФеличеПРО. Покажи статистику за 5–18 ноября 2026 года.'
+    reviewed_metrics=['views','contacts']
+    # Obtain the actual untrained interpretation in the existing isolated
+    # Trainer child. Never synthesize a parser result or patch its classifier.
+    baseline_code=r"""
+import json,sys
+sys.path.insert(0,sys.argv[1])
+import learning_candidate_runner as runner
+trainer=runner._load_trainer()
+suite=trainer.registry()
+agent=trainer.load_agent(suite)
+u=agent.interpret_question(None,sys.argv[2],1,request_payload={'actor_context':trainer.fixture_actor(suite,1)})
+print(json.dumps(u,ensure_ascii=False,default=str))
+"""
+    with tempfile.TemporaryDirectory(prefix='hub1-learning-baseline-') as tmp:
+        child=subprocess.run([sys.executable,'-I','-B','-c',baseline_code,str(app),real_question],
+            cwd=tmp,env={'PATH':os.defpath,'LANG':'C.UTF-8','FELICE_TRAINING_MODE':'1'},
+            stdin=subprocess.DEVNULL,text=True,capture_output=True,timeout=35)
+    t.assertEqual(child.returncode,0,child.stderr[-3000:])
+    original=json.loads(child.stdout)
+    t.assertEqual((original['skill'],original['intent'],original['account_id'],original['account_external_id']),
+                  ('avito','account_summary',902,'fixture-b'),original)
+    t.assertFalse(original.get('needs_clarification'),original)
+    t.assertFalse(original.get('metrics_explicit'),original)
+    t.assertNotEqual(original['requested_metrics'],reviewed_metrics,
+        'The fixed candidate must demonstrate a real correction, not just repeat existing defaults')
+    real_rule=policy.build_candidate({'skill':'avito','metrics':reviewed_metrics,
+        'rule_category':'parameter_understanding','rule_scope':'specific_correction'},
+        {'id':real_id,'job_id':real_id,'user_id':1,'feedback_type':'wrong_understanding',
+         'comment':'Для этого вопроса нужны просмотры и обращения','question_text':real_question},original)
+    t.execute("INSERT INTO hub_agent_jobs(id,created_by,job_type,status,payload_json) VALUES(%s,1,'user_request','done',%s)",
+              (real_id,encoded({'understanding':original})))
+    t.execute("""INSERT INTO hub_agent_learning_rules_v089
+                 (id,source_job_id,source_feedback_id,user_id,status,question_text,comment,rule_json,learning_message)
+                 VALUES(%s,%s,%s,1,'review',%s,'fixture',%s,'candidate')""",
+              (real_id,real_id,real_id,real_question,encoded(real_rule)))
+
+    def real_row():
+        return t.one(t.con,'SELECT * FROM hub_agent_learning_rules_v089 WHERE id=%s',(real_id,))
+    def real_fp():
+        return hashlib.sha256(real_row()['rule_json'].encode()).hexdigest()
+    def real_state():
+        return next(v for v in call('dashboard')['value']['rules'] if int(v['id'])==real_id)
+    def real_select(request=original,owner=1,question=real_question):
+        with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            chosen,_=worker._best_learning_rule(t.con,owner,question,request,0,False)
+        return chosen
+    t.assertIsNone(real_select())
+    expected={'skill':'avito','intent':'account_summary','requested_metrics':reviewed_metrics}
+    t.assertTrue(call('test',rule_id=real_id,fingerprint=real_fp(),expected=expected,case=case['case_id'])['ok'])
+    t.assertFalse(call('approve',rule_id=real_id,fingerprint=real_fp())['ok'])
+    # Native queue, compare-and-set, actual isolated child evaluator, and
+    # persistence. No synthetic proof and no mocked subprocess/evaluator.
+    with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+         patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+        result=runner.run_cycle(worker,t.con)
+    validation=json.loads(real_row()['rule_json'])['governance']['validation']
+    t.assertEqual(result,{'processed':1,'saved':True,'status':'passed','rule_id':real_id},validation)
+    t.assertEqual(validation['original_before']['requested_metrics'],original['requested_metrics'])
+    t.assertEqual(validation['original_after']['requested_metrics'],reviewed_metrics)
+    t.assertIn('candidate_original:'+case['case_id'],validation['case_ids'])
+    t.assertIn('candidate_negative:other_account',validation['case_ids'])
+    t.assertIn('full_regression',validation['checks'])
+    t.assertFalse(validation['regression']['acceptance_blocked'])
+    t.assertEqual(validation['runtime_fingerprints'],runner.fingerprints())
+    t.assertEqual(real_state()['review_state'],'tested')
+    t.assertIsNone(real_select())
+    t.assertTrue(call('approve',rule_id=real_id,fingerprint=real_fp())['ok'])
+    t.assertEqual(real_state()['review_state'],'active')
+    chosen=real_select()
+    t.assertIsNotNone(chosen)
+    t.assertEqual(chosen['id'],real_id)
+    actual=worker._apply_learning_rule(original,chosen)
+    t.assertTrue(actual['learning_applied'])
+    t.assertEqual(actual['requested_metrics'],reviewed_metrics)
+    for key in ('account_id','account_external_id','period_from','period_to','intent'):
+        t.assertEqual(actual[key],original[key],key)
+    t.assertIsNone(real_select(dict(original,account_id=901,account_external_id='fixture-a')))
+    t.assertIsNone(real_select(dict(original,user_id=2),2))
+    t.assertIsNone(real_select(question='Пожалуйста, '+real_question))
+    t.assertTrue(call('revoke',rule_id=real_id,fingerprint=real_fp())['ok'])
+    t.assertEqual(real_state()['review_state'],'rolled_back')
+    t.assertIsNone(real_select())
+    t.assertFalse(call('approve',rule_id=real_id,fingerprint=real_fp())['ok'])
+    print('Native PHP request → real candidate child and full regression → approved worker parameter application → revoke: OK',flush=True)
