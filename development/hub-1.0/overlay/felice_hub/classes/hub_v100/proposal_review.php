@@ -386,7 +386,9 @@ final class FeliceHub1ProposalJournal {
                  felice_hub1_proposal_json($evidence),felice_hub1_proposal_json($entry),felice_hub1_proposal_json($outcome)],
                 'ssissss');
             if(!$this->db->commit())throw new RuntimeException('Proposal commit failed');
-            return ['revision'=>$revision,'status'=>$decision,'comment'=>$comment,'audit_id'=>$id,'actor_user_id'=>$uid];
+            // Keep the projection identical to verifiedEvent(), including key order.
+            // Read and execution journals use strict array equality to reject stale approval.
+            return ['revision'=>$revision,'status'=>$decision,'comment'=>$comment,'actor_user_id'=>$uid,'audit_id'=>$id];
         }catch(Throwable $e){try{$this->db->rollback();}catch(Throwable $ignored){}throw $e;}
     }
 }

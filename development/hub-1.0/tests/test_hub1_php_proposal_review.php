@@ -67,6 +67,7 @@ $db=new StubDb();$journal=new FeliceHub1ProposalJournal($db);
 must($journal->current(88,$a,77)['revision']===0,'initial revision');
 $first=$journal->decide(3,$avito,77,$a,$a['payload_hash'],0,'approved_for_preparation','проверить');
 must($first['revision']===1&&count($db->events)===1,'audit committed');
+must($first===$journal->current(88,$a,77),'new approval equals verified durable projection strictly');
 $entry=json_decode($db->events[0]['payload_json'],true,16,JSON_THROW_ON_ERROR);
 $outcome=json_decode($db->events[0]['result_json'],true,16,JSON_THROW_ON_ERROR);
 must($entry['job_id']===77&&$entry['case_id']===88,'bound to job');

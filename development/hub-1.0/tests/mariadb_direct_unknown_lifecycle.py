@@ -127,6 +127,7 @@ def verify_direct_unknown_lifecycle(t):
                         def approve():
                             body=action('button[value="approved_for_preparation"]','hub1_proposal_decision')
                             assert body['revision']==1 and body['external_writes_performed'] is False,body
+                            assert body['provider_read']['can_request'] is True,body
                             expect(page.locator('[data-hub1-read-request]')).to_be_enabled()
                         def fresh_read():
                             body=action('[data-hub1-read-request]','hub1_provider_read_request')
