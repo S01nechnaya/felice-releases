@@ -1211,6 +1211,8 @@ class MariaDBInventoryLifecycle(unittest.TestCase):
         verify_dialogue_lifecycle(self)
         from mariadb_yandex_import_lifecycle import verify_yandex_import_lifecycle
         verify_yandex_import_lifecycle(self)
+        from mariadb_direct_unknown_lifecycle import verify_direct_unknown_lifecycle
+        verify_direct_unknown_lifecycle(self)
 
 
 class LegacyTrainerRegression(unittest.TestCase):
