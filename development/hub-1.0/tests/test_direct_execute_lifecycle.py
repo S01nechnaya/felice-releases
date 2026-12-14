@@ -108,6 +108,33 @@ class DirectExecuteLifecycle(unittest.TestCase):
         self.assertFalse(state['can_confirm']);self.assertFalse(result['application_attribution_confirmed'])
         self.assertFalse(result['execution_fence_cleared'])
         self.assertEqual((self.h.write_count(), len(self.h.fx.calls)), (1, 4))
+        self.assertTrue(state['unknown_review']['can_review'])
+        data = self.php_fixture('--review-unknown', self.snapshot())
+        self.load_tables(data)
+        state = self.php_fixture('--project-fixture', self.snapshot())
+        self.assertEqual(state['state'], 'unknown')
+        self.assertEqual(state['unknown_review']['state'], 'reviewed')
+        self.assertFalse(state['can_confirm'])
+        self.assertFalse(state['can_reconcile'])
+        self.assertIsNone(state['external_writes_performed'])
+        review = db.execute("SELECT id,payload_json FROM hub_agent_action_log WHERE action_type='hub1_direct_unknown_review'").fetchone()
+        self.assertFalse(json.loads(review['payload_json'])['application_attribution_confirmed'])
+        again = self.php_fixture('--review-unknown', self.snapshot())
+        self.assertEqual(again['logs'], self.snapshot()['logs'])
+        # The old project is never rearmed. A later separate project needs a
+        # new provider read after the review; an older queued plan is blocked.
+        e = executed.execute
+        prior = dict(self.h.fx.d)
+        new = dict(prior, case_id=89, proposal_id='hp1_aaaaaaaaaaaaaaaaaaaa')
+        fresh = dict(self.h.plan, read_result_audit_id=review['id']+1)
+        with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
+            e._campaign_fence(self.h.fx.runtime, self.h.fx.con, prior, fresh)
+        with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
+            e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new, self.h.plan)
+        e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new, fresh)
+        with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
+            e._campaign_fence(self.h.fx.runtime, self.h.fx.con, dict(new, account_external_id='wrong'), fresh)
+        self.assertEqual((self.h.write_count(), len(self.h.fx.calls)), (1, 4))
 
 
 if __name__ == '__main__':

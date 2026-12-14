@@ -10,7 +10,13 @@ class ExecutionStatement extends ReadStatement {
     function bind_param(string $types,&...$args):bool{$this->eargs=$args;return parent::bind_param($types,...$args);}
     function execute():bool{
         $s=$this->esql;$a=$this->eargs;$db=$this->edb;
-        if(str_contains($s,'WHERE action_type=? AND scope_key=?')){
+        if(str_starts_with($s,'SELECT GET_LOCK(')){
+            $this->erows=[['acquired'=>1]];
+        }elseif(str_starts_with($s,'SELECT RELEASE_LOCK(')){
+            $this->erows=[['released'=>1]];
+        }elseif(str_contains($s,'WHERE id=? AND action_type=? AND scope_key=?')){
+            $this->erows=array_values(array_filter($db->logs,fn($r)=>$r['id']===$a[0]&&$r['action_type']===$a[1]&&$r['scope_key']===$a[2]));
+        }elseif(str_contains($s,'WHERE action_type=? AND scope_key=?')){
             $rows=array_values(array_filter($db->logs,fn($r)=>$r['action_type']===$a[0]&&$r['scope_key']===$a[1]));
             $this->erows=$rows?[end($rows)]:[];
         }elseif(str_contains($s,'FROM hub_agent_jobs')&&str_contains($s,'job_type=?')){
@@ -76,7 +82,7 @@ if(($argv[1]??'')==='--export-fixture'){
     $f=executionFixture();confirmExecution($f);
     echo json_encode(['case'=>$f[0]->case,'jobs'=>array_values($f[0]->jobs),'logs'=>$f[0]->logs],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit;
 }
-if(($argv[1]??'')==='--project-fixture'||($argv[1]??'')==='--enqueue-reconcile'){
+if(in_array($argv[1]??'',['--project-fixture','--enqueue-reconcile','--review-unknown'],true)){
     $data=json_decode(stream_get_contents(STDIN,1048576),true,64,JSON_THROW_ON_ERROR);$f=executionFixture(false);
     $f[0]->case=$data['case'];$f[0]->logs=$data['logs'];$f[0]->jobs=[];
     foreach($data['jobs'] as $row)$f[0]->jobs[$row['id']]=$row;
@@ -84,7 +90,12 @@ if(($argv[1]??'')==='--project-fixture'||($argv[1]??'')==='--enqueue-reconcile')
     [$f[3],$f[4],$f[5]]=$f[1]->context(3,$f[2],77,88,$f[4]['proposal_id'],$f[4]['payload_hash'],1);
     if($argv[1]==='--project-fixture')echo json_encode(executionView($f),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     else{
-        $v=executionView($f);$f[6]->reconcile(3,$f[2],77,88,$f[4]['proposal_id'],$f[4]['payload_hash'],1,$v['execute_job_id'],0);
+        $v=executionView($f);
+        if($argv[1]==='--review-unknown'){
+            $b=$v['reconciliation']['review_basis'];
+            $f[6]->reviewUnknown(3,$f[2],77,88,$f[4]['proposal_id'],$f[4]['payload_hash'],1,$v['execute_job_id'],
+                $b['reconcile_result_audit_id'],$b['reconcile_result_sha256']);
+        }else $f[6]->reconcile(3,$f[2],77,88,$f[4]['proposal_id'],$f[4]['payload_hash'],1,$v['execute_job_id'],0);
         echo json_encode(['case'=>$f[0]->case,'jobs'=>array_values($f[0]->jobs),'logs'=>$f[0]->logs],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     }exit;
 }

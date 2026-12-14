@@ -54,6 +54,20 @@ final class FeliceHub1DirectExecutionJournal
     private function latest(string $type,string $scope):?array{
         return$this->rows('SELECT id,actor_user_id,status,payload_json,result_json FROM hub_agent_action_log WHERE action_type=? AND scope_key=? ORDER BY id DESC LIMIT 1',[$type,$scope],'ss')[0]??null;
     }
+    private function auditById(int $id,string $type,string $scope):?array{
+        return$this->rows('SELECT id,actor_user_id,status,payload_json,result_json FROM hub_agent_action_log WHERE id=? AND action_type=? AND scope_key=? LIMIT 1',[$id,$type,$scope],'iss')[0]??null;
+    }
+    private static function actorScope(array $actor,array $d):void{
+        self::actor($d['owner_id'],$actor);
+        if(array_key_exists('allowed_sources',$actor)&&(!is_array($actor['allowed_sources'])||!in_array('yandex_direct',$actor['allowed_sources'],true)))
+            throw new FeliceHub1ProposalError('Нет права на выбранный источник.',403);
+        if(array_key_exists('allowed_accounts',$actor)){
+            $allowed=$actor['allowed_accounts']['yandex_direct']??null;$matched=false;
+            if(is_array($allowed))foreach($allowed as $item)
+                if(is_array($item)&&($item['account_id']??null)===$d['account_id']&&($item['account_external_id']??null)===$d['account_external_id'])$matched=true;
+            if(!$matched)throw new FeliceHub1ProposalError('Нет права на выбранный аккаунт.',403);
+        }
+    }
     private static function scope(int $caseId,string $pid):string{
         if($caseId<1||!preg_match('/^hp1_[a-f0-9]{20}$/D',$pid))throw new FeliceHub1ProposalError('Неверное предложение.',400);
         return'hub1_execute:'.$caseId.':'.$pid;
@@ -146,7 +160,7 @@ final class FeliceHub1DirectExecutionJournal
         return$out;
     }
     /** Unresolved attempts fence the entire campaign, including other cases. */
-    private function campaignUncertain(array $d):bool{
+    private function campaignUncertain(array $d,array $plan):bool{
         $row=$this->latest('hub1_direct_write_attempt','hub1_campaign:'.$d['account_id'].':'.$d['object_id']);
         if(!$row)return false;
         $attempt=self::decode($row['payload_json']);
@@ -159,7 +173,22 @@ final class FeliceHub1DirectExecutionJournal
            !array_key_exists('external_writes_performed',$attempt)||$attempt['external_writes_performed']!==null)return true;
         $out=$this->outcome($attempt['execute_job_id'],$attempt['execution_request_audit_id'],
             ['descriptor'=>['owner_id'=>(int)$row['actor_user_id']],'operation_sha256'=>$attempt['operation_sha256']]);
-        return!$out||!in_array($out['status'],['applied','failed'],true);
+        if($out&&in_array($out['status'],['applied','failed'],true))return false;
+        if($out&&$out['status']!=='unknown')return true;
+        $uid=(int)$row['actor_user_id'];
+        $job=$this->job($attempt['execute_job_id'],$uid,'hub1_direct_execute');
+        $saved=self::decode($job['payload_json']);$prior=$saved['plan']['descriptor']??[];
+        if(($prior['account_id']??null)!==$d['account_id']||($prior['object_id']??null)!==$d['object_id']||
+           ($prior['account_external_id']??null)!==$d['account_external_id']||
+           (($prior['case_id']??null)===$d['case_id']&&($prior['proposal_id']??null)===$d['proposal_id']))return true;
+        $request=$this->latest('hub1_direct_execute_request',self::scope((int)($prior['case_id']??0),(string)($prior['proposal_id']??'')));
+        if(!$request||(int)$request['id']!==$attempt['execution_request_audit_id'])return true;
+        $entry=$this->entry($request,$uid);
+        if($entry['execute_job_id']!==$attempt['execute_job_id'])return true;
+        $reviewView=$this->reconciliation(['last_execution_request_audit_id'=>(int)$request['id'],'can_reconcile'=>true,'reconciliation'=>[]],$entry);
+        $basis=$reviewView['reconciliation']['review_basis']??null;
+        $review=$this->reviewRecord($entry,$basis,$reviewView['reconciliation']['observed_at']??null);
+        return!$review||$plan['read_result_audit_id']<=(int)$review['id'];
     }
     private static function base(array $case,array $project,array $approval,int $jobId):array{
         return['schema'=>self::VIEW_SCHEMA,'job_id'=>$jobId,'case_id'=>(int)$case['id'],
@@ -172,7 +201,8 @@ final class FeliceHub1DirectExecutionJournal
             'account_name'=>(string)($case['account_name']??$case['scope']['account_name']??$case['scope']['account_external_id']??''),
             'object_id'=>$project['object_id'],'last_execution_request_audit_id'=>0,'execute_job_id'=>null,
             'write_attempted'=>false,'external_writes_performed'=>false,'can_reconcile'=>false,
-            'reconciliation'=>['state'=>'idle','message'=>'','job_id'=>null,'last_request_audit_id'=>0,'observed_at'=>null,'current_terms'=>null]];
+            'reconciliation'=>['state'=>'idle','message'=>'','job_id'=>null,'last_request_audit_id'=>0,'observed_at'=>null,'current_terms'=>null],
+            'unknown_review'=>['state'=>'idle','can_review'=>false,'result_audit_id'=>null,'result_sha256'=>null,'expires_at'=>null,'reviewed_at'=>null,'message'=>'']];
     }
     private function reconciliation(array $view,array $entry):array{
         $id=$entry['execute_job_id'];$plan=$entry['plan'];$uid=$plan['descriptor']['owner_id'];
@@ -214,7 +244,76 @@ final class FeliceHub1DirectExecutionJournal
         $r['state']=($out['status']??'')==='target_observed'?'target_observed':(($out['status']??'')==='state_observed'?'drift':'unavailable');
         $r['message']=$r['state']==='target_observed'?'Нужные настройки сейчас присутствуют. Исходная попытка остаётся неподтверждённой; повторное изменение заблокировано.':
             ($r['state']==='drift'?'Получено текущее состояние. Оно отличается от цели; исходная попытка не повторяется.':'Сверка временно недоступна. Повторное изменение не выполнялось.');
+        if(in_array($r['state'],['target_observed','drift'],true)){
+            $r['review_basis']=$this->reviewBasis($entry,$view['last_execution_request_audit_id'],$row,$result,$out,$payload);
+        }
         return$view;
+    }
+    /** Bind a human decision to an authenticated worker receipt, not a browser list. */
+    private function reviewBasis(array $entry,int $requestId,array $read,array $receipt,array $out,array $readPayload):?array{
+        $id=$entry['execute_job_id'];$plan=$entry['plan'];$d=$plan['descriptor'];$uid=$d['owner_id'];
+        if(!is_int($out['attempt_audit_id']??null)||$out['attempt_audit_id']<1||
+           !is_string($out['attempt_started_at']??null)||!in_array($out['observed_campaign_type']??null,['TEXT_CAMPAIGN','UNIFIED_CAMPAIGN'],true)||
+           !is_array($out['current_terms']??null)||!array_is_list($out['current_terms'])||count($out['current_terms'])>400||
+           ($readPayload['reconciliation_result']??null)!==$out)return null;
+        foreach($out['current_terms'] as $term)
+            if(!is_string($term)||trim($term)===''||strlen($term)>2048||preg_match('/[\x00-\x1f<>]/u',$term)!==0)return null;
+        $job=$this->job($id,$uid,'hub1_direct_execute');$old=self::decode($job['payload_json']);
+        if(($old['schema']??null)!=='felice.hub1.direct_execute.job.v1'||($old['plan']??null)!==$plan||
+           ($old['execution_request_audit_id']??null)!==$requestId||
+           ($old['execution_attempt_started_at']??null)!==$out['attempt_started_at']||
+           (!in_array($job['status'],['done','error'],true)&&(!in_array($job['status'],['running','pending'],true)||strtotime((string)$entry['expires_at'])>=time())))return null;
+        $attempt=$this->auditById($out['attempt_audit_id'],'hub1_direct_write_attempt','hub1_campaign:'.$d['account_id'].':'.$d['object_id']);
+        if(!$attempt||$attempt['status']!=='recorded'||(int)$attempt['actor_user_id']!==$uid)return null;
+        $a=self::decode($attempt['payload_json']);
+        if(($a['schema']??null)!=='felice.hub1.direct_execute.attempt.v1'||($a['execute_job_id']??null)!==$id||
+           ($a['execution_request_audit_id']??null)!==$requestId||($a['operation_sha256']??null)!==$plan['operation_sha256']||
+           ($a['attempt_started_at']??null)!==$out['attempt_started_at']||($a['provider_outcome']??null)!=='unknown_until_result'||
+           !array_key_exists('external_writes_performed',$a)||$a['external_writes_performed']!==null)return null;
+        $original=$this->outcome($id,$requestId,$plan);
+        if($original?($original['status']!=='unknown'||($old['execution_result']??null)!==$original):array_key_exists('execution_result',$old))return null;
+        $started=strtotime($out['attempt_started_at']);$observed=strtotime($out['observed_at']);
+        if($started===false||$observed===false||$started>$observed||$observed>time()||
+           (int)$attempt['id']>=(int)$read['id']||(int)$read['id']>=(int)$receipt['id'])return null;
+        $r=self::decode($read['payload_json']);
+        return['execute_job_id'=>$id,'execution_request_audit_id'=>$requestId,'operation_sha256'=>$plan['operation_sha256'],
+            'attempt_audit_id'=>(int)$attempt['id'],'reconcile_job_id'=>$r['reconcile_job_id'],
+            'reconcile_request_audit_id'=>(int)$read['id'],'reconcile_result_audit_id'=>(int)$receipt['id'],
+            'reconcile_result_sha256'=>hash('sha256',$receipt['result_json'])];
+    }
+    private function reviewRecord(array $entry,?array $basis,?string $observedAt):?array{
+        $row=$this->latest('hub1_direct_unknown_review','hub1_review:'.$entry['execute_job_id']);
+        if(!$row)return null;
+        $event=self::decode($row['payload_json']);$d=$entry['plan']['descriptor'];
+        $observed=strtotime((string)$observedAt);$reviewed=strtotime((string)($event['reviewed_at']??''));
+        if(!$basis||$row['status']!=='recorded'||(int)$row['actor_user_id']!==$d['owner_id']||
+           ($event['schema']??null)!=='felice.hub1.direct_unknown_review.v1'||($event['decision']??null)!=='allow_new_separate_projects'||
+           ($event['basis']??null)!==$basis||($event['application_attribution_confirmed']??null)!==false||
+           ($event['external_writes_performed']??null)!==false||$observed===false||$reviewed===false||
+           $reviewed<$observed||$reviewed-$observed>300||$reviewed>time()||(int)$row['id']<=$basis['reconcile_result_audit_id'])
+            throw new RuntimeException('Unknown review binding invalid');
+        self::actorScope($event['actor_context']??[],$d);
+        return$row;
+    }
+    private function reviewView(array $v,array $entry):array{
+        $r=$v['reconciliation'];$basis=$r['review_basis']??null;
+        $review=$this->reviewRecord($entry,$basis,$r['observed_at']??null);
+        $u=&$v['unknown_review'];
+        if($review){
+            $event=self::decode($review['payload_json']);
+            $u['state']='reviewed';$u['reviewed_at']=$event['reviewed_at'];
+            $u['message']='Разбор сохранён. Авторство прежнего изменения не установлено. Старый проект не повторяется; возможен только новый отдельный проект с новой проверкой и подтверждением.';
+            $v['can_reconcile']=false;return$v;
+        }
+        if($v['state']!=='unknown'||!$basis)return$v;
+        $d=$entry['plan']['descriptor'];
+        $latest=$this->latest('hub1_direct_write_attempt','hub1_campaign:'.$d['account_id'].':'.$d['object_id']);
+        $observed=strtotime((string)$r['observed_at']);
+        if(!$latest||(int)$latest['id']!==$basis['attempt_audit_id']||$observed===false||$observed+300<=time())return$v;
+        $u['state']='ready';$u['can_review']=true;$u['result_audit_id']=$basis['reconcile_result_audit_id'];
+        $u['result_sha256']=$basis['reconcile_result_sha256'];$u['expires_at']=gmdate('Y-m-d\TH:i:s\Z',$observed+300);
+        $u['message']='Можно завершить разбор с сохранением неопределённости. Это не подтверждает прежнее изменение и не отправляет запись. Будущие изменения потребуют нового отдельного проекта, актуальных данных и финального согласования.';
+        return$v;
     }
     /** Local projection only. Confirmation availability is not an execution grant. */
     public function current(array $case,array $project,array $approval,int $jobId):array{
@@ -256,18 +355,19 @@ final class FeliceHub1DirectExecutionJournal
                 }
                 $v['can_reconcile']=$v['state']==='unknown'&&$v['write_attempted'];
                 $v=$this->reconciliation($v,$entry);
+                $v=$this->reviewView($v,$entry);
                 if(!$allowFresh)return$v;
             }
             $plan=$this->plan($case,$project,$approval,$jobId);
             if(!$plan)return$v;
             if($previousPlan&&$previousPlan['read_job_id']===$plan['read_job_id'])return$v;
-            if($this->campaignUncertain($plan['descriptor'])){$v['state']='blocked';$v['message']='Для этой кампании есть неподтверждённая попытка изменения. Повтор заблокирован; текущее состояние можно сверить в исходной карточке.';return$v;}
+            if($this->campaignUncertain($plan['descriptor'],$plan)){$v['state']='blocked';$v['message']='Для этой кампании есть неподтверждённая попытка изменения. Повтор заблокирован; текущее состояние можно сверить в исходной карточке.';return$v;}
             $v['state']='ready';$v['message']='Подтвердите добавление указанной минус-фразы к показанному списку. Перед применением настройки будут проверены повторно.';
             $v['can_confirm']=true;$v['confirmation_hash']=$plan['operation_sha256'];
             $v['confirmation_expires_at']=gmdate('Y-m-d\TH:i:s\Z',strtotime($plan['observed_at'])+300);
             $v['current_terms']=$plan['current_terms'];$v['target_terms']=$plan['target_terms'];$v['added_phrase']=$plan['descriptor']['single_added_phrase'];return$v;
         }catch(Throwable $e){
-            $v['state']='unavailable';$v['can_confirm']=false;$v['can_reconcile']=false;
+            $v['state']='unavailable';$v['can_confirm']=false;$v['can_reconcile']=false;$v['unknown_review']['can_review']=false;
             $v['message']='История применения временно недоступна. Обновите карточку; не повторяйте изменение вслепую.';return$v;
         }
     }
@@ -337,6 +437,42 @@ final class FeliceHub1DirectExecutionJournal
             if(!$this->db->commit())throw new RuntimeException('Execution consent commit failed');
             return$this->current($case,$project,$approval,$jobId);
         }catch(Throwable $e){try{$this->db->rollback();}catch(Throwable $ignored){}throw$e;}
+    }
+    /** Explicit human acknowledgement of a fresh unknown read. No job or write is created. */
+    public function reviewUnknown(int $uid,array $actor,int $jobId,int $caseId,string $pid,string $hash,int $revision,int $executeJobId,int $receiptId,string $receiptHash):array{
+        self::actor($uid,$actor);
+        if($executeJobId<1||$receiptId<1||!preg_match('/^[a-f0-9]{64}$/D',$receiptHash))
+            throw new FeliceHub1ProposalError('Неверная квитанция сверки.',400);
+        [$case,$project,$approval]=(new FeliceHub1ProviderReadJournal($this->db))->context($uid,$actor,$jobId,$caseId,$pid,$hash,$revision);
+        $request=$this->latest('hub1_direct_execute_request',self::scope($caseId,$pid));
+        if(!$request)throw new FeliceHub1ProposalError('Исходная попытка не найдена.',409);
+        $entry=$this->entry($request,$uid);$d=$entry['plan']['descriptor'];self::actorScope($actor,$d);
+        if($entry['execute_job_id']!==$executeJobId)throw new FeliceHub1ProposalError('Исходная попытка изменилась.',409);
+        $lock='hub1_direct:'.$d['account_id'].':'.$d['object_id'];
+        $acquired=$this->rows('SELECT GET_LOCK(?,0) AS acquired',[$lock],'s')[0]['acquired']??0;
+        if((int)$acquired!==1)throw new FeliceHub1ProposalError('Кампания занята проверкой. Обновите статус.',409);
+        try{
+            if(!$this->db->begin_transaction())throw new RuntimeException('Unknown review transaction unavailable');
+            try{
+                $this->lockCase($uid,$caseId);
+                [$case,$project,$approval]=(new FeliceHub1ProviderReadJournal($this->db))->context($uid,$actor,$jobId,$caseId,$pid,$hash,$revision);
+                $current=$this->latest('hub1_direct_execute_request',self::scope($caseId,$pid));
+                if(!$current||(int)$current['id']!==(int)$request['id'])throw new FeliceHub1ProposalError('Исходная попытка изменилась.',409);
+                $v=$this->current($case,$project,$approval,$jobId);$basis=$v['reconciliation']['review_basis']??null;
+                if($v['execute_job_id']!==$executeJobId||!$basis||$basis['reconcile_result_audit_id']!==$receiptId||
+                   !hash_equals($basis['reconcile_result_sha256'],$receiptHash))throw new FeliceHub1ProposalError('Сверка изменилась. Обновите карточку.',409);
+                if($v['unknown_review']['state']!=='reviewed'){
+                    if(!$v['unknown_review']['can_review'])throw new FeliceHub1ProposalError('Получите свежую сверку результата.',409);
+                    $event=['schema'=>'felice.hub1.direct_unknown_review.v1','decision'=>'allow_new_separate_projects',
+                        'basis'=>$basis,'actor_context'=>$actor,'reviewed_at'=>gmdate('Y-m-d\TH:i:s\Z'),
+                        'application_attribution_confirmed'=>false,'external_writes_performed'=>false];
+                    $this->audit('hub1_direct_unknown_review','hub1_review:'.$executeJobId,$uid,
+                        'Руководитель разобрал неизвестную попытку. Старый проект не повторяется; новая отдельная проверка и согласование обязательны.',$event);
+                }
+                if(!$this->db->commit())throw new RuntimeException('Unknown review commit failed');
+                return$this->current($case,$project,$approval,$jobId);
+            }catch(Throwable $e){try{$this->db->rollback();}catch(Throwable $ignored){}throw$e;}
+        }finally{try{$this->rows('SELECT RELEASE_LOCK(?) AS released',[$lock],'s');}catch(Throwable $ignored){}}
     }
     /** Explicit read-only follow-up: never clears an ambiguous write fence. */
     public function reconcile(int $uid,array $actor,int $jobId,int $caseId,string $pid,string $hash,int $revision,int $executeJobId,int $previous):array{

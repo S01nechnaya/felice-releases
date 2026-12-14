@@ -8,7 +8,9 @@ bounded reads through the original client. No generic write capability is added.
 The provider has no compare-and-set option here. The campaign advisory lock
 serializes HUB writers, not concurrent edits in Yandex's UI or another client.
 An ambiguous write leaves a durable campaign fence, even after read-only
-reconciliation. Neither a new approval nor a worker restart clears that fence.
+reconciliation. Only an explicit journaled human review of a fresh bound
+receipt may allow a different, subsequently read and separately approved project.
+Neither a new approval nor a worker restart rearms the original attempt.
 """
 from __future__ import annotations
 
@@ -325,7 +327,93 @@ def _outcome(j, plan, status='blocked', reason='execution_not_started'):
         'error_codes': [], 'warning_codes': [], 'reconciliation_required': False, 'business_effect_measured': False}
 
 
-def _campaign_fence(runtime, con, d):
+def _review_allows_new(runtime, con, d, plan, attempt, raw):
+    """Validate the existing journal decision, never infer authorship from GET.
+    A later project must obtain its own provider observation after the decision."""
+    if not plan:
+        return False
+    owner, original_id = attempt.get('actor_user_id'), raw['execute_job_id']
+    original = runtime['one'](con,
+        "SELECT id,created_by,job_type,status,payload_json FROM hub_agent_jobs WHERE id=%s AND created_by=%s AND job_type='hub1_direct_execute' LIMIT 1",
+        (original_id, owner))
+    if not original:
+        return False
+    old = reader._object(original.get('payload_json'), 262144)
+    prior_plan, prior = _plan(old.get('plan'))
+    if (_campaign(prior) != _campaign(d) or prior['account_external_id'] != d['account_external_id']
+            or (prior['case_id'], prior['proposal_id']) == (d['case_id'], d['proposal_id'])):
+        return False
+    grant_row = _latest(runtime, con, 'hub1_direct_execute_request', _scope(prior))
+    if (not grant_row or grant_row.get('id') != old.get('execution_request_audit_id')
+            or grant_row.get('actor_user_id') != owner or grant_row.get('status') != 'recorded'):
+        return False
+    grant = reader._object(grant_row.get('payload_json'), 262144)
+    if (grant.get('schema') != REQUEST_SCHEMA or grant.get('execute_job_id') != original_id
+            or grant.get('plan') != prior_plan or grant.get('explicit_execution_consent') is not True):
+        return False
+    attempt_id, stamp = _reconcile_attempt(runtime, con, original_id, owner, old, prior_plan, prior, grant)
+    review = _latest(runtime, con, 'hub1_direct_unknown_review', 'hub1_review:' + str(original_id))
+    if (not review or not reader._id(review.get('id')) or review.get('actor_user_id') != owner
+            or review.get('status') != 'recorded' or plan['read_result_audit_id'] <= review['id']):
+        return False
+    event = reader._object(review.get('payload_json'), 262144)
+    if (event.get('schema') != 'felice.hub1.direct_unknown_review.v1'
+            or event.get('decision') != 'allow_new_separate_projects'
+            or event.get('application_attribution_confirmed') is not False
+            or event.get('external_writes_performed') is not False):
+        return False
+    _actor(event.get('actor_context'), owner, prior)
+    read = _latest(runtime, con, 'hub1_direct_reconcile_request', 'hub1_reconcile:' + str(original_id))
+    if not read or read.get('status') != 'recorded' or read.get('actor_user_id') != owner:
+        return False
+    request = reader._object(read.get('payload_json'), 262144)
+    read_id = request.get('reconcile_job_id')
+    if (request.get('schema') != RECONCILE_REQUEST_SCHEMA or not reader._id(read_id)
+            or request.get('execute_job_id') != original_id
+            or request.get('execution_request_audit_id') != old['execution_request_audit_id']
+            or request.get('operation_sha256') != prior_plan['operation_sha256']
+            or request.get('explicit_read_consent') is not True):
+        return False
+    receipt = _latest(runtime, con, 'hub1_direct_reconcile_result', 'hub1_reconcile_result:' + str(read_id))
+    if not receipt or receipt.get('status') != 'recorded' or receipt.get('actor_user_id') != owner:
+        return False
+    identity = reader._object(receipt.get('payload_json'), 262144)
+    out = reader._object(receipt.get('result_json'), 262144)
+    if (identity.get('schema') != RECONCILE_RESULT_SCHEMA or identity.get('reconcile_job_id') != read_id
+            or identity.get('reconcile_request_audit_id') != read['id'] or identity.get('execute_job_id') != original_id
+            or identity.get('operation_sha256') != prior_plan['operation_sha256']
+            or out.get('schema') != RECONCILE_OUTCOME_SCHEMA or out.get('execute_job_id') != original_id
+            or out.get('operation_sha256') != prior_plan['operation_sha256']
+            or out.get('attempt_audit_id') != attempt_id or out.get('attempt_started_at') != stamp
+            or out.get('status') not in ('target_observed', 'state_observed')
+            or type(out.get('read_requests')) is not int or out['read_requests'] != 1
+            or out.get('application_attribution_confirmed') is not False
+            or out.get('external_writes_performed') is not False or out.get('execution_fence_cleared') is not False
+            or out.get('observed_campaign_type') not in ('TEXT_CAMPAIGN', 'UNIFIED_CAMPAIGN')):
+        return False
+    target = out['observed_campaign_type'] == prior_plan['campaign_type'] and _equal(out.get('current_terms'), prior_plan['target_terms'])
+    if out.get('desired_state_observed') is not target or (out['status'] == 'target_observed') != target:
+        return False
+    saved = runtime['one'](con,
+        "SELECT id,created_by,job_type,status,payload_json FROM hub_agent_jobs WHERE id=%s AND created_by=%s AND job_type='hub1_direct_reconcile' LIMIT 1",
+        (read_id, owner))
+    if not saved or saved.get('status') != 'done':
+        return False
+    payload = reader._object(saved.get('payload_json'), 262144)
+    if (payload.get('schema') != RECONCILE_JOB_SCHEMA or payload.get('reconcile_request_audit_id') != read['id']
+            or payload.get('execute_job_id') != original_id or payload.get('reconciliation_result') != out):
+        return False
+    expected = {'execute_job_id': original_id, 'execution_request_audit_id': old['execution_request_audit_id'],
+        'operation_sha256': prior_plan['operation_sha256'], 'attempt_audit_id': attempt_id,
+        'reconcile_job_id': read_id, 'reconcile_request_audit_id': read['id'], 'reconcile_result_audit_id': receipt['id'],
+        'reconcile_result_sha256': hashlib.sha256(receipt['result_json'].encode('utf-8')).hexdigest()}
+    observed, reviewed = read_job._time(out.get('observed_at')), read_job._time(event.get('reviewed_at'))
+    return (event.get('basis') == expected and attempt_id < read['id'] < receipt['id'] < review['id']
+            and read_job._time(stamp) <= observed <= reviewed <= datetime.now(timezone.utc)
+            and (reviewed - observed).total_seconds() <= MAX_CONSENT_SECONDS)
+
+
+def _campaign_fence(runtime, con, d, plan=None):
     attempt = _latest(runtime, con, 'hub1_direct_write_attempt', _campaign(d))
     if not attempt:
         return
@@ -334,7 +422,9 @@ def _campaign_fence(runtime, con, d):
             or not reader._id(raw.get('execute_job_id'))):
         raise reader._Blocked('campaign_execution_unresolved')
     row = _latest(runtime, con, 'hub1_direct_execute_result', 'hub1_execute_result:' + str(raw['execute_job_id']))
-    if not row:
+    if not row or reader._object(row.get('result_json'), 262144).get('status') == 'unknown':
+        if _review_allows_new(runtime, con, d, plan, attempt, raw):
+            return
         raise reader._Blocked('campaign_execution_unresolved')
     identity, result = reader._object(row.get('payload_json')), reader._object(row.get('result_json'), 262144)
     if (row.get('status') != 'recorded' or row.get('actor_user_id') != attempt.get('actor_user_id')
@@ -401,7 +491,7 @@ def _attempt(runtime, con, j, p, plan, d):
         _verified_observation(runtime, con, plan, d)
         reader._current_context(runtime, con, d)
         reader._connection(runtime, con, d)
-        _campaign_fence(runtime, con, d)
+        _campaign_fence(runtime, con, d, plan)
         _proposal_attempt_fence(runtime, con, d)
         stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
         event = {'schema': ATTEMPT_SCHEMA, 'execute_job_id': j['id'],
@@ -486,7 +576,7 @@ def process_claimed(runtime, con, job):
             if not isinstance(acquired, dict) or acquired.get('acquired') != 1:
                 raise reader._Blocked('campaign_execution_busy')
             lock = lock_name
-            _campaign_fence(runtime, con, d)
+            _campaign_fence(runtime, con, d, plan)
             _proposal_attempt_fence(runtime, con, d)
             transport = _ExactTransport(runtime, con, plan, d)
             before = transport.get()
