@@ -546,6 +546,62 @@ def process_claimed(runtime, con, job):
             except Exception:pass
 
 
+def _reconcile_attempt(runtime, con, original_id, owner, old, plan, d, grant):
+    """Called under the campaign lock. Only the original uncertain attempt
+    can authorize a reconciliation receipt, not a queued job or a known result."""
+    original = runtime['one'](con,
+        "SELECT id,created_by,job_type,status,payload_json FROM hub_agent_jobs WHERE id=%s AND created_by=%s AND job_type='hub1_direct_execute' LIMIT 1",
+        (original_id, owner))
+    if (not original or owner != d['owner_id']
+            or reader._object(original.get('payload_json'), 262144) != old
+            or old.get('schema') != JOB_SCHEMA or not reader._id(old.get('execution_request_audit_id'))):
+        raise reader._Blocked('reconcile_attempt_not_current')
+    if original.get('status') not in ('done', 'error'):
+        # A crashed worker may leave an expired running reservation. The
+        # campaign lock and durable marker still prohibit any new dispatch.
+        if (original.get('status') not in ('pending', 'running')
+                or read_job._time(grant.get('expires_at')) > datetime.now(timezone.utc)):
+            raise reader._Blocked('reconcile_attempt_not_current')
+    stamp = old.get('execution_attempt_started_at')
+    if type(stamp) is not str:
+        raise reader._Blocked('reconcile_attempt_missing')
+    started = read_job._time(stamp)
+    if started > datetime.now(timezone.utc):
+        raise reader._Blocked('reconcile_attempt_invalid')
+    attempt = _latest(runtime, con, 'hub1_direct_write_attempt', _campaign(d))
+    raw = reader._object(attempt.get('payload_json'), 262144) if attempt else {}
+    if (not attempt or not reader._id(attempt.get('id'))
+            or attempt.get('status') != 'recorded' or attempt.get('actor_user_id') != owner
+            or raw.get('schema') != ATTEMPT_SCHEMA or raw.get('execute_job_id') != original_id
+            or raw.get('execution_request_audit_id') != old['execution_request_audit_id']
+            or raw.get('operation_sha256') != plan['operation_sha256']
+            or raw.get('attempt_started_at') != stamp
+            or raw.get('provider_outcome') != 'unknown_until_result'
+            or 'external_writes_performed' not in raw or raw['external_writes_performed'] is not None):
+        raise reader._Blocked('reconcile_attempt_invalid')
+    row = _latest(runtime, con, 'hub1_direct_execute_result', 'hub1_execute_result:' + str(original_id))
+    if row:
+        identity, out = reader._object(row.get('payload_json')), reader._object(row.get('result_json'), 262144)
+        if (row.get('status') != 'recorded' or row.get('actor_user_id') != owner
+                or identity.get('schema') != RESULT_SCHEMA or identity.get('execute_job_id') != original_id
+                or identity.get('execution_request_audit_id') != old['execution_request_audit_id']
+                or identity.get('operation_sha256') != plan['operation_sha256']
+                or out.get('schema') != OUTCOME_SCHEMA or out.get('execute_job_id') != original_id
+                or out.get('operation_sha256') != plan['operation_sha256']
+                or out.get('status') != 'unknown' or out.get('reconciliation_required') is not True
+                or out.get('application_verified') is not False
+                or type(out.get('update_acknowledged')) is not bool
+                or 'external_writes_performed' not in out
+                or out['external_writes_performed'] is not (True if out['update_acknowledged'] else None)
+                or old.get('execution_result') != out):
+            raise reader._Blocked('reconcile_attempt_not_unknown')
+    elif 'execution_result' in old:
+        # The result and job completion are persisted together. A lost
+        # journal with a surviving result is not proof of an unknown outcome.
+        raise reader._Blocked('reconcile_attempt_invalid')
+    return attempt['id'], stamp
+
+
 def process_reconcile(runtime, con, job):
     j = deepcopy(job);transport = None;lock = None
     try:
@@ -573,7 +629,8 @@ def process_reconcile(runtime, con, job):
         result = {'schema': RECONCILE_OUTCOME_SCHEMA, 'status': 'blocked', 'reason': 'reconcile_not_started',
             'execute_job_id': p['execute_job_id'], 'operation_sha256': plan['operation_sha256'],
             'read_requests': 0, 'observed_at': None, 'current_terms': None, 'desired_state_observed': None,
-            'application_attribution_confirmed': False, 'external_writes_performed': False, 'execution_fence_cleared': False}
+            'application_attribution_confirmed': False, 'external_writes_performed': False, 'execution_fence_cleared': False,
+            'attempt_audit_id': None, 'attempt_started_at': None, 'observed_campaign_type': None}
         try:
             row = _latest(runtime, con, 'hub1_direct_reconcile_request', 'hub1_reconcile:' + str(p['execute_job_id']))
             if (not row or row.get('id') != p['reconcile_request_audit_id'] or row.get('actor_user_id') != j['created_by']
@@ -594,6 +651,9 @@ def process_reconcile(runtime, con, job):
             if not acquired or acquired.get('acquired') != 1:
                 raise reader._Blocked('campaign_execution_busy')
             lock = lock_name
+            attempt_id, stamp = _reconcile_attempt(runtime, con, p['execute_job_id'], j['created_by'],
+                                                    old, plan, d, grant_payload)
+            result.update(attempt_audit_id=attempt_id, attempt_started_at=stamp)
             # Consume a reconciliation too: process restarts never silently reread.
             saved = dict(p, reconciliation_started_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
             raw = reader._json(saved)
@@ -603,11 +663,12 @@ def process_reconcile(runtime, con, job):
             transport = _ExactTransport(runtime, con, plan, d, read_only=True)
             response = transport.get()
             read_job._probe_actor(runtime, d['owner_id'])
-            reader._connection(runtime, con, d)
+            transport.check_connection()
             campaign_type, terms = _terms_from_response(response)
             target = campaign_type == plan['campaign_type'] and _equal(terms, plan['target_terms'])
             result.update(status='target_observed' if target else 'state_observed', reason='current_state_observed',
-                current_terms=terms, desired_state_observed=target, observed_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
+                current_terms=terms, desired_state_observed=target, observed_campaign_type=campaign_type,
+                observed_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
         except reader._Blocked as exc:
             result.update(status='blocked', reason=str(exc))
         except Exception:

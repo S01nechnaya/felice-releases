@@ -356,6 +356,49 @@ class ExecuteTests(unittest.TestCase):
         with self.assertRaisesRegex(execute.reader._Blocked, 'campaign_execution_unresolved'):
             execute._campaign_fence(self.fx.runtime, self.fx.con, self.fx.d)
 
+    def test_reconciliation_requires_the_original_durable_attempt(self):
+        # Even an explicitly granted read-only follow-up is not an unknown
+        # review receipt if its source job never began the write attempt.
+        self.fx.calls.clear()
+        result = self._reconcile()
+        self.assertEqual(result['status'], 'blocked', result)
+        self.assertEqual(self.fx.calls, [])
+        self.assertIsNone(result['attempt_audit_id'])
+
+    def test_reconciliation_rejects_mismatched_attempt_marker(self):
+        self.fail_update = True;self.process()
+        db = self.fx.con.db
+        row = db.execute("SELECT id,payload_json FROM hub_agent_action_log WHERE action_type='hub1_direct_write_attempt'").fetchone()
+        payload = json.loads(row['payload_json'])
+        payload['operation_sha256'] = '0' * 64
+        db.execute('UPDATE hub_agent_action_log SET payload_json=? WHERE id=?', (encoded(payload), row['id']))
+        calls = len(self.fx.calls)
+        result = self._reconcile()
+        self.assertEqual(result['reason'], 'reconcile_attempt_invalid', result)
+        self.assertEqual(len(self.fx.calls), calls)
+
+    def test_reconciliation_rejects_a_proven_application(self):
+        self.assertEqual(self.process()['status'], 'applied')
+        calls = len(self.fx.calls)
+        result = self._reconcile()
+        self.assertEqual(result['reason'], 'reconcile_attempt_not_unknown', result)
+        self.assertEqual(len(self.fx.calls), calls)
+
+    def test_reconciliation_preserves_crash_attempt_without_result(self):
+        self.fail_update = True;self.process()
+        db = self.fx.con.db
+        payload = json.loads(self.state()['payload_json'])
+        del payload['execution_result']
+        db.execute("UPDATE hub_agent_jobs SET status='error',payload_json=? WHERE id=22", (encoded(payload),))
+        db.execute("DELETE FROM hub_agent_action_log WHERE action_type='hub1_direct_execute_result'")
+        result = self._reconcile()
+        self.assertEqual(result['status'], 'state_observed', result)
+        self.assertEqual(result['attempt_started_at'], payload['execution_attempt_started_at'])
+        self.assertEqual(result['observed_campaign_type'], self.plan['campaign_type'])
+        self.assertFalse(result['application_attribution_confirmed'])
+        self.assertFalse(result['execution_fence_cleared'])
+        self.assertEqual(self.write_count(), 1)
+
     def test_reconciliation_after_revocation_checks_scope_but_not_old_approval(self):
         self.fail_update = True;self.process()
         event = deepcopy(self.fx.event);event['status'] = 'rejected'
