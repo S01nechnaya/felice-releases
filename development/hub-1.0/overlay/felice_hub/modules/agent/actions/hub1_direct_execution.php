@@ -3,7 +3,7 @@ require_once dirname(__DIR__,3).'/classes/hub_v100/direct_execution.php';
 try{
     $action=$_POST['agent_action']??null;
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||!in_array($action,[
-        'hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile'],true))
+        'hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile','hub1_direct_execute_review'],true))
         throw new FeliceHub1ProposalError('Недопустимый запрос.',400);
     $access=new FeliceHubAccessV086();$actor=$access->permissionSnapshot();$uid=(int)($app_user['id']??0);
     if($uid<1||($actor['user_id']??null)!==$uid||($actor['is_admin']??null)!==true||
@@ -30,6 +30,12 @@ try{
     }elseif($action==='hub1_direct_execute_reconcile'){
         if(($_POST['hub1_read_consent']??null)!=='1')throw new FeliceHub1ProposalError('Требуется команда на сверку результата.',400);
         $view=$journal->reconcile($uid,$actor,$jobId,$caseId,$pid,$hash,$revision,$number('execute_job_id'),$number('hub1_last_reconcile_request_audit_id',true));
+    }elseif($action==='hub1_direct_execute_review'){
+        $receiptHash=$_POST['hub1_unknown_review_result_hash']??null;
+        if(($_POST['hub1_unknown_review_consent']??null)!=='1'||!is_string($receiptHash))
+            throw new FeliceHub1ProposalError('Требуется явное решение по проверенной неопределённой попытке.',400);
+        $view=$journal->reviewUnknown($uid,$actor,$jobId,$caseId,$pid,$hash,$revision,$number('execute_job_id'),
+            $number('hub1_unknown_review_result_id'),$receiptHash);
     }else{
         [$case,$project,$approval]=(new FeliceHub1ProviderReadJournal())->context($uid,$actor,$jobId,$caseId,$pid,$hash,$revision);
         $view=$journal->current($case,$project,$approval,$jobId);

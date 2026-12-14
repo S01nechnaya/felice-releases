@@ -8,7 +8,9 @@
   const readStates=new Set(['idle','pending','running','target_observed','before_observed','drift','unavailable']);
   const terminal=new Set(['applied','already_applied','stale','blocked','failed','unknown']);
   const terminalReads=new Set(['target_observed','before_observed','drift','unavailable']);
-  const actions={confirm:'hub1_direct_execute_confirm',status:'hub1_direct_execute_status',reconcile:'hub1_direct_execute_reconcile'};
+  const actions={confirm:'hub1_direct_execute_confirm',status:'hub1_direct_execute_status',reconcile:'hub1_direct_execute_reconcile',review:'hub1_direct_execute_review'};
+  const reviewOf=view=>view?.unknown_review||{state:'idle',can_review:false,result_audit_id:null,result_sha256:null,expires_at:null,reviewed_at:null,message:''};
+  const freshReview=view=>reviewOf(view).can_review===true&&Date.parse(reviewOf(view).expires_at)>Date.now();
   const tracked=new WeakMap();
   const field=(form,name)=>form.elements.namedItem(name);
   const value=(form,name)=>String(field(form,name)?.value??'');
@@ -63,6 +65,14 @@
     if(pending(read.state)&&!integer(read.job_id))return false;
     if(!reset&&state.view&&view.execute_job_id===state.view.execute_job_id&&read.last_request_audit_id===state.view.reconciliation.last_request_audit_id&&
        read.job_id===state.view.reconciliation.job_id&&terminalReads.has(state.view.reconciliation.state)&&pending(read.state))return false;
+    const review=reviewOf(view);
+    if(!['idle','ready','reviewed'].includes(review.state)||typeof review.can_review!=='boolean'||
+       !optionalId(review.result_audit_id)||!(review.result_sha256===null||(typeof review.result_sha256==='string'&&/^[a-f0-9]{64}$/.test(review.result_sha256)))||
+       !date(review.expires_at)||!date(review.reviewed_at)||typeof review.message!=='string'||review.message.length>3000)return false;
+    if(review.can_review&&(review.state!=='ready'||view.state!=='unknown'||!view.write_attempted||
+       !['target_observed','drift'].includes(read.state)||review.result_audit_id===null||review.result_sha256===null||review.expires_at===null))return false;
+    if(review.state==='reviewed'&&(view.state!=='unknown'||view.can_confirm||view.can_reconcile||review.can_review||review.reviewed_at===null))return false;
+    if(!reset&&state.view&&view.execute_job_id===state.view.execute_job_id&&reviewOf(state.view).state==='reviewed'&&review.state!=='reviewed')return false;
     return true;
   }
   function fresh(view){return !!view&&view.can_confirm===true&&typeof view.confirmation_expires_at==='string'&&Date.parse(view.confirmation_expires_at)>Date.now();}
@@ -71,6 +81,9 @@
     const confirm=form.querySelector('[data-hub1-execute-confirm]');
     const reconcile=form.querySelector('[data-hub1-execute-reconcile]');
     const status=form.querySelector('[data-hub1-execute-status]');
+    const review=form.querySelector('[data-hub1-execute-review]');
+    const canReview=freshReview(view);
+    if(review){review.hidden=!canReview;review.disabled=!canReview||state.busy||state.uncertain||root.hidden;}
     const canConfirm=fresh(view)&&!state.everAttempted;
     if(confirm){confirm.hidden=!canConfirm;confirm.disabled=!canConfirm||state.busy||state.uncertain||root.hidden;}
     if(reconcile){reconcile.hidden=view?.can_reconcile!==true;reconcile.disabled=state.busy||state.uncertain||root.hidden||view?.can_reconcile!==true||pending(view?.reconciliation?.state);}
@@ -79,11 +92,13 @@
   }
   function expire(form){
     const state=local(form);stopTimer(state,'expiry');
-    if(!state.view?.can_confirm)return;
-    const delay=Date.parse(state.view.confirmation_expires_at)-Date.now();
+    const review=reviewOf(state.view);
+    if(!state.view?.can_confirm&&!review.can_review)return;
+    const delay=Date.parse(state.view?.can_confirm?state.view.confirmation_expires_at:review.expires_at)-Date.now();
     if(delay<=0){
       controls(form);
-      text(section(form),'[data-hub1-execute-message]','Время подтверждения истекло. Проверьте актуальные данные кампании перед применением.');
+      if(state.view?.can_confirm)text(section(form),'[data-hub1-execute-message]','Время подтверждения истекло. Проверьте актуальные данные кампании перед применением.');
+      else text(section(form),'[data-hub1-execute-review-message]','Срок сверки истёк. Получите свежий результат; старое изменение не повторяется.');
       return;
     }
     state.expiry=setTimeout(()=>{state.expiry=null;if(form.isConnected!==false)expire(form);},Math.min(delay+1,2147483647));
@@ -119,6 +134,14 @@
     if(time){time.setAttribute('datetime',read.observed_at||'');time.textContent=read.observed_at?new Date(read.observed_at).toLocaleString('ru-RU'):'';}
     hide(root,'[data-hub1-execute-observed-terms]',read.current_terms===null);
     text(root,'[data-hub1-execute-observed-terms]',list(read.current_terms));
+    const review=reviewOf(view);
+    if(field(form,'hub1_unknown_review_result_id'))field(form,'hub1_unknown_review_result_id').value=String(review.result_audit_id||0);
+    if(field(form,'hub1_unknown_review_result_hash'))field(form,'hub1_unknown_review_result_hash').value=review.result_sha256||'';
+    hide(root,'[data-hub1-execute-review-section]',review.state==='idle');
+    text(root,'[data-hub1-execute-review-message]',review.message);
+    hide(root,'[data-hub1-execute-reviewed]',review.reviewed_at===null);
+    const reviewed=root.querySelector('[data-hub1-execute-reviewed-time]');
+    if(reviewed){reviewed.setAttribute('datetime',review.reviewed_at||'');reviewed.textContent=review.reviewed_at?new Date(review.reviewed_at).toLocaleString('ru-RU'):'';}
     if(!pending(view.state)&&!pending(read.state))state.started=0;
     controls(form);expire(form);
     document.dispatchEvent(new CustomEvent('felice-hub1-direct-execution',{detail:{form,provider_execution:view}}));
@@ -137,7 +160,8 @@
     const state=local(form),root=section(form);state.epoch++;stopTimer(state,'timer');stopTimer(state,'expiry');
     state.controller?.abort();state.controller=null;state.busy=false;state.operation=null;state.started=0;
     state.uncertain=true;field(form,'hub1_confirmation_hash').value='';form.removeAttribute('aria-busy');
-    if(state.view)state.view={...state.view,can_confirm:false,confirmation_hash:null,confirmation_expires_at:null};
+    if(state.view)state.view={...state.view,can_confirm:false,confirmation_hash:null,confirmation_expires_at:null,
+      unknown_review:{...reviewOf(state.view),can_review:false}};
     if(root){text(root,'[data-hub1-execute-message]',message);controls(form);}
   }
   async function run(form,mode,manual){
@@ -145,13 +169,17 @@
     if(!root||root.hidden||form.isConnected===false||state.busy)return;
     if(mode==='confirm'&&(!fresh(view)||state.everAttempted||state.uncertain||value(form,'hub1_confirmation_hash')!==view.confirmation_hash)){expire(form);return;}
     if(mode==='reconcile'&&(!view?.can_reconcile||state.uncertain||pending(view.reconciliation.state)))return;
+    if(mode==='review'&&(!freshReview(view)||state.uncertain||
+       value(form,'hub1_unknown_review_result_id')!==String(reviewOf(view).result_audit_id)||
+       value(form,'hub1_unknown_review_result_hash')!==reviewOf(view).result_sha256))return;
     if(manual){state.started=Date.now();state.failures=0;}
     stopTimer(state,'timer');state.busy=true;state.operation=mode;controls(form);form.setAttribute('aria-busy','true');
     const epoch=state.epoch,signature=identity(form),data=new FormData(form);
     data.set('agent_action',actions[mode]);
     if(mode!=='confirm')data.delete('hub1_execution_consent');
     if(mode!=='reconcile')data.delete('hub1_read_consent');
-    text(root,'[data-hub1-execute-message]',mode==='confirm'?'Сохраняем подтверждение этого изменения…':mode==='reconcile'?'Запускаем проверку результата…':'Обновляем сохранённый статус…');
+    if(mode!=='review'){data.delete('hub1_unknown_review_consent');data.delete('hub1_unknown_review_result_id');data.delete('hub1_unknown_review_result_hash');}
+    text(root,'[data-hub1-execute-message]',mode==='confirm'?'Сохраняем подтверждение этого изменения…':mode==='reconcile'?'Запускаем проверку результата…':mode==='review'?'Сохраняем решение по неопределённой попытке…':'Обновляем сохранённый статус…');
     const controller=window.AbortController?new window.AbortController():null;state.controller=controller;
     const deadline=controller?setTimeout(()=>controller.abort(),20000):null;
     let recover=false;

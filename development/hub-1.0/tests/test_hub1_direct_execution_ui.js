@@ -12,7 +12,7 @@ const script = fs.readFileSync(sourcePath, 'utf8').match(/<script>\s*([\s\S]*?)\
 assert.ok(script);
 const fragment = fs.readFileSync(path.join(__dirname, '../overlay/felice_hub/modules/agent/views/hub1_direct_execution.php'), 'utf8');
 assert.doesNotMatch(fragment, /<input\b[^>]*name="agent_action"/);
-for (const [command, attribute] of [['confirm', 'confirm'], ['status', 'status'], ['reconcile', 'reconcile']]) {
+for (const [command, attribute] of [['confirm', 'confirm'], ['status', 'status'], ['reconcile', 'reconcile'], ['review', 'review']]) {
   assert.match(fragment, new RegExp('<button\\b[^>]*name="agent_action"\\s+value="hub1_direct_execute_' + command + '"\\s+data-hub1-execute-' + attribute));
 }
 assert.match(fragment, /JSON_HEX_TAG\|JSON_HEX_AMP\|JSON_HEX_APOS\|JSON_HEX_QUOT/);
@@ -40,6 +40,10 @@ const reconcilePending = overrides => unknown({ reconciliation: { state: 'pendin
   job_id: 301, last_request_audit_id: 61, observed_at: null, current_terms: null }, ...overrides });
 const reconciled = overrides => unknown({ reconciliation: { state: 'target_observed', message: 'Нужная настройка подтверждена текущим чтением.',
   job_id: 301, last_request_audit_id: 61, observed_at: new Date(instant).toISOString(), current_terms: ['двери', 'петли'] }, ...overrides });
+const reviewReady = () => reconciled({ unknown_review: {state:'ready',can_review:true,result_audit_id:65,
+  result_sha256:'e'.repeat(64),expires_at:new Date(instant+300000).toISOString(),reviewed_at:null,message:'Сохранить разбор без повторной записи.'} });
+const reviewed = () => reconciled({ can_reconcile:false, unknown_review:{state:'reviewed',can_review:false,result_audit_id:null,
+  result_sha256:null,expires_at:null,reviewed_at:new Date(instant).toISOString(),message:'Старый проект не повторяется.'} });
 const response = (state, csrf = 'old-token') => ({ body: { schema: 'felice.hub1.direct_execute.response.v1', ok: true, provider_execution: state, csrf } });
 
 class Node {
@@ -59,14 +63,16 @@ class ExecutionForm extends HTMLFormElement {
       hub1_last_execution_request_audit_id: String(initial.last_execution_request_audit_id),
       execute_job_id: String(initial.execute_job_id || 0),
       hub1_last_reconcile_request_audit_id: String(initial.reconciliation.last_request_audit_id),
-      hub1_execution_consent: '1', hub1_read_consent: '1', felice_agent086_csrf: 'current-token',
+      hub1_execution_consent: '1', hub1_read_consent: '1', hub1_unknown_review_consent:'1',
+      hub1_unknown_review_result_id:String(initial.unknown_review?.result_audit_id||0),
+      hub1_unknown_review_result_hash:initial.unknown_review?.result_sha256||'', felice_agent086_csrf: 'current-token',
     }).map(([name, value]) => [name, { value }]));
     this.elements = { namedItem: name => this.fields.get(name) || null };
     const names = ['confirm', 'status', 'reconcile', 'message', 'account', 'campaign', 'phrase', 'phrase-row',
       'comparison', 'current', 'target', 'consent-note', 'reconciliation', 'reconcile-message',
-      'observed', 'observed-time', 'observed-terms'];
+      'observed', 'observed-time', 'observed-terms','review','review-section','review-message','reviewed','reviewed-time'];
     this.nodes = Object.fromEntries(names.map(name => ['[data-hub1-execute-' + name + ']', new Node()]));
-    for (const command of ['confirm', 'status', 'reconcile']) {
+    for (const command of ['confirm', 'status', 'reconcile','review']) {
       this.node(command).name = 'agent_action'; this.node(command).value = 'hub1_direct_execute_' + command;
     }
     this.root = new Node(); this.root.hidden = initial.state === 'not_ready' && !initial.execute_job_id;
@@ -194,6 +200,29 @@ async function main() {
   } })));
   await uncertain.submit('reconcile');
   assert.deepEqual(uncertain.commands().slice(-2), ['hub1_direct_execute_reconcile', 'hub1_direct_execute_status']);
+
+  // A separately confirmed human review never sends another write command.
+  const human = harness(reviewReady());
+  assert.equal(human.form.node('review').disabled,false);
+  human.answers.push(new Error('review response lost'),response(reviewed()));
+  await human.submit('review');
+  assert.deepEqual(human.commands(),['hub1_direct_execute_review','hub1_direct_execute_status']);
+  assert.equal(human.sent[0].options.body.get('hub1_unknown_review_result_id'),'65');
+  assert.equal(human.sent[0].options.body.get('hub1_unknown_review_result_hash'),'e'.repeat(64));
+  assert.equal(human.sent[0].options.body.get('hub1_unknown_review_consent'),'1');
+  assert.equal(human.sent[0].options.body.get('hub1_execution_consent'),null);
+  assert.equal(human.sent[0].options.body.get('hub1_read_consent'),null);
+  assert.equal(human.sent[1].options.body.get('hub1_unknown_review_consent'),null);
+  assert.equal(human.form.node('confirm').hidden,true);
+  assert.equal(human.form.node('review').hidden,true);
+  await human.read(reviewReady());
+  await human.submit('review');
+  assert.equal(human.sent.length,2,'a delayed receipt cannot rearm review');
+  const staleReview=harness(reviewReady());await staleReview.advance(300001);await staleReview.submit('review');
+  assert.equal(staleReview.sent.length,0);
+  assert.equal(staleReview.form.node('review').hidden,true);
+  const tamperedReview=harness(reviewReady());tamperedReview.form.fields.get('hub1_unknown_review_result_hash').value='f'.repeat(64);
+  await tamperedReview.submit('review');assert.equal(tamperedReview.sent.length,0);
 
   // Server-confirmed blocking before update requires a new read and new hash.
   const blocked = harness(pending({ state: 'blocked' }));

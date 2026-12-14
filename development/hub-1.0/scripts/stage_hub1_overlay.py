@@ -758,7 +758,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']?
     require __DIR__.'/hub1_provider_read.php';
     exit;
 }
-if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile'],true)){
+if(($_SERVER['REQUEST_METHOD']??'')==='POST' && in_array($_POST['agent_action']??'',['hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile','hub1_direct_execute_review'],true)){
     require __DIR__.'/hub1_direct_execution.php';
     exit;
 }

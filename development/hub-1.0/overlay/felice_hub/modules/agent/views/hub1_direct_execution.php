@@ -10,6 +10,8 @@ $hub1ExecuteExpires=is_string($hub1Execute['confirmation_expires_at']??null)?$hu
 $hub1ExecuteFresh=$hub1ExecuteExpires!==''&&strtotime($hub1ExecuteExpires)!==false&&strtotime($hub1ExecuteExpires)>time();
 $hub1ExecuteReconcile=is_array($hub1Execute['reconciliation']??null)?$hub1Execute['reconciliation']:[];
 $hub1ExecuteReconcilePending=in_array($hub1ExecuteReconcile['state']??'',['pending','running'],true);
+$hub1UnknownReview=is_array($hub1Execute['unknown_review']??null)?$hub1Execute['unknown_review']:[];
+$hub1UnknownCanReview=($hub1UnknownReview['can_review']??false)===true&&strtotime((string)($hub1UnknownReview['expires_at']??''))>time();
 $hub1ExecuteCurrent=is_array($hub1Execute['current_terms']??null)?$hub1Execute['current_terms']:null;
 $hub1ExecuteTarget=is_array($hub1Execute['target_terms']??null)?$hub1Execute['target_terms']:null;
 $hub1ExecuteAccountName=(string)($hub1Execute['account_name']??$mc['account_name']??'');
@@ -40,9 +42,13 @@ $hub1ExecuteList=static function(?array $terms):string{return$terms===null?'':($
     <input type="hidden" name="hub1_last_reconcile_request_audit_id" value="<?php echo(int)($hub1ExecuteReconcile['last_request_audit_id']??0);?>">
     <input type="hidden" name="hub1_execution_consent" value="1">
     <input type="hidden" name="hub1_read_consent" value="1">
+    <input type="hidden" name="hub1_unknown_review_result_id" value="<?php echo(int)($hub1UnknownReview['result_audit_id']??0);?>">
+    <input type="hidden" name="hub1_unknown_review_result_hash" value="<?php echo felice080_e((string)($hub1UnknownReview['result_sha256']??''));?>">
+    <input type="hidden" name="hub1_unknown_review_consent" value="1">
     <input type="hidden" name="felice_agent086_csrf" value="<?php echo felice080_e($csrf);?>">
     <button class="btn btn-primary btn-sm" type="submit" name="agent_action" value="hub1_direct_execute_confirm" data-hub1-execute-confirm<?php if(!$hub1ExecuteCanConfirm||!$hub1ExecuteFresh):?> disabled hidden<?php endif;?>>Применить это изменение</button>
     <button class="btn btn-default btn-sm" type="submit" name="agent_action" value="hub1_direct_execute_reconcile" data-hub1-execute-reconcile<?php if(!$hub1ExecuteCanReconcile||$hub1ExecuteReconcilePending):?> disabled<?php endif;?><?php if(!$hub1ExecuteCanReconcile):?> hidden<?php endif;?>>Проверить результат</button>
+    <button class="btn btn-warning btn-sm" type="submit" name="agent_action" value="hub1_direct_execute_review" data-hub1-execute-review<?php if(!$hub1UnknownCanReview):?> disabled hidden<?php endif;?>>Завершить разбор — разрешить только новые отдельные проекты</button>
     <button class="btn btn-link btn-sm" type="submit" name="agent_action" value="hub1_direct_execute_status" data-hub1-execute-status<?php if($hub1ExecuteJob<1&&!$hub1ExecuteCanConfirm):?> hidden<?php endif;?>>Обновить статус</button>
     <div role="status" aria-live="polite" data-hub1-execute-message style="margin-top:7px"><?php echo felice080_e((string)($hub1Execute['message']??'Состояние применения временно недоступно. Обновите карточку.'));?></div>
   </form>
@@ -50,6 +56,10 @@ $hub1ExecuteList=static function(?array $terms):string{return$terms===null?'':($
     <p data-hub1-execute-reconcile-message><?php echo felice080_e((string)($hub1ExecuteReconcile['message']??''));?></p>
     <p class="text-muted" data-hub1-execute-observed<?php if(!is_string($hub1ExecuteReconcile['observed_at']??null)):?> hidden<?php endif;?>>Проверено: <time data-hub1-execute-observed-time datetime="<?php echo felice080_e((string)($hub1ExecuteReconcile['observed_at']??''));?>"><?php echo felice080_e((string)($hub1ExecuteReconcile['observed_at']??''));?></time></p>
     <pre data-hub1-execute-observed-terms<?php if(!is_array($hub1ExecuteReconcile['current_terms']??null)):?> hidden<?php endif;?>><?php echo felice080_e($hub1ExecuteList(is_array($hub1ExecuteReconcile['current_terms']??null)?$hub1ExecuteReconcile['current_terms']:null));?></pre>
+  </section>
+  <section data-hub1-execute-review-section<?php if(($hub1UnknownReview['state']??'idle')==='idle'):?> hidden<?php endif;?> style="margin-top:10px">
+    <p data-hub1-execute-review-message><?php echo felice080_e((string)($hub1UnknownReview['message']??''));?></p>
+    <p class="text-muted" data-hub1-execute-reviewed<?php if(!is_string($hub1UnknownReview['reviewed_at']??null)):?> hidden<?php endif;?>>Решение сохранено: <time data-hub1-execute-reviewed-time datetime="<?php echo felice080_e((string)($hub1UnknownReview['reviewed_at']??''));?>"><?php echo felice080_e((string)($hub1UnknownReview['reviewed_at']??''));?></time></p>
   </section>
   <script type="application/json" data-hub1-execution-state><?php echo json_encode($hub1Execute,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);?></script>
 </section>
