@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.0'
+VERSION = '0.2.1'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -63,7 +63,7 @@ def main() -> None:
         'version': VERSION,
         'files': [{'path': p, 'sha256': sha256(b)} for p, b in payload.items()],
     }
-    name = 'FELICE_COUNTERTOP_v0_2_0.ocmod.zip'
+    name = 'FELICE_COUNTERTOP_v' + VERSION.replace('.', '_') + '.ocmod.zip'
     archive = args.output / name
     entries = {'upload/' + p: b for p, b in payload.items()}
     entries['felice-countertop-package.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
@@ -87,7 +87,7 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Калькулятор компакт HPL 12 мм: каталог Arcobaleno/Этерно, раскрой с припусками и направлением рисунка, отдельная стоимость материала и работ, обновление из админки.',
+        'notes': 'Согласованный светлый дизайн FELICE. Входной блок без перечисления брендов. Калькулятор раскрывается прямо в группе компакт-плиты HPL; сворачивание сохраняет введённые размеры и расчёт.',
     }
     (args.output / 'latest-countertop.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (args.output / 'SHA256SUMS.txt').write_text(digest + '  ' + name + '\n', encoding='utf-8')

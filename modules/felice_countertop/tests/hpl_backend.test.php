@@ -154,6 +154,8 @@ hplTest('Unknown decor falls back to unique SKU, explicit group stays manufactur
 class HplTestRegistry {
     public $data = array();
     public function get($key) { return isset($this->data[$key]) ? $this->data[$key] : null; }
+    public function set($key, $value) { $this->data[$key] = $value; }
+    public function has($key) { return array_key_exists($key, $this->data); }
 }
 class HplTestConfig {
     public $data = array();
@@ -428,6 +430,20 @@ class HplTestSettings {
     public function getSetting($code,$store=0) { return $this->saved; }
     public function editSetting($code,$data,$store=0) { hplEqual($code,'module_felice_countertop');$this->saved=$data; }
 }
+class HplTestEvents {
+    public $events = array();
+    public $mutations = array();
+    public function getEvents() { return $this->events; }
+    public function deleteEventByCode($code) {
+        $this->mutations[] = array('delete', $code);
+        $this->events = array_values(array_filter($this->events, function($event) use ($code) { return $event['code'] !== $code; }));
+    }
+    public function addEvent($code, $trigger, $action, $status = 1, $sortOrder = 0) {
+        $this->mutations[] = array('add', $code);
+        $this->events[] = array('code'=>$code, 'trigger'=>$trigger, 'action'=>$action, 'status'=>$status, 'sort_order'=>$sortOrder);
+    }
+}
+class HplTestLog { public $messages = array(); public function write($message) { $this->messages[] = $message; } }
 class HplTestUser {
     public $modify=true;
     public function hasPermission($permission,$route) { return $permission!=='modify'||$this->modify; }
@@ -450,9 +466,12 @@ function hplAdmin($saved=array()) {
     $r->data['user']=new HplTestUser();$r->data['load']=new HplTestLoad();
     $r->data['model_setting_setting']=new HplTestSettings();$r->data['model_setting_setting']->saved=$saved;
     $r->data['model_user_user_group']=new HplTestGroups();
+    $r->data['model_setting_event']=new HplTestEvents();
+    $r->data['db']=new HplTestDb();$r->data['log']=new HplTestLog();
     $r->data['document']=new HplTestDocument();$r->data['language']=new HplTestLanguage();
     $r->data['response']=new HplTestResponse();$r->data['url']=new HplTestUrl();
     $r->data['config']=new HplTestConfig();
+    $r->data['config']->data=array('config_language_id'=>1,'config_store_id'=>0);
     return array(new ControllerExtensionModuleFeliceCountertop($r),$r);
 }
 hplTest('Native install preserves legacy data and explicitly disabled status',function() {
@@ -491,6 +510,52 @@ hplTest('Update HTTP actions require POST, correct token and modify permission',
         hplAssert(!empty($r->data['session']->data['felice_hpl_error']));
         hplEqual($r->data['model_setting_setting']->saved,array());
     }
+});
+hplTest('Native install registers only the two exact enabled category hooks',function() {
+    list($controller,$r)=hplAdmin();$controller->install();
+    $events=$r->data['model_setting_event']->events;
+    hplEqual(count($events),2);
+    foreach(FeliceCountertopPlacement::events() as $index=>$definition) {
+        foreach(array('code','trigger','action') as $key) hplEqual($events[$index][$key],$definition[$key]);
+        hplEqual($events[$index]['status'],1);hplEqual($events[$index]['sort_order'],100);
+    }
+    hplEqual($r->data['model_setting_setting']->saved[FeliceCountertopPlacement::CATEGORY_KEY],0);
+});
+hplTest('Event repair is idempotent and preserves unrelated extension events',function() {
+    list($controller,$r)=hplAdmin();
+    $unrelated=array('code'=>'other_extension','trigger'=>'catalog/view/*/before','action'=>'extension/module/other/run','status'=>1,'sort_order'=>3);
+    $events=$r->data['model_setting_event'];$events->events=array($unrelated);
+    $controller->install();$expected=$events->events;$events->mutations=array();
+    $controller->install();
+    hplEqual($events->events,$expected);hplEqual($events->mutations,array());
+    $events->events[]=array('code'=>'felice_hpl_category_entry','trigger'=>'obsolete','action'=>'obsolete','status'=>0,'sort_order'=>0);
+    $controller->install();
+    hplEqual(count($events->events),3);
+    hplEqual($events->events[0],$unrelated);
+    hplEqual(count(array_filter($events->events,function($event) { return $event['code']==='felice_hpl_category_entry'; })),1);
+});
+hplTest('Authorised admin visit repairs hooks after a file-only upgrade',function() {
+    list($controller,$r)=hplAdmin(array('module_felice_countertop_status'=>0));
+    $r->data['request']->server['REQUEST_METHOD']='GET';$controller->index();
+    hplEqual(count($r->data['model_setting_event']->events),2);
+    hplEqual($r->data['model_setting_setting']->saved,array('module_felice_countertop_status'=>0));
+});
+hplTest('Read-only or expired admin session cannot mutate category events',function() {
+    foreach(array('readonly','expired') as $case) {
+        list($controller,$r)=hplAdmin();$r->data['request']->server['REQUEST_METHOD']='GET';
+        if($case==='readonly') $r->data['user']->modify=false;
+        else $r->data['request']->get['user_token']='expired';
+        $controller->index();hplEqual($r->data['model_setting_event']->mutations,array());
+    }
+});
+hplTest('Native uninstall removes module hooks and preserves saved tariffs and other events',function() {
+    $saved=array('module_felice_countertop_status'=>1,'module_felice_countertop_hpl'=>array('rates'=>array('rough'=>477)), 'module_felice_countertop_category_id'=>87);
+    list($controller,$r)=hplAdmin($saved);$controller->install();
+    $events=$r->data['model_setting_event'];
+    $other=array('code'=>'unrelated','trigger'=>'catalog/view/*/before','action'=>'other','status'=>1,'sort_order'=>0);
+    $events->events[]=$other;$before=$r->data['model_setting_setting']->saved;
+    $controller->uninstall();hplEqual($events->events,array($other));
+    hplEqual($r->data['model_setting_setting']->saved,$before);
 });
 
 function hplRemoveTree($path) {

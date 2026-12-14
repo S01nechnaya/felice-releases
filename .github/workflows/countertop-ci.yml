@@ -29,6 +29,9 @@ jobs:
         run: |
           node --check upload/catalog/view/javascript/felice_countertop/core.js
           node --check upload/catalog/view/javascript/felice_countertop/editor.js
+          node --check upload/catalog/view/javascript/felice_countertop/category.js
+          node --check tests/hpl_ui.test.js
+          HPL_UI_RENDER_ONLY=1 node tests/hpl_ui.test.js
           node tests/hpl_core.test.js
           node tests/hpl_invariants.test.js
       - name: Validate release archive
@@ -72,8 +75,16 @@ jobs:
           node-version: '20'
       - name: Install isolated browser test dependency
         run: npm install --prefix /tmp/felice-hpl-ui playwright-core@1.50.1
-      - name: Desktop and mobile quiz
+      - name: Standalone quiz and inline category regression
         env:
           NODE_PATH: /tmp/felice-hpl-ui/node_modules
           HPL_PRINT_SCREENSHOTS: '1'
         run: node tests/hpl_ui.test.js
+      - name: Save actual browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: countertop-browser-screenshots
+          path: modules/felice_countertop/tests/tmp/ui/*.jpg
+          retention-days: 7
+          if-no-files-found: warn

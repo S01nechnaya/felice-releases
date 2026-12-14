@@ -1,3 +1,41 @@
+{% if category_entry %}
+<div id="felice-hpl-category-wrap" class="hpl-category-wrap">
+  <section id="felice-hpl-category" class="hpl-category" data-fragment-url="{{ fragment_url|e }}" data-category-title="{{ category_title|e }}" data-version="{{ version|e }}" data-state="idle" aria-labelledby="felice-hpl-entry-title">
+    <div class="hpl-category-card">
+      <div class="hpl-category-intro">
+        <span class="hpl-category-kicker">Столешница по вашим размерам</span>
+        <h2 id="felice-hpl-entry-title">Рассчитайте столешницу HPL 12 мм</h2>
+        <p>Укажите размеры — узнайте стоимость материала и обработки.</p>
+      </div>
+      <div class="hpl-category-action">
+        <button id="felice-hpl-open" type="button" class="hpl-category-primary" aria-expanded="false" aria-controls="felice-hpl-inline" hidden>Рассчитать стоимость <span aria-hidden="true">→</span></button>
+        <span class="hpl-category-promise"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Стоимость сразу на экране</span>
+      </div>
+    </div>
+    <noscript><p class="hpl-category-noscript">Для расчёта включите JavaScript. <a href="{{ editor_url|e }}">Открыть страницу калькулятора</a>.</p></noscript>
+    <div id="felice-hpl-inline" class="hpl-inline" hidden>
+      <div class="hpl-inline-toolbar">
+        <span class="hpl-inline-label">Ваш расчёт</span>
+        <div class="hpl-inline-actions">
+          <button id="felice-hpl-products" type="button" class="hpl-category-link">К товарам <span aria-hidden="true">↓</span></button>
+          <button id="felice-hpl-collapse" type="button" class="hpl-category-link" aria-controls="felice-hpl-inline">Свернуть <span aria-hidden="true">↑</span></button>
+        </div>
+      </div>
+      <div id="felice-hpl-inline-status" class="hpl-inline-status" role="status" tabindex="-1" hidden>Загружаем калькулятор и доступные материалы…</div>
+      <div id="felice-hpl-inline-error" class="hpl-inline-error" role="alert" hidden>
+        <p id="felice-hpl-inline-message"></p>
+        <button id="felice-hpl-retry" type="button" class="hpl-category-secondary">Повторить загрузку</button>
+      </div>
+      <div id="felice-hpl-inline-content"></div>
+    </div>
+  </section>
+</div>
+{% elseif embedded %}
+<div id="felice-hpl" class="felice-hpl" data-embedded="1" data-catalog-url="{{ catalog_url|e }}" data-heading="{{ heading_title|e }}" data-version="{{ version|e }}">
+  <div class="hpl-loading" role="status">Загружаем калькулятор столешницы…</div>
+</div>
+<script id="felice-hpl-bootstrap" type="application/json">{{ bootstrap_json|raw }}</script>
+{% else %}
 {{ header }}
 <div id="felice-hpl-page" class="container">
   <div class="row">
@@ -22,3 +60,4 @@
   </div>
 </div>
 {{ footer }}
+{% endif %}

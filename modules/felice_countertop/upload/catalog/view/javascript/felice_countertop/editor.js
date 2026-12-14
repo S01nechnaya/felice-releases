@@ -1,13 +1,18 @@
 (function () {
   'use strict';
-  function start() {
-    var root = document.getElementById('felice-hpl');
-    if (!root || root.getAttribute('data-initialized') === '1') return;
-    root.setAttribute('data-initialized', '1');
+  // The category can insert the editor after the document is already ready.
+  // Reopening the preserved DOM must not rebuild inputs or attach listeners twice.
+  function start(target) {
+    var root = target && target.nodeType === 1 ? target : document.getElementById('felice-hpl');
+    if (!root || root.id !== 'felice-hpl') return false;
+    if (root.getAttribute('data-initialized') === '1') return true;
+    var embedded = root.getAttribute('data-embedded') === '1';
+    root.classList.add('felice-hpl');
+    root.classList.toggle('is-embedded', embedded);
     var Core = window.FeliceHplCore, SVG_NS = 'http://www.w3.org/2000/svg';
     var moneyFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     var numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
-    var palette = ['#dbe9e5', '#e7dfd1', '#dce4ef', '#e9d8da', '#dfe0ef', '#e5e8ce', '#d5e8ed', '#eedfce'];
+    var palette = ['#dce7f3', '#f4dfe2', '#e4e6f4', '#eee4d8', '#dcebea', '#ebe0ee', '#e7eadb', '#e1e6ef'];
     var shapes = [
       { id: 'straight', name: 'Прямая', description: 'Одна рабочая поверхность' },
       { id: 'l', name: 'Г-образная', description: 'Две стороны и один стык' },
@@ -20,7 +25,7 @@
     var boot, catalog, project, report, state, storageKey, catalogUrl;
     var step = 1, greatestStep = 1, catalogRevision = 0, lastCalculationKey = '', calculationTimer = null;
     var refreshing = false, refreshController = null, localErrors = [], dimensionErrors = [], operationErrors = [];
-    var selectedOption = null, saveAvailable = true, printTimer = null;
+    var selectedOption = null, saveAvailable = true, printTimer = null, printFocus = null;
     var $ = function (selector) { return root.querySelector(selector); };
     var $$ = function (selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); };
     var own = function (obj, key) { return Object.prototype.hasOwnProperty.call(obj || {}, key); };
@@ -77,7 +82,7 @@
       clear(root);
       var box = element('section', { class: 'hpl-empty', role: 'alert' }, [
         element('span', { class: 'hpl-eyebrow', text: 'FELICE · HPL 12 ММ' }),
-        element('h1', { text: 'Не удалось открыть калькулятор' }), element('p', { text: message }),
+        element(embedded ? 'h2' : 'h1', { text: 'Не удалось открыть калькулятор' }), element('p', { text: message }),
         makeButton('Обновить страницу', { class: 'hpl-button hpl-button-primary' })
       ]);
       box.querySelector('button').addEventListener('click', function () { window.location.reload(); });
@@ -94,13 +99,16 @@
       };
     }
     try {
-      var bootstrapNode = document.getElementById('felice-hpl-bootstrap');
+      var bootstrapNode = root.querySelector('#felice-hpl-bootstrap') ||
+        (root.parentElement && root.parentElement.querySelector('#felice-hpl-bootstrap')) ||
+        document.getElementById('felice-hpl-bootstrap');
       if (!bootstrapNode) throw new Error('Не получены данные для расчёта. Обновите страницу.');
       boot = JSON.parse(bootstrapNode.textContent);
       if (!Core || typeof Core.calculate !== 'function' || typeof Core.preset !== 'function') throw new Error('Не загрузился расчётный модуль. Обновите страницу.');
       catalog = readCatalog(boot.catalog || boot);
       catalogUrl = safeUrl(boot.catalog_url || boot.catalogUrl || root.getAttribute('data-catalog-url'), true);
-    } catch (e) { fatal(e.message || 'Обновите страницу и попробуйте ещё раз.'); return; }
+    } catch (e) { fatal(e.message || 'Обновите страницу и попробуйте ещё раз.'); return false; }
+    root.setAttribute('data-initialized', '1');
 
     function initialState() {
       return {
@@ -151,7 +159,10 @@
           });
         }
         if (typeof saved.manufacturer === 'string') next.manufacturer = saved.manufacturer.slice(0, 100);
-        if (typeof saved.selectedGroup === 'string') next.selectedGroup = saved.selectedGroup.slice(0, 500);
+        // Group IDs include encoded decor names; a valid Cyrillic name can
+        // exceed 500 characters after encoding. Preserve the whole group key.
+        if (typeof saved.selectedGroup === 'string') next.selectedGroup = saved.selectedGroup.slice(0, 4096);
+        if (typeof saved.search === 'string') next.search = saved.search.slice(0, 200);
       } catch (e) { saveAvailable = false; }
       return next;
     }
@@ -163,9 +174,10 @@
       if (note) note.textContent = saveAvailable ? 'Ваши размеры сохраняются в этом браузере' : 'Автосохранение в этом браузере недоступно';
     }
 
+    var headingTag = embedded ? 'h2' : 'h1';
     root.innerHTML =
       '<header class="hpl-hero"><div><span class="hpl-eyebrow">FELICE · КОМПАКТ-ПЛИТА HPL 12 ММ</span>' +
-      '<h1 id="hpl-main-title">Столешница по вашим размерам</h1><p>Подберите материал, задайте обработку и получите полный расчёт с раскладкой деталей.</p></div>' +
+      '<' + headingTag + ' id="hpl-main-title">Столешница по вашим размерам</' + headingTag + '><p>Выберите форму, укажите размеры и получите стоимость материала и обработки.</p></div>' +
       '<div class="hpl-hero-mark" aria-hidden="true"><span>12</span><small>мм</small></div></header>' +
       '<div class="hpl-topline"><span id="hpl-save-note"></span><button type="button" class="hpl-text-button" data-action="refresh">Обновить цены и наличие</button></div>' +
       '<div id="hpl-catalog-notice" class="hpl-notice" role="status" hidden></div>' +
@@ -198,10 +210,12 @@
       '<div class="hpl-section-top"><span class="hpl-step-label">ШАГ 5 ИЗ 5</span><h2 id="hpl-step-title-5" tabindex="-1">Ваш расчёт</h2><p>Материал, обработка и схема раскроя по введённым размерам.</p></div><div id="hpl-result"></div></section>' +
       '<div class="hpl-footer-nav"><button type="button" class="hpl-button" id="hpl-prev" data-action="previous">Назад</button><span id="hpl-step-progress" class="hpl-muted"></span>' +
       '<button type="button" class="hpl-button hpl-button-primary" id="hpl-next" data-action="next">Дальше: размеры</button></div></div>' +
-      '<aside class="hpl-sidebar" aria-label="Текущая стоимость"><div class="hpl-summary" id="hpl-summary"></div><div class="hpl-sidebar-note"><b>Размеры готового изделия</b><p id="hpl-allowance-note"></p></div></aside></div>' +
+      '<aside class="hpl-sidebar" aria-label="Схема и стоимость"><div class="hpl-sidebar-preview"><div class="hpl-mini-heading"><h3>Ваша планировка</h3><span>Вид сверху</span></div><div id="hpl-sidebar-plan" class="hpl-plan"></div></div>' +
+      '<div class="hpl-summary" id="hpl-summary"></div><div class="hpl-sidebar-note"><b>Размеры готового изделия</b><p id="hpl-allowance-note"></p></div></aside></div>' +
       '<div class="hpl-bottom-note">Расчёт по введённым размерам и доступным товарам. Доставка и монтаж на месте в сумму не входят. Остатки товаров не резервируются.</div>' +
       '<div id="hpl-live" class="hpl-visually-hidden" role="status" aria-live="polite"></div>';
     if (root.getAttribute('data-heading')) $('#hpl-main-title').textContent = root.getAttribute('data-heading');
+    $('#hpl-decor-search').value = state.search;
     if (!catalogUrl) $$('[data-action="refresh"]').forEach(function (b) { b.hidden = true; });
 
     function shapeIcon(name) {
@@ -552,11 +566,11 @@
     function partsForPlan() { return dimensionErrors.length ? [] : report && report.parts && report.parts.length ? report.parts : project && project.parts || []; }
     function partName(id) { var index = partsForPlan().findIndex(function (part) { return String(part.id) === String(id); }); return index >= 0 ? String.fromCharCode(65 + index) : String(id); }
     function arrowDefs(id) {
-      return svgNode('defs', {}, [svgNode('marker', { id: id, markerWidth: 7, markerHeight: 7, refX: 6, refY: 3.5, orient: 'auto', markerUnits: 'strokeWidth' }, [svgNode('path', { d: 'M0 0L7 3.5L0 7Z', fill: '#356458' })])]);
+      return svgNode('defs', {}, [svgNode('marker', { id: id, markerWidth: 7, markerHeight: 7, refX: 6, refY: 3.5, orient: 'auto-start-reverse', markerUnits: 'strokeWidth' }, [svgNode('path', { d: 'M0 0L7 3.5L0 7Z', fill: '#263c5c' })])]);
     }
     function grainArrow(svg, x, y, width, height, axis, markerId) {
       if ((axis !== 0 && axis !== 90) || Math.min(width, height) < 20) return;
-      var attrs = { stroke: '#356458', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'marker-end': 'url(#' + markerId + ')', opacity: .9 };
+      var attrs = { stroke: '#263c5c', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'marker-start': 'url(#' + markerId + ')', 'marker-end': 'url(#' + markerId + ')', opacity: .9 };
       if (axis === 0) { attrs.x1 = x + width * .27; attrs.x2 = x + width * .73; attrs.y1 = y + height * .77; attrs.y2 = attrs.y1; }
       else { attrs.x1 = x + width * .78; attrs.x2 = attrs.x1; attrs.y1 = y + height * .27; attrs.y2 = y + height * .73; }
       svg.appendChild(svgNode('line', attrs));
@@ -574,17 +588,17 @@
       rects.forEach(function (r, index) {
         var p = r.part, name = partName(p.id), placement = placements[String(p.id)], group = svgNode('g');
         group.appendChild(svgNode('title', {}, 'Деталь ' + name + ': ' + number(p.length) + ' × ' + number(p.width) + ' мм'));
-        group.appendChild(svgNode('rect', { x: r.x, y: r.y, width: r.width, height: r.height, rx: 2, fill: palette[index % palette.length], stroke: '#5d726a', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
+        group.appendChild(svgNode('rect', { x: r.x, y: r.y, width: r.width, height: r.height, rx: 2, fill: palette[index % palette.length], stroke: '#687a93', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
         var textSize = Math.min(font, Math.min(r.width, r.height) / 3.8);
         if (textSize >= 10) {
-          group.appendChild(svgNode('text', { x: r.x + r.width / 2, y: r.y + r.height / 2 - textSize * .2, 'text-anchor': 'middle', 'font-size': textSize, 'font-weight': 700, fill: '#243a33' }, name));
-          if (r.width > textSize * 7) group.appendChild(svgNode('text', { x: r.x + r.width / 2, y: r.y + r.height / 2 + textSize * 1.05, 'text-anchor': 'middle', 'font-size': textSize * .7, fill: '#52665e' }, number(p.length) + ' × ' + number(p.width)));
+          group.appendChild(svgNode('text', { x: r.x + r.width / 2, y: r.y + r.height / 2 - textSize * .2, 'text-anchor': 'middle', 'font-size': textSize, 'font-weight': 700, fill: '#24334d' }, name));
+          if (r.width > textSize * 7) group.appendChild(svgNode('text', { x: r.x + r.width / 2, y: r.y + r.height / 2 + textSize * 1.05, 'text-anchor': 'middle', 'font-size': textSize * .7, fill: '#5d6e87' }, number(p.length) + ' × ' + number(p.width)));
         }
         if (placement) grainArrow(group, r.x, r.y, r.width, r.height, placement.grainAxis, id + '-arrow');
         svg.appendChild(group);
       });
-      svg.appendChild(svgNode('text', { x: (minX + maxX) / 2, y: minY - pad * .36, 'text-anchor': 'middle', 'font-size': font * .7, fill: '#5f6e68' }, number(maxX - minX) + ' мм'));
-      svg.appendChild(svgNode('text', { transform: 'translate(' + (minX - pad * .4) + ' ' + ((minY + maxY) / 2) + ') rotate(-90)', 'text-anchor': 'middle', 'font-size': font * .7, fill: '#5f6e68' }, number(maxY - minY) + ' мм'));
+      svg.appendChild(svgNode('text', { x: (minX + maxX) / 2, y: minY - pad * .36, 'text-anchor': 'middle', 'font-size': font * .7, fill: '#637189' }, number(maxX - minX) + ' мм'));
+      svg.appendChild(svgNode('text', { transform: 'translate(' + (minX - pad * .4) + ' ' + ((minY + maxY) / 2) + ') rotate(-90)', 'text-anchor': 'middle', 'font-size': font * .7, fill: '#637189' }, number(maxY - minY) + ' мм'));
       return svg;
     }
     function directionCaption(option) {
@@ -592,7 +606,12 @@
       var map = placementMap(option), values = Object.keys(map).map(function (key) { return map[key].grainAxis; });
       return values.length && values.every(function (axis) { return axis === null; }) ? 'Декор без заданного направления.' : 'Стрелки показывают направление рисунка в готовом изделии. Совпадение прожилок на стыках не рассчитывается.';
     }
-    function renderPlan() { clear($('#hpl-dimension-plan')).appendChild(planSvg(partsForPlan(), selectedOption, 'hpl-dimension-drawing')); $('#hpl-dimension-caption').textContent = directionCaption(selectedOption); }
+    function renderPlan() {
+      var parts = partsForPlan();
+      clear($('#hpl-dimension-plan')).appendChild(planSvg(parts, selectedOption, 'hpl-dimension-drawing'));
+      $('#hpl-dimension-caption').textContent = directionCaption(selectedOption);
+      clear($('#hpl-sidebar-plan')).appendChild(planSvg(parts, selectedOption, 'hpl-sidebar-drawing'));
+    }
     function worksTotal() { return report && report.works ? finite(report.works.total) : null; }
     function renderSummary() {
       var box = clear($('#hpl-summary')); box.appendChild(element('div', { class: 'hpl-summary-eyebrow', text: 'ВАШ РАСЧЁТ' }));
@@ -650,14 +669,14 @@
       var svg = svgNode('svg', { viewBox: [-pad, -pad, length + pad * 2, width + pad * 2].join(' '), role: 'img', 'aria-labelledby': 'hpl-sheet-title-' + index, focusable: 'false' });
       svg.appendChild(svgNode('title', { id: 'hpl-sheet-title-' + index }, 'Раскрой заготовки ' + (index + 1) + ', ' + number(length) + ' × ' + number(width) + ' мм'));
       svg.appendChild(arrowDefs(marker));
-      svg.appendChild(svgNode('rect', { x: 0, y: 0, width: length, height: width, fill: '#f0f1ee', stroke: '#a0aaa4', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
+      svg.appendChild(svgNode('rect', { x: 0, y: 0, width: length, height: width, fill: '#f1f3f7', stroke: '#a6b1c2', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
       var product = catalog.products.find(function (p) { return String(p.id) === String(sheet.productId); });
       (sheet.placements || []).forEach(function (placement) {
         var partIndex = partsForPlan().findIndex(function (p) { return String(p.id) === String(placement.partId); }), group = svgNode('g');
         group.appendChild(svgNode('title', {}, 'Деталь ' + partName(placement.partId) + ': ' + number(placement.width) + ' × ' + number(placement.height) + ' мм' + (placement.rotated ? ', повёрнута на 90°' : '')));
-        group.appendChild(svgNode('rect', { x: placement.x, y: placement.y, width: placement.width, height: placement.height, fill: palette[Math.max(0, partIndex) % palette.length], stroke: '#697d73', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
+        group.appendChild(svgNode('rect', { x: placement.x, y: placement.y, width: placement.width, height: placement.height, fill: palette[Math.max(0, partIndex) % palette.length], stroke: '#6f8097', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
         var textSize = Math.min(length / 36, Math.min(placement.width, placement.height) / 4);
-        if (textSize >= 8) group.appendChild(svgNode('text', { x: placement.x + placement.width / 2, y: placement.y + placement.height / 2, 'text-anchor': 'middle', 'font-size': textSize, 'font-weight': 700, fill: '#2b4137' }, partName(placement.partId)));
+        if (textSize >= 8) group.appendChild(svgNode('text', { x: placement.x + placement.width / 2, y: placement.y + placement.height / 2, 'text-anchor': 'middle', 'font-size': textSize, 'font-weight': 700, fill: '#273952' }, partName(placement.partId)));
         if ((!product || product.directional !== false) && placement.grainAxis !== null) grainArrow(group, placement.x, placement.y, placement.width, placement.height, 0, marker);
         svg.appendChild(group);
       });
@@ -735,6 +754,7 @@
       box.appendChild(element('p', { class: 'hpl-caption', text: 'Цены и наличие берутся из каталога сайта. Сохранённые в браузере размеры пересчитываются при открытии страницы; доставка и монтаж на месте не включены.' }));
     }
     function renderNavigation() {
+      root.setAttribute('data-step', String(step));
       var list = clear($('#hpl-step-list'));
       steps.forEach(function (label, index) {
         var n = index + 1;
@@ -794,23 +814,32 @@
       if (printTimer) { clearTimeout(printTimer); printTimer = null; }
       document.body.classList.remove('felice-hpl-print');
       var old = document.getElementById('felice-hpl-printout'); if (old) old.remove();
+      if (printFocus && printFocus.isConnected) printFocus.focus({ preventScroll: true });
+      printFocus = null;
     }
     function printResult() {
       recalculate(); if (!selectedOption) { goTo(5); return; } clearPrint();
       var content = $('#hpl-result').cloneNode(true), renamed = {};
+      content.id = 'felice-hpl-print-result';
+      printFocus = $('#hpl-result [data-action="print"]');
       content.querySelectorAll('[id]').forEach(function (node) { var id = node.id; renamed[id] = id + '-print'; node.id = renamed[id]; });
       content.querySelectorAll('*').forEach(function (node) {
-        ['marker-end', 'aria-labelledby'].forEach(function (name) {
+        ['marker-start', 'marker-end', 'aria-labelledby'].forEach(function (name) {
           var value = node.getAttribute(name); if (!value) return;
           Object.keys(renamed).forEach(function (id) { value = value.replace('url(#' + id + ')', 'url(#' + renamed[id] + ')'); if (value === id) value = renamed[id]; }); node.setAttribute(name, value);
         });
       });
+      content.querySelectorAll('img').forEach(function (img) { img.loading = 'eager'; img.decoding = 'sync'; });
       var printout = element('div', { id: 'felice-hpl-printout', class: 'felice-hpl hpl-print-document' }, [
         element('div', { class: 'hpl-eyebrow', text: 'FELICE · КОМПАКТ-ПЛИТА HPL 12 ММ' }), element('h1', { text: 'Расчёт столешницы' }),
         element('p', { class: 'hpl-caption', text: 'Сформирован ' + new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' }).format(new Date()) + '.' }), content
       ]);
       document.body.appendChild(printout); document.body.classList.add('felice-hpl-print');
-      printTimer = setTimeout(clearPrint, 60000); window.print();
+      // The body-level copy isolates the estimate from category cards/filters.
+      // afterprint handles both printing and cancellation; keep a long fallback
+      // so an open native preview is not cleared after just one minute.
+      printTimer = setTimeout(clearPrint, 300000);
+      try { window.print(); } catch (e) { clearPrint(); announce('Не удалось открыть печать. Повторите попытку.'); }
     }
     root.addEventListener('click', function (event) {
       var button = event.target.closest('button');
@@ -853,7 +882,7 @@
         case 'previous': goTo(step - 1); break;
         case 'refresh': refreshCatalog(); break;
         case 'print': printResult(); break;
-        case 'clear-search': state.search = ''; $('#hpl-decor-search').value = ''; renderCatalog(); break;
+        case 'clear-search': state.search = ''; $('#hpl-decor-search').value = ''; renderCatalog(); save(); break;
         case 'add-part':
           if (state.customParts.length >= 20) return;
           var newPart = { id: nextId(state.customParts, 'T'), length: '1200', width: '600', angle: 0 };
@@ -862,7 +891,7 @@
     });
     root.addEventListener('input', function (event) {
       var input = event.target;
-      if (input.id === 'hpl-decor-search') { state.search = input.value.slice(0, 200); renderCatalog(); return; }
+      if (input.id === 'hpl-decor-search') { state.search = input.value.slice(0, 200); renderCatalog(); save(); return; }
       if (input.hasAttribute('data-dimension')) { state.dimensions[state.shape][input.getAttribute('data-dimension')] = input.value; scheduleCalculation(); return; }
       if (input.hasAttribute('data-part-field')) {
         var part = state.customParts.find(function (p) { return p.id === input.getAttribute('data-part-id'); });
@@ -893,8 +922,11 @@
       if (event.key === 'Enter' && event.target.tagName === 'INPUT' && event.target.type !== 'search') { event.preventDefault(); recalculate(); if (step < 5) goTo(step + 1); }
     });
     window.addEventListener('afterprint', clearPrint);
+    window.addEventListener('pagehide', function () { save(); clearPrint(); });
     renderShapeControls(); renderDimensionControls(); renderGrainControls(); renderManufacturers(); renderWorkControls(); recalculate();
+    return true;
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+  window.FeliceHplEditor = Object.assign({}, window.FeliceHplEditor || {}, { init: start });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { start(); }, { once: true });
+  start();
 }());

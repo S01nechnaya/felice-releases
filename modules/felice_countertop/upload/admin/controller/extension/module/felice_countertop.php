@@ -4,6 +4,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         require_once DIR_SYSTEM.'library/felice_countertop/config.php';
         require_once DIR_SYSTEM.'library/felice_countertop/catalog.php';
         require_once DIR_SYSTEM.'library/felice_countertop/updater.php';
+        require_once DIR_SYSTEM.'library/felice_countertop/placement.php';
     }
 
     private function token() {
@@ -47,6 +48,39 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         return is_array($all) ? $all : array();
     }
 
+    /** File-only upgrades do not invoke install(): repair our own events on the next authorised admin visit. */
+    private function ensureEvents() {
+        $this->load->model('setting/event');
+        $existing = $this->model_setting_event->getEvents();
+        foreach (FeliceCountertopPlacement::events() as $definition) {
+            $matching = array();
+            foreach ($existing as $event) {
+                if (isset($event['code']) && $event['code'] === $definition['code']) {
+                    $matching[] = $event;
+                }
+            }
+            if (count($matching) === 1 && $matching[0]['trigger'] === $definition['trigger']
+                && $matching[0]['action'] === $definition['action'] && (int)$matching[0]['status'] === 1
+                && (int)$matching[0]['sort_order'] === 100) {
+                continue;
+            }
+            // Only module-owned codes are touched; duplicate or obsolete copies are replaced together.
+            $this->model_setting_event->deleteEventByCode($definition['code']);
+            $this->model_setting_event->addEvent($definition['code'], $definition['trigger'], $definition['action'], 1, 100);
+        }
+    }
+
+    private function removeEvents() {
+        $this->load->model('setting/event');
+        foreach (FeliceCountertopPlacement::events() as $definition) {
+            $this->model_setting_event->deleteEventByCode($definition['code']);
+        }
+    }
+
+    private function categoryPlacement($categoryId) {
+        return FeliceCountertopPlacement::resolve($this->db, 0, (int)$this->config->get('config_language_id'), $categoryId);
+    }
+
     public function index() {
         $this->libraries();
         try {
@@ -62,8 +96,12 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         $all = $this->savedSettings();
         $cfg = FeliceCountertopConfig::load(isset($all[FeliceCountertopConfig::SETTINGS_KEY]) ? $all[FeliceCountertopConfig::SETTINGS_KEY] : null);
         $status = array_key_exists('module_felice_countertop_status', $all) ? (bool)$all['module_felice_countertop_status'] : true;
+        $categoryId = isset($all[FeliceCountertopPlacement::CATEGORY_KEY]) ? $all[FeliceCountertopPlacement::CATEGORY_KEY] : 0;
         try {
             $this->authorize('access', false);
+            if ($this->user->hasPermission('modify', 'extension/module/felice_countertop')) {
+                $this->ensureEvents();
+            }
             if (isset($this->request->server['REQUEST_METHOD']) && $this->request->server['REQUEST_METHOD'] === 'POST') {
                 $this->authorize();
                 if (!isset($this->request->post['hpl_form_complete']) || $this->request->post['hpl_form_complete'] !== '1') {
@@ -75,9 +113,18 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
                         isset($this->request->post['override_rows']) ? $this->request->post['override_rows'] : array())
                 );
                 $cfg = FeliceCountertopConfig::normalize($input);
+                $categoryId = FeliceCountertopPlacement::categoryId(isset($this->request->post[FeliceCountertopPlacement::CATEGORY_KEY])
+                    ? $this->request->post[FeliceCountertopPlacement::CATEGORY_KEY] : $categoryId);
+                if ($categoryId > 0) {
+                    $selected = $this->categoryPlacement($categoryId);
+                    if (empty($selected['id'])) {
+                        throw new RuntimeException($selected['message']);
+                    }
+                }
                 $status = !empty($this->request->post['module_felice_countertop_status']);
                 $all[FeliceCountertopConfig::SETTINGS_KEY] = $cfg;
                 $all['module_felice_countertop_status'] = $status ? 1 : 0;
+                $all[FeliceCountertopPlacement::CATEGORY_KEY] = $categoryId;
                 // Keep all pre-existing keys, including the former editor's data.
                 $this->model_setting_setting->editSetting('module_felice_countertop', $all, 0);
                 $this->session->data['felice_hpl_success'] = 'Настройки HPL-калькулятора сохранены.';
@@ -87,6 +134,12 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         } catch (Throwable $e) {
             $error = $e->getMessage();
         }
+        try {
+            $placement = $this->categoryPlacement($categoryId);
+        } catch (Throwable $e) {
+            $placement = array('id' => 0, 'message' => 'Не удалось определить категорию. Проверьте ID категории и журнал ошибок.');
+            $this->log->write('FELICE HPL placement: '.$e->getMessage());
+        }
         $data = array(
             'heading_title' => $this->language->get('heading_title'), 'version' => FeliceCountertopConfig::VERSION,
             'status' => $status, 'rates' => array(), 'override_rows' => array(), 'error_warning' => $error,
@@ -95,6 +148,10 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             'search_url' => html_entity_decode($this->url('search'), ENT_QUOTES, 'UTF-8'),
             'cancel' => html_entity_decode($this->url->link('marketplace/extension', 'user_token='.$this->session->data['user_token'].'&type=module', true), ENT_QUOTES, 'UTF-8'),
             'editor_url' => (defined('HTTPS_CATALOG') ? HTTPS_CATALOG : HTTP_CATALOG).'index.php?route=extension/module/felice_countertop',
+            'category_id' => is_scalar($categoryId) ? $categoryId : 0,
+            'placement_message' => $placement['message'], 'placement_valid' => !empty($placement['id']),
+            'category_url' => !empty($placement['id']) ? (defined('HTTPS_CATALOG') ? HTTPS_CATALOG : HTTP_CATALOG)
+                .'index.php?route=product/category&path='.(int)$placement['id'] : '',
             'feed_url' => FeliceCountertopUpdater::FEED, 'backup' => $this->updater()->status(),
             'update' => isset($this->session->data['felice_hpl_update']) ? $this->session->data['felice_hpl_update'] : null,
             'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : ''
@@ -187,6 +244,10 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             $this->authorize();
             $id = isset($this->request->post['backup_id']) ? $this->request->post['backup_id'] : null;
             $result = $this->updater()->rollback($id);
+            if (isset($result['from']) && version_compare($result['from'], '0.2.1', '<')) {
+                // The old controller has no category hooks. Remove them only after a successful file rollback.
+                $this->removeEvents();
+            }
             $this->session->data['felice_hpl_success'] = 'Восстановлены файлы версии '.$result['from'].'. Тарифы и настройки сохранены.';
         } catch (Throwable $e) {
             $this->session->data['felice_hpl_error'] = $e->getMessage();
@@ -212,10 +273,21 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         if (!isset($all[FeliceCountertopConfig::SETTINGS_KEY])) {
             $all[FeliceCountertopConfig::SETTINGS_KEY] = FeliceCountertopConfig::defaults();
         }
+        if (!array_key_exists(FeliceCountertopPlacement::CATEGORY_KEY, $all)) {
+            $all[FeliceCountertopPlacement::CATEGORY_KEY] = 0;
+        }
         $this->model_setting_setting->editSetting('module_felice_countertop', $all, 0);
+        $this->ensureEvents();
     }
 
     public function uninstall() {
+        $this->libraries();
+        $this->token();
+        if (!$this->user->hasPermission('modify', 'extension/extension/module')
+            && !$this->user->hasPermission('modify', 'extension/module/felice_countertop')) {
+            throw new RuntimeException('Недостаточно прав для удаления модуля.');
+        }
+        $this->removeEvents();
         // Keep module data for reinstallation; no product or order data is touched.
     }
 }

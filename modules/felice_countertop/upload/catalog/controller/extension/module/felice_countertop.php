@@ -17,6 +17,64 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         return is_file(rtrim($storage, '/\\').'/felice_countertop_updates/busy.json');
     }
 
+    private function placement() {
+        require_once DIR_SYSTEM.'library/felice_countertop/config.php';
+        require_once DIR_SYSTEM.'library/felice_countertop/placement.php';
+        if ($this->registry->has('felice_hpl_category_placement')) {
+            return $this->registry->get('felice_hpl_category_placement');
+        }
+        try {
+            $placement = FeliceCountertopPlacement::resolve($this->db,
+                (int)$this->config->get('config_store_id'), (int)$this->config->get('config_language_id'),
+                $this->config->get(FeliceCountertopPlacement::CATEGORY_KEY));
+        } catch (Throwable $e) {
+            $this->log->write('FELICE HPL placement: '.$e->getMessage());
+            $placement = array('id' => 0, 'name' => '', 'source' => 'error');
+        }
+        $this->registry->set('felice_hpl_category_placement', $placement);
+        return $placement;
+    }
+
+    private function isTargetCategory() {
+        if (!$this->enabled() || $this->busy()) {
+            return false;
+        }
+        $placement = $this->placement();
+        $path = isset($this->request->get['path']) ? $this->request->get['path'] : '';
+        return !empty($placement['id']) && FeliceCountertopPlacement::currentCategoryId($path) === (int)$placement['id'];
+    }
+
+    /** OpenCart 3 controller/before receives (&$route, &$args). Assets only: no product catalogue here. */
+    public function categoryBefore(&$route = null, &$args = null) {
+        if (!is_string($route) || $route !== 'product/category' || !$this->isTargetCategory()) {
+            return;
+        }
+        $version = FeliceCountertopConfig::VERSION;
+        $this->document->addStyle('catalog/view/stylesheet/felice_countertop/category.css?v='.$version);
+        $this->document->addScript('catalog/view/javascript/felice_countertop/category.js?v='.$version);
+    }
+
+    /** OpenCart 3 view/before receives (&$route, &$data, &$code). Preserve the native template and other modules. */
+    public function categoryView(&$route = null, &$data = null, &$code = null) {
+        if (!is_string($route) || !preg_match('~(?:^|/)product/category$~D', $route)
+            || !is_array($data) || !$this->isTargetCategory()) {
+            return;
+        }
+        $content = isset($data['content_top']) && is_string($data['content_top']) ? $data['content_top'] : '';
+        if (strpos($content, 'id="felice-hpl-category"') !== false) {
+            return;
+        }
+        $placement = $this->placement();
+        $entry = array(
+            'category_entry' => true, 'embedded' => false, 'version' => FeliceCountertopConfig::VERSION,
+            'category_title' => isset($data['heading_title']) ? $data['heading_title'] : $placement['name'],
+            'fragment_url' => html_entity_decode($this->url->link('extension/module/felice_countertop/fragment',
+                'category_id='.(int)$placement['id'], true), ENT_QUOTES, 'UTF-8'),
+            'editor_url' => html_entity_decode($this->url->link('extension/module/felice_countertop', '', true), ENT_QUOTES, 'UTF-8')
+        );
+        $data['content_top'] = $this->load->view('extension/module/felice_countertop', $entry).$content;
+    }
+
     private function catalogData() {
         $this->loadHpl();
         $configuration = FeliceCountertopConfig::load($this->config->get(FeliceCountertopConfig::SETTINGS_KEY));
@@ -46,7 +104,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         $heading = 'Калькулятор столешниц HPL — Феличе';
         $this->document->setTitle($heading);
         $this->document->setDescription('Расчёт листов компакт-плиты HPL 12 мм, раскроя и обработки по вашим размерам.');
-        $data = array('heading_title' => $heading, 'version' => FeliceCountertopConfig::VERSION);
+        $data = array('heading_title' => $heading, 'version' => FeliceCountertopConfig::VERSION,
+            'category_entry' => false, 'embedded' => false);
         $this->response->addHeader('Cache-Control: private, no-store');
         if (!$this->enabled() || $this->busy()) {
             if ($this->busy()) {
@@ -87,6 +146,40 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         }
         $this->loadHpl();
         $this->response->setOutput(json_encode($this->catalogData(),
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Requested only after the visitor opens the category calculator. No page navigation or contact gate. */
+    public function fragment() {
+        $this->response->addHeader('Content-Type: application/json; charset=utf-8');
+        $this->response->addHeader('Cache-Control: private, no-store');
+        $this->response->addHeader('X-Robots-Tag: noindex');
+        if (!$this->enabled() || $this->busy()) {
+            $this->response->addHeader('HTTP/1.1 503 Service Unavailable');
+            $this->response->addHeader('Retry-After: 30');
+            $this->response->setOutput(json_encode(array('error' => $this->busy()
+                ? 'Калькулятор обновляется. Повторите открытие через полминуты.'
+                : 'Калькулятор временно отключён.'), JSON_UNESCAPED_UNICODE));
+            return;
+        }
+        $placement = $this->placement();
+        $requested = isset($this->request->get['category_id']) ? $this->request->get['category_id'] : '';
+        if (empty($placement['id']) || !is_scalar($requested) || (string)$requested !== (string)$placement['id']) {
+            $this->response->addHeader('HTTP/1.1 404 Not Found');
+            $this->response->setOutput(json_encode(array('error' => 'Калькулятор не подключён к этой категории.'), JSON_UNESCAPED_UNICODE));
+            return;
+        }
+        $version = FeliceCountertopConfig::VERSION;
+        $catalogUrl = html_entity_decode($this->url->link('extension/module/felice_countertop/catalog', '', true), ENT_QUOTES, 'UTF-8');
+        $data = array('category_entry' => false, 'embedded' => true, 'version' => $version,
+            'heading_title' => 'Расчёт столешницы HPL 12 мм', 'catalog_url' => $catalogUrl,
+            'bootstrap_json' => json_encode(array('catalog' => $this->catalogData(), 'catalog_url' => $catalogUrl),
+                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE));
+        $result = array('html' => $this->load->view('extension/module/felice_countertop', $data),
+            'assets' => array('styles' => array('catalog/view/stylesheet/felice_countertop/editor.css?v='.$version),
+                'scripts' => array('catalog/view/javascript/felice_countertop/core.js?v='.$version,
+                    'catalog/view/javascript/felice_countertop/editor.js?v='.$version)));
+        $this->response->setOutput(json_encode($result,
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE));
     }
 }

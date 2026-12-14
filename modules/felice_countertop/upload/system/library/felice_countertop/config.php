@@ -4,7 +4,7 @@
  * The old module_felice_countertop_data setting is never overwritten.
  */
 class FeliceCountertopConfig {
-    const VERSION = '0.2.0';
+    const VERSION = '0.2.1';
     const SETTINGS_KEY = 'module_felice_countertop_hpl';
 
     public static function defaults() {

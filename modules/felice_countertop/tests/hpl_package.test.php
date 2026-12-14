@@ -10,8 +10,13 @@ if (!is_file($feedPath)) {
     throw new RuntimeException('Build the real release ZIP before running the package integration test.');
 }
 $feed = json_decode(file_get_contents($feedPath), true);
-$archive = $dist.'/FELICE_COUNTERTOP_v0_2_0.ocmod.zip';
 $feed = FeliceCountertopUpdater::validateFeed($feed, '0.1.3', '3.0.3.8-ce.1.1', PHP_VERSION, true);
+$archiveName = basename(parse_url($feed['package_url'], PHP_URL_PATH));
+$expectedName = 'FELICE_COUNTERTOP_v'.str_replace('.', '_', $feed['version']).'.ocmod.zip';
+if ($archiveName !== $expectedName) {
+    throw new RuntimeException('Release filename does not match the advertised version');
+}
+$archive = $dist.'/'.$archiveName;
 $checked = FeliceCountertopUpdater::inspectArchive($archive, $feed);
 if (!isset($checked['manifest']['version']) || $checked['manifest']['version'] !== FeliceCountertopConfig::VERSION) {
     throw new RuntimeException('Installer/core version mismatch');
