@@ -4,6 +4,7 @@ Only stored synthetic analyses, CRM identity/actor probe and external transport
 are fixtures. No production config, API credentials or network calls.
 """
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,11 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 import unified_agent as worker
 import hub1_direct_read_job as read_job
+import hub1_direct_live_reader as live_reader
+import hub1_direct_execute_job as execute_job
+import hub1_direct_effect_job as effect_job
+import hub1_approved_experience as experience
+import agent_management as management
 
 
 def verify_direct_unknown_lifecycle(t):
@@ -49,7 +55,16 @@ def verify_direct_unknown_lifecycle(t):
         t.execute("INSERT INTO hub_agent_jobs(id,created_by,job_type,status,payload_json,result_text) VALUES(%s,3,'user_request','done',%s,'Сохранённый анализ')",(jid,encode(payload)))
         t.execute("INSERT INTO hub_agent_strategy_memory(id,created_by,memory_type,domain,status,title,source_ref,baseline_json,action_json,outcome_json) VALUES(%s,3,'management_case','direct','proposed','Кухни',%s,%s,%s,'{}')",
                   (cid,'management_case:'+format(cid,'032x'),encode(baseline),encode(action)))
+    t.execute("UPDATE hub_accounts SET settings_json=%s WHERE id=77",(encode({'timezone':'UTC'}),))
     original_jobs=[t.job(i)['payload_json'] for i in (910001,910002)]
+    # Advance only the isolated test clocks, not any saved receipt, grant,
+    # journal hash, observation or production implementation.
+    clock_offset=timedelta(days=-20)
+    class FixtureClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz)+clock_offset
+
     terms=['бесплатно'];calls=[]
     def fake_urlopen(request,timeout):
         assert request.full_url.endswith('/campaigns'), request.full_url
@@ -81,8 +96,14 @@ def verify_direct_unknown_lifecycle(t):
         assert t.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=%s AND status='pending'",(jid,))==1
         handler={'hub1_direct_read':worker.hub1_process_direct_read_job,
                  'hub1_direct_execute':worker.hub1_process_direct_execute_job,
-                 'hub1_direct_reconcile':worker.hub1_process_direct_reconcile_job}[kind]
-        with patch.object(read_job,'_probe_actor',side_effect=probe),patch.object(worker,'_yandex_cred',side_effect=credential),patch('urllib.request.urlopen',side_effect=fake_urlopen):
+                 'hub1_direct_reconcile':worker.hub1_process_direct_reconcile_job,
+                 'hub1_direct_effect':worker.hub1_process_direct_effect_job}[kind]
+        transport=fake_urlopen if kind!='hub1_direct_effect' else None
+        with patch.object(read_job,'_probe_actor',side_effect=probe), \
+             patch.object(worker,'_yandex_cred',side_effect=credential if transport else AssertionError('effect must not access credentials')), \
+             patch('urllib.request.urlopen',side_effect=transport or AssertionError('effect must not access network')), \
+             patch.object(read_job,'datetime',FixtureClock),patch.object(live_reader,'datetime',FixtureClock), \
+             patch.object(execute_job,'datetime',FixtureClock),patch.object(effect_job,'datetime',FixtureClock):
             result=handler(t.con,t.job(jid))
         assert t.job(jid)['status']=='done',result
         return result
@@ -92,10 +113,20 @@ def verify_direct_unknown_lifecycle(t):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
         address=f'http://127.0.0.1:{port}'
-        env=dict(os.environ,HUB1_BROWSER_FIXTURE='1',HUB1_BROWSER_FIXTURE_ROOT=str(t.php_fixture_root))
+        clock_file=Path(tmp)/'fixture-clock'
+        clock_file.write_text('-20d\n')
+        library=os.environ['HUB1_TEST_FAKETIME_LIBRARY']
+        assert Path(library).is_file(),library
+        env=dict(os.environ,HUB1_BROWSER_FIXTURE='1',HUB1_BROWSER_FIXTURE_ROOT=str(t.php_fixture_root),
+                 LD_PRELOAD=library,FAKETIME_TIMESTAMP_FILE=str(clock_file),
+                 FAKETIME_NO_CACHE='1',FAKETIME_DONT_FAKE_MONOTONIC='1')
+        def check_php_clock():
+            stamp=int(subprocess.check_output(['php','-r','echo time();'],env=env,text=True,timeout=10))
+            assert abs(stamp-FixtureClock.now(timezone.utc).timestamp())<10,stamp
+        check_php_clock()
         log=Path(tmp)/'php.log'
         with log.open('wb') as stream:
-            proc=subprocess.Popen(['php','-d',f'session.save_path={tmp}','-d','session.use_strict_mode=1','-S',f'127.0.0.1:{port}',str(Path(__file__).with_name('php_direct_unknown_lifecycle.php'))],cwd=tmp,env=env,stdout=stream,stderr=subprocess.STDOUT)
+            proc=subprocess.Popen(['php','-d',f'session.save_path={tmp}','-d','session.use_strict_mode=1','-d','session.gc_probability=0','-S',f'127.0.0.1:{port}',str(Path(__file__).with_name('php_direct_unknown_lifecycle.php'))],cwd=tmp,env=env,stdout=stream,stderr=subprocess.STDOUT)
             try:
                 for _ in range(100):
                     assert proc.poll() is None,'PHP fixture exited'
@@ -173,6 +204,75 @@ def verify_direct_unknown_lifecycle(t):
                         assert first!=second and first_read!=second_read
                         assert [c['method'] for c in calls]==['get','get','update','get','get','get','get','update','get'],calls
                         assert terms==['бесплатно','петли отдельно','ремонт отдельно']
+                        # The verified execution is the real earlier browser
+                        # request and worker receipt. Wait a simulated 20 days,
+                        # with no editing of past history or time-bound grants.
+                        clock_file.write_text('+0s\n')
+                        clock_offset=timedelta(0)
+                        check_php_clock()
+                        attempt=json.loads(t.job(second)['payload_json'])['execution_attempt_started_at']
+                        observed=applied['observed_at']
+                        from zoneinfo import ZoneInfo
+                        periods,available=effect_job._windows(attempt,observed,ZoneInfo('UTC'))
+                        assert datetime.fromisoformat(available)<datetime.now(timezone.utc)
+                        # Complete saved row coverage with fractional ad
+                        # conversions; the source still cannot prove attribution.
+                        for side in ('before','after'):
+                            for day in effect_job._dates(periods[side]):
+                                t.execute("INSERT INTO hub_metrics_daily(metric_date,source_code,scope_type,scope_external_id,account_external_id,campaign_external_id,impressions,clicks,spend,conversions,currency,provenance) VALUES(%s,'yandex_direct','campaign','123','direct-77','123',20,2,10,%s,'RUB','isolated_c5')",
+                                          (day,'0.25' if side=='before' else '0.5'))
+                        # Run an ordinary saved management plan against the
+                        # native reader and validator, not a synthetic recall.
+                        actor={'user_id':3,'is_admin':True,'group_id':0,'permissions':{
+                            'layer_agent':True,'agent_manual_request':True,'layer_direct':True,'marketing_manage_direct':True}}
+                        def subsequent_analysis(expected,owner=3,account=77,external='direct-77',objects=None):
+                            request={'skill':'direct','platform':'yandex_direct','account_id':account,
+                                     'account_external_id':external,'objects':['123'] if objects is None else objects,
+                                     'periods':[periods['before'],periods['after']],'timezone':'UTC','no_state_save':True}
+                            with patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+                                result=management.run_management(t.con,request,'Управленческий анализ',dict(actor,user_id=owner),{})
+                            assert result['validation_errors']==[],result
+                            assert result['execution']['new_api_requests']==0,result
+                            step=next(s for s in result['execution']['steps'] if s['capability']==experience.CAPABILITY)
+                            records=[x for x in result['evidence']['records'] if x.get('kind')=='approved_experience']
+                            assert len(records)==expected,(step,records)
+                            if expected:
+                                assert step['status']=='ok',step
+                                assert 'Утверждённое наблюдение по кампании' in result['answer'],result['answer']
+                                assert records[0]['data']['experience']['assessment']==assessment
+                                assert 'approved_experience' in result['strategy_review']
+                            else:
+                                assert 'Утверждённое наблюдение по кампании' not in result['answer'],result['answer']
+                        open_card(910002)
+                        expect(page.locator('[data-hub1-effect-request]')).to_be_visible()
+                        body=action('[data-hub1-effect-request]','hub1_direct_effect_request')
+                        assessment=process('hub1_direct_effect',body['provider_effect']['effect_job_id'])
+                        assert assessment['status']=='unverified' and assessment['memory_eligible'],assessment
+                        assert assessment['quality']['rows_read']==14 and assessment['quality']['day_rows_complete'],assessment
+                        assert not assessment['quality']['import_completeness_proven'],assessment
+                        assert assessment['confirmed_contacts'] is None and not assessment['causal_effect_established'],assessment
+                        assert not assessment['external_reads_performed'] and not assessment['external_writes_performed'],assessment
+                        conversions=next(m for m in assessment['metrics'] if m['code']=='conversions')
+                        assert (conversions['before']['value'],conversions['after']['value'],conversions['delta'])==('1.7500','3.5000',None),conversions
+                        expect(page.locator('[data-hub1-experience-approve]')).to_be_visible(timeout=12000)
+                        expect(page.locator('[data-hub1-effect-saved-experience]')).to_be_hidden()
+                        subsequent_analysis(0)
+                        body=action('[data-hub1-experience-approve]','hub1_direct_experience_decide')
+                        assert body['provider_effect']['experience']['status']=='approved',body
+                        expect(page.locator('[data-hub1-effect-saved-experience]')).to_be_visible()
+                        open_card(910002)
+                        expect(page.locator('[data-hub1-effect-saved-experience]')).to_contain_text('Утверждённое наблюдение (не правило)')
+                        subsequent_analysis(1)
+                        subsequent_analysis(0,owner=4)
+                        subsequent_analysis(0,account=88,external='foreign-direct')
+                        subsequent_analysis(0,objects=['501'])
+                        body=action('[data-hub1-experience-revoke]','hub1_direct_experience_decide')
+                        assert body['provider_effect']['experience']['status']=='revoked',body
+                        open_card(910002)
+                        expect(page.locator('[data-hub1-effect-saved-experience]')).to_be_hidden()
+                        subsequent_analysis(0)
+                        assert len(calls)==9,calls
+                        print('Native saved effect → explicit browser approval → validated scoped management recall → revoke: OK')
                         assert not errors,errors
                         assert not blocked,blocked
                         context.close()

@@ -24,6 +24,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
         'hub1_proposal_decision'=>'hub1_proposal_decision',
         'hub1_provider_read_request','hub1_provider_read_status'=>'hub1_provider_read',
         'hub1_direct_execute_confirm','hub1_direct_execute_status','hub1_direct_execute_reconcile','hub1_direct_execute_review'=>'hub1_direct_execution',
+        'hub1_direct_effect_request','hub1_direct_effect_status','hub1_direct_experience_decide'=>'hub1_direct_effect',
         default=>null};
     if($file===null){http_response_code(400);exit;}
     require $root.'/modules/agent/actions/'.$file.'.php';exit;
@@ -41,5 +42,5 @@ $tabUrl=static fn($tab)=>'/';
 header('Content-Type: text/html; charset=UTF-8');header('Cache-Control: no-store');
 echo '<!doctype html><html lang="ru"><meta charset="utf-8"><body>';
 require $root.'/modules/agent/views/hub1_project_cards.php';
-foreach(['hub1_proposal_actions','hub1_provider_read_actions','hub1_direct_execution_actions'] as $view)require $root.'/modules/agent/views/'.$view.'.php';
+foreach(['hub1_proposal_actions','hub1_provider_read_actions','hub1_direct_execution_actions','hub1_direct_effect_actions'] as $view)require $root.'/modules/agent/views/'.$view.'.php';
 echo '</body></html>';
