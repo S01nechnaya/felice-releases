@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from unittest.mock import patch
 
 import agent_learning as policy
 import learning_candidate_runner as runner
@@ -79,7 +80,11 @@ def verify_learning_versions(t):
         return call('dashboard')['value']['rules'][0]
 
     def select(request=u,owner=1):
-        chosen,_=worker._best_learning_rule(t.con,owner,question,request,910,True)
+        # Same isolated database configuration as the existing worker lifecycle.
+        # Do not bypass table_exists or rule eligibility, and forbid live access.
+        with patch.object(worker,'cfg',return_value={'database':'hub1_test'}), \
+             patch('urllib.request.urlopen',side_effect=AssertionError('unexpected network')):
+            chosen,_=worker._best_learning_rule(t.con,owner,question,request,910,True)
         return chosen
 
     t.assertIsNone(select())
