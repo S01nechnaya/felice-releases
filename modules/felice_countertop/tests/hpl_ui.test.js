@@ -203,9 +203,9 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('#hpl-dim-a').fill('2000');
     await page.locator('#hpl-dim-depth').fill('600');
     await page.locator('#hpl-dim-depth').blur();
+    await page.waitForFunction(() => /2\s*000/.test(document.getElementById('hpl-dimension-plan').textContent) && !document.getElementById('hpl-summary-status').textContent.includes('Пересчитываем'));
     await assertNoOverflow(page, 'expanded category desktop');
-    await page.locator('#felice-hpl-category').scrollIntoViewIfNeeded();
-    const opened = await page.screenshot({path:path.join(dir,'category-open.jpg'), type:'jpeg', quality:60});
+    const opened = await page.locator('#felice-hpl-category').screenshot({path:path.join(dir,'category-open.jpg'), type:'jpeg', quality:70});
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await page.locator('#hpl-next').click();
@@ -263,7 +263,8 @@ async function categoryRegression(browser, address, dir) {
     assert.equal(await page.locator('#hpl-dim-a').inputValue(), '2175', 'immediate collapse lost the latest dimension');
     await assertCategoryPreserved(page);
     await assertNoOverflow(page, 'expanded category at 390px');
-    await page.locator('#hpl-step-title-2').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => /2\s*175/.test(document.getElementById('hpl-dimension-plan').textContent) && !document.getElementById('hpl-summary-status').textContent.includes('Пересчитываем'));
+    await page.locator('.hpl-steps').evaluate(node => node.scrollIntoView({block:'start',behavior:'instant'}));
     const mobile = await page.screenshot({path:path.join(dir,'category-mobile.jpg'), type:'jpeg', quality:60});
     await page.locator('#hpl-step-list [data-goto="5"]').click();
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});

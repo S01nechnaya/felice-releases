@@ -223,7 +223,7 @@
 .felice-hpl .hpl-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
 #felice-hpl-printout { display: none; }
 
-/* Navy typography, red actions and large, calm selection cards. */
+/* Navy typography and actions, red selection accents and large, calm cards. */
 .felice-hpl .hpl-hero { background: #f7f8fb; border-color: var(--hpl-border); border-radius: 18px; padding: 30px 32px; }
 .felice-hpl .hpl-hero #hpl-main-title { margin-top: 10px; font-size: clamp(27px, 3vw, 39px); line-height: 1.18; letter-spacing: -.035em; color: var(--hpl-ink); }
 .felice-hpl .hpl-hero p { color: var(--hpl-muted); font-size: 15px; max-width: 660px; }
@@ -245,8 +245,8 @@
 .felice-hpl .hpl-inline-note { background: var(--hpl-paper); }
 .felice-hpl .hpl-button { color: var(--hpl-navy); border-color: #cfd7e5; min-height: 46px; border-radius: 10px; }
 .felice-hpl .hpl-button:hover:not(:disabled) { color: var(--hpl-navy); border-color: #8d9cb4; background: #f4f6fa; }
-.felice-hpl .hpl-button-primary { color: #fff; border-color: var(--hpl-red); background: var(--hpl-red); }
-.felice-hpl .hpl-button-primary:hover:not(:disabled) { color: #fff; border-color: #b82232; background: #b82232; }
+.felice-hpl .hpl-button-primary { color: #fff; border-color: var(--hpl-navy); background: var(--hpl-navy); }
+.felice-hpl .hpl-button-primary:hover:not(:disabled) { color: #fff; border-color: #1d2b3a; background: #1d2b3a; }
 .felice-hpl button:focus-visible, .felice-hpl input:focus-visible, .felice-hpl select:focus-visible, .felice-hpl summary:focus-visible, .felice-hpl a:focus-visible { outline: 3px solid #dd7d88; outline-offset: 3px; }
 .felice-hpl .hpl-shape-card { color: var(--hpl-navy); min-height: 194px; padding: 19px 18px; border-radius: 14px; }
 .felice-hpl .hpl-shape-card svg { height: 78px; margin-bottom: 17px; }
