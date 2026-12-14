@@ -354,7 +354,8 @@ def _review_allows_new(runtime, con, d, plan, attempt, raw):
     attempt_id, stamp = _reconcile_attempt(runtime, con, original_id, owner, old, prior_plan, prior, grant)
     review = _latest(runtime, con, 'hub1_direct_unknown_review', 'hub1_review:' + str(original_id))
     if (not review or not reader._id(review.get('id')) or review.get('actor_user_id') != owner
-            or review.get('status') != 'recorded' or plan['read_result_audit_id'] <= review['id']):
+            or review.get('status') != 'recorded'
+            or not review['id'] < plan['read_request_audit_id'] < plan['read_result_audit_id']):
         return False
     event = reader._object(review.get('payload_json'), 262144)
     if (event.get('schema') != 'felice.hub1.direct_unknown_review.v1'
@@ -410,7 +411,8 @@ def _review_allows_new(runtime, con, d, plan, attempt, raw):
     observed, reviewed = read_job._time(out.get('observed_at')), read_job._time(event.get('reviewed_at'))
     return (event.get('basis') == expected and attempt_id < read['id'] < receipt['id'] < review['id']
             and read_job._time(stamp) <= observed <= reviewed <= datetime.now(timezone.utc)
-            and (reviewed - observed).total_seconds() <= MAX_CONSENT_SECONDS)
+            and (reviewed - observed).total_seconds() <= MAX_CONSENT_SECONDS
+            and read_job._time(plan['observed_at']) >= reviewed)
 
 
 def _campaign_fence(runtime, con, d, plan=None):

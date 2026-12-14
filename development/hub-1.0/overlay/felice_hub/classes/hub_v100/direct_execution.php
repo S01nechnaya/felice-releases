@@ -188,7 +188,10 @@ final class FeliceHub1DirectExecutionJournal
         $reviewView=$this->reconciliation(['last_execution_request_audit_id'=>(int)$request['id'],'can_reconcile'=>true,'reconciliation'=>[]],$entry);
         $basis=$reviewView['reconciliation']['review_basis']??null;
         $review=$this->reviewRecord($entry,$basis,$reviewView['reconciliation']['observed_at']??null);
-        return!$review||$plan['read_result_audit_id']<=(int)$review['id'];
+        if(!$review||$plan['read_request_audit_id']<=(int)$review['id']||$plan['read_result_audit_id']<=$plan['read_request_audit_id'])return true;
+        $decision=self::decode($review['payload_json']);
+        $checked=strtotime($plan['observed_at']);$resolved=strtotime($decision['reviewed_at']);
+        return $checked===false||$resolved===false||$checked<$resolved;
     }
     private static function base(array $case,array $project,array $approval,int $jobId):array{
         return['schema'=>self::VIEW_SCHEMA,'job_id'=>$jobId,'case_id'=>(int)$case['id'],

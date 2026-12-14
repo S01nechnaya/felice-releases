@@ -1,5 +1,6 @@
 """Real PHP final consent → Python queue/client → PHP projection, with fake IO."""
 import json
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import shutil
@@ -126,11 +127,20 @@ class DirectExecuteLifecycle(unittest.TestCase):
         e = executed.execute
         prior = dict(self.h.fx.d)
         new = dict(prior, case_id=89, proposal_id='hp1_aaaaaaaaaaaaaaaaaaaa')
-        fresh = dict(self.h.plan, read_result_audit_id=review['id']+1)
+        reviewed = json.loads(review['payload_json'])['reviewed_at']
+        fresh = dict(self.h.plan, read_request_audit_id=review['id']+1,
+                     read_result_audit_id=review['id']+2, observed_at=reviewed)
+        earlier = (datetime.fromisoformat(reviewed.replace('Z', '+00:00')) - timedelta(seconds=1)).isoformat()
         with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
             e._campaign_fence(self.h.fx.runtime, self.h.fx.con, prior, fresh)
         with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
             e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new, self.h.plan)
+        with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
+            e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new,
+                              dict(fresh, read_request_audit_id=review['id']))
+        with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
+            e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new,
+                              dict(fresh, observed_at=earlier))
         e._campaign_fence(self.h.fx.runtime, self.h.fx.con, new, fresh)
         with self.assertRaisesRegex(e.reader._Blocked, 'campaign_execution_unresolved'):
             e._campaign_fence(self.h.fx.runtime, self.h.fx.con, dict(new, account_external_id='wrong'), fresh)
