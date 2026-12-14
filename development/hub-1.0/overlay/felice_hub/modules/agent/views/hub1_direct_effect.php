@@ -72,9 +72,9 @@ $hub1EffectCommon=static function()use($jobId,$mc,$hub1Id,$hub1Project,$hub1Stat
     <p class="text-muted" data-hub1-effect-evaluated<?php if(!is_string($hub1EffectAssessment['evaluated_at']??null)):?> hidden<?php endif;?>>Оценка сохранена: <time data-hub1-effect-evaluated-time datetime="<?php echo felice080_e((string)($hub1EffectAssessment['evaluated_at']??''));?>"><?php echo felice080_e((string)($hub1EffectAssessment['evaluated_at']??''));?></time></p>
   </div>
   <section data-hub1-effect-experience<?php if($hub1EffectSummary===''&&$hub1EffectSaved===''&&($hub1EffectExperience['status']??'not_reviewed')==='not_reviewed'):?> hidden<?php endif;?>>
-    <h5><strong>Опыт для следующих рекомендаций</strong></h5>
+    <h5><strong>Наблюдения для следующих рекомендаций</strong></h5>
     <div data-hub1-effect-saved-experience<?php if(!$hub1EffectApproved||$hub1EffectSaved===''):?> hidden<?php endif;?>>
-      <strong>Сохранённое наблюдение</strong><p data-hub1-effect-saved-summary><?php echo felice080_e($hub1EffectSaved);?></p>
+      <strong>Утверждённое наблюдение (не правило)</strong><p data-hub1-effect-saved-summary><?php echo felice080_e($hub1EffectSaved);?></p>
     </div>
     <div data-hub1-effect-candidate-experience<?php if($hub1EffectSummary===''||($hub1EffectApproved&&$hub1EffectCurrent)):?> hidden<?php endif;?>>
       <strong>Проект наблюдения</strong><p data-hub1-effect-candidate-summary><?php echo felice080_e($hub1EffectSummary);?></p>

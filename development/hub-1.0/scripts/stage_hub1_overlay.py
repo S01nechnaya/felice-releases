@@ -328,6 +328,104 @@ def _patch_yandex_import(code: str) -> str:
     return code[:start] + body + code[end:]
 
 
+
+def _patch_learning_version_contract(target: Path) -> None:
+    """Bind the existing rule lifecycle to the staged code, not just .84 files."""
+    app = target / 'felice_private/hub/app'
+    original = ('unified_agent.py', 'trainer_cases_v1.json', 'trainer_foundation.py',
+                'trainer_scenarios.py', 'agent_contracts.py', 'agent_learning.py',
+                'learning_candidate_runner.py', 'agent_capabilities.py', 'agent_tool_adapters.py',
+                'trainer_tool_cases.py', 'agent_execution_policy.py', 'agent_management.py',
+                'agent_management_readers.py', 'agent_management_host.py', 'agent_management_cases.py',
+                'agent_management_digest.py')
+    extra = ('agent_evidence.py', 'agent_hub1_strategy.py', 'hub1_direct_reader.py',
+             'hub1_inventory_reader.py', 'hub1_entity30_reader.py', 'hub1_strategy_enhance.py',
+             'hub1_interim_goals.py', 'hub1_inventory_enhance.py', 'hub1_proposals.py',
+             'hub1_stock_context.py', 'hub1_direct_live_reader.py', 'hub1_direct_read_job.py',
+             'hub1_direct_execute_job.py', 'hub1_approved_experience.py', 'hub1_direct_effect_job.py',
+             'hub1_inventory_resume.py', 'hub1_avito_reader.py', 'hub1_yandex_import.py',
+             'hub1_management_view.py')
+    components = original + extra
+
+    def replace_once(code, old, new):
+        if code.count(old) != 1:
+            raise RuntimeError('Published learning contract changed: ' + old[:100])
+        return code.replace(old, new, 1)
+
+    runner = app / 'learning_candidate_runner.py'
+    code = runner.read_text(encoding='utf-8')
+    anchor = "    names = ('unified_agent.py', 'trainer_cases_v1.json', 'trainer_foundation.py',\n"
+    if code.count(anchor) != 2:
+        raise RuntimeError('Published learning fingerprint functions changed')
+    # Both fresh and cached fingerprints must cover the identical code.
+    for _ in range(2):
+        start = code.index(anchor)
+        end = code.index("'agent_management_digest.py')", start) + len("'agent_management_digest.py')")
+        code = code[:start] + '    names = ' + repr(components) + code[end:]
+    runner.write_text(code, encoding='utf-8')
+
+    review = target / 'felice_hub/classes/hub_v0968/learning_review.php'
+    code = review.read_text(encoding='utf-8')
+    old = "private const COMPONENTS=[" + ','.join(repr(x) for x in original[:10]) + "];"
+    new = "private const COMPONENTS=[" + ','.join(repr(x) for x in components) + "];"
+    code = replace_once(code, old, new)
+    anchor = '    public function dashboard():array'
+    helper = """    /** Projection only: history is retained; an obsolete proof is not an active rule. */
+    private function currentValidation(stdClass $rule,bool $active):bool
+    {
+        $gov=self::object($rule->governance??null);$validation=self::object($gov->validation??null);
+        $scope=self::object($rule->scope??null);$sha=self::ruleDigest($rule);
+        if((int)($rule->learning_schema_version??0)<1||(int)($scope->user_id??0)!==$this->uid
+            ||($gov->content_sha256??'')!==$sha||($validation->status??'')!=='passed'
+            ||($validation->rule_sha256??'')!==$sha||!is_array($validation->case_ids??null)||!$validation->case_ids
+            ||($gov->test_request->requested_by??0)!==$this->uid)return false;
+        $proof=self::object($validation->runtime_fingerprints??null);
+        foreach(self::COMPONENTS as $name){
+            $path=$this->app.'/'.$name;
+            if(!is_file($path)||!is_string($proof->{$name}??null)||!hash_equals(hash_file('sha256',$path),$proof->{$name}))return false;
+        }
+        if(($validation->suite_sha256??'')!==$proof->{'trainer_cases_v1.json'}
+            ||($validation->worker_sha256??'')!==$proof->{'unified_agent.py'})return false;
+        if($active){
+            $approval=self::object($gov->approval??null);
+            if(($approval->rule_sha256??'')!==$sha||(int)($approval->approved_by??0)!==$this->uid
+                ||!is_string($approval->approved_at??null)||strtotime($approval->approved_at)===false)return false;
+        }
+        return true;
+    }
+"""
+    code = replace_once(code, anchor, helper + anchor)
+    old = "$row['review_state']=$gov['state']??(($row['status']==='active')?'legacy_review':$row['status']);unset($row['rule_json']);$out[]=$row;}"
+    new = """$row['review_state']=$gov['state']??(($row['status']==='active')?'legacy_review':$row['status']);
+            $row['review_version']='';
+            try{$decoded=self::decodeRule($row);
+                if((int)($decoded->learning_schema_version??0)>=1)$row['review_version']=self::ruleDigest($decoded);
+                if(in_array($row['review_state'],['active','tested'],true)
+                    &&(!$this->currentValidation($decoded,$row['review_state']==='active')
+                       ||($row['review_state']==='active'&&$row['status']!=='active')
+                       ||($row['review_state']==='tested'&&$row['status']!=='review')))$row['review_state']='needs_revalidation';
+            }catch(Throwable $e){if(in_array($row['review_state'],['active','tested'],true))$row['review_state']='needs_revalidation';}
+            unset($row['rule_json']);$out[]=$row;}"""
+    code = replace_once(code, old, new)
+    # Use the same version gate at activation; no change to the original role,
+    # row lock, raw fingerprint, test request or compare-and-set checks.
+    old = "if(($gov->state??'')!=='tested'||($validation->status??'')!=='passed'"
+    new = "if(!$this->currentValidation($rule,false)||($gov->state??'')!=='tested'||($validation->status??'')!=='passed'"
+    code = replace_once(code, old, new)
+    review.write_text(code, encoding='utf-8')
+
+    view = target / 'felice_hub/modules/agent/views/learning_review.php'
+    code = view.read_text(encoding='utf-8')
+    code = replace_once(code, "'active'=>'Активно',", "'active'=>'Действующее правило','needs_revalidation'=>'Не действует: требуется повторная проверка',")
+    code = replace_once(code, 'Комментарий сохраняется как кандидат.', 'История обратной связи не является действующим правилом. Утверждённое наблюдение в карточке результата — отдельный факт, а не правило. Комментарий сохраняется как кандидат.')
+    anchor = '<p style="margin-top:8px"><strong>Исходный вопрос:</strong>'
+    code = replace_once(code, anchor,
+        """<?php if(!empty($ruleRow['review_version'])):?><p><strong>Версия правила:</strong> <code title="<?php echo felice080_e($ruleRow['review_version']);?>"><?php echo felice080_e(substr($ruleRow['review_version'],0,12));?></code><?php if(!empty($lrScope['account_id'])):?> · Аккаунт <?php echo(int)$lrScope['account_id'];?><?php endif;?></p><?php endif;?>
+<?php if($lrState==='needs_revalidation'):?><p class="text-warning">Сохранённая история не удалена. Эта версия не подтверждена текущим кодом и не должна применяться до нового теста и активации.</p><?php endif;?>
+""" + anchor)
+    view.write_text(code, encoding='utf-8')
+
+
 def stage(target: Path) -> dict:
     target=target.resolve()
     if target==ROOT or target==DEV or ROOT in target.parents or target==Path('/'):
@@ -794,10 +892,11 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['agent_action']??'')==='
     ui.write_text(ui_code,encoding='utf-8')
     for name in ('hub1_stock_navigation.php','hub1_proposal_actions.php','hub1_project_progress_actions.php','hub1_execution_intent_actions.php','hub1_provider_read_actions.php','hub1_direct_execution_actions.php','hub1_direct_effect_actions.php'):
         shutil.copyfile(DEV/'overlay/felice_hub/modules/agent/views'/name,ui.parent/name)
+    _patch_learning_version_contract(target)
     report={'schema':'felice.hub.1.0.staged.v2','status':'code_only_not_deployable',
             'baseline':'0.9.84','base_source':'0.9.81','source_zip_files':base_files,
             'verified_release_chain':verified,
-            'patched_modules':['agent_management.py','agent_hub1_strategy.py','trainer_scenarios.py',
+            'patched_modules':['learning_candidate_runner.py','classes/hub_v0968/learning_review.php','views/learning_review.php','agent_management.py','agent_hub1_strategy.py','trainer_scenarios.py',
                                'agent_evidence.py','hub1_direct_reader.py','hub1_direct_live_reader.py','hub1_direct_read_job.py','hub1_direct_execute_job.py','hub1_direct_effect_job.py','unified_agent.py',
                                'hub1_strategy_enhance.py', 'hub1_proposals.py',
                                'hub1_interim_goals.py','hub1_inventory_reader.py','hub1_inventory_enhance.py','hub1_entity30_reader.py',
