@@ -198,7 +198,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
     public function install() {
         $this->libraries();
         $this->token();
-        if (!$this->user->hasPermission('modify', 'marketplace/extension')
+        if (!$this->user->hasPermission('modify', 'extension/extension/module')
             && !$this->user->hasPermission('modify', 'extension/module/felice_countertop')) {
             throw new RuntimeException('Недостаточно прав для установки.');
         }

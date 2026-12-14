@@ -84,8 +84,8 @@ hplTest('Arcobaleno real full, half and long formats share decor', function() us
     hplEqual(array($a['length'],$a['width'],$a['thickness']), array(3050,1320,12));
     hplEqual(array($b['length'],$b['width']), array(3050,650));
     hplEqual($c['length'], 4200);
-    hplEqual($a['decorKey'], $b['decorKey']);
-    hplEqual($a['decorKey'], $c['decorKey']);
+    hplEqual($a['decorKey'], $b['decorKey'], 'Azul 3050x1320 versus 3050x650 (дв)');
+    hplEqual($a['decorKey'], $c['decorKey'], 'Azul 3050x1320 versus 4200x1320');
     hplEqual($a['decorName'], 'Азул');
 });
 hplTest('Eterno Royal format grouping retains common decor code', function() use ($royalFull, $royalHalf) {
@@ -107,7 +107,7 @@ hplTest('Core colour, finish, CO/CK and manufacturers remain separate', function
         str_replace('сланец','стоун',$azulFull), str_replace('двухсторонний','односторонний',$azulFull),
         str_replace('EVO tech','',$azulFull)) as $different) {
         $p = FeliceCountertopCatalog::metadata(hplProduct($different));
-        hplAssert($p !== null && $base['decorKey'] !== $p['decorKey']);
+        hplAssert($p !== null && $base['decorKey'] !== $p['decorKey'], 'Finish must remain separate: '.$different);
     }
     $other = FeliceCountertopCatalog::metadata(hplProduct($azulFull, 'Этерно'));
     hplAssert($other !== null && $base['decorKey'] !== $other['decorKey']);
@@ -457,7 +457,15 @@ function hplAdmin($saved=array()) {
 }
 hplTest('Native install preserves legacy data and explicitly disabled status',function() {
     $saved=array('module_felice_countertop_status'=>0,'module_felice_countertop_data'=>array('products'=>array(123),'systems'=>array('legacy')),'module_felice_countertop_extra'=>'keep');
-    list($controller,$r)=hplAdmin($saved);$controller->install();$after=$r->data['model_setting_setting']->saved;
+    list($controller,$r)=hplAdmin($saved);
+    // Native OpenCart grants module permissions in the DB before calling this
+    // hook, while the current User object's permission cache may still be old.
+    $r->data['user']=new class extends HplTestUser {
+        public function hasPermission($permission,$route) {
+            return $permission==='modify' && $route==='extension/extension/module';
+        }
+    };
+    $controller->install();$after=$r->data['model_setting_setting']->saved;
     foreach($saved as $key=>$value) hplEqual($after[$key],$value);
     hplAssert(isset($after['module_felice_countertop_hpl']));
     list($controller,$r)=hplAdmin();$controller->install();

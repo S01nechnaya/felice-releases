@@ -160,7 +160,9 @@ class FeliceCountertopCatalog {
         $signature = self::nameWithoutSizes($name);
         $head = preg_split('/[0-9]{1,5}\s*[xх×*]|(?:^|\s)[0-9]{1,2}\s*(?:мм|mm)(?![\p{L}\p{N}_])|\(\s*лист/iu', $name, 2);
         $human = preg_replace('/(?<![\p{L}\p{N}_])(?:дбсп|hpl|компакт|compact|плита|плиты|eterno|этерно|arcobaleno|аркобалено)(?![\p{L}\p{N}_])/iu', ' ', $head[0]);
-        $human = trim(preg_replace('/\s+/u', ' ', $human), " \t\n\r\0\x0B\"«»-,");
+        // PHP trim() treats its character list as bytes: «/» would truncate the
+        // last UTF-8 byte of Cyrillic letters such as л in "Азул".
+        $human = preg_replace('/^[\s"«»,\-]+|[\s"«»,\-]+$/u', '', preg_replace('/\s+/u', ' ', $human));
         $attributeSignature = array();
         $explicitDecor = '';
         foreach (self::flattenAttributes($attributes) as $attribute) {
