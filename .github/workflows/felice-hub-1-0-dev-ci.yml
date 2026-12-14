@@ -151,20 +151,7 @@ jobs:
           # Test-only time travel for the PHP browser lifecycle. No clock changes on the runner or DB.
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libfaketime
-          export HUB1_TEST_FAKETIME_LIBRARY="$(dpkg -L libfaketime | grep '/libfaketime\.so\.1
-          "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1 playwright==1.51.0
-          php -r 'if(!extension_loaded("mysqli")){fwrite(STDERR,"mysqli is required for the native cross-review integration\n");exit(1);}'
-          "$RUNNER_TEMP/hub1-db-venv/bin/python" development/hub-1.0/tests/mariadb_inventory_lifecycle.py -v
-      - name: Guard update channel during development
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          feed = json.loads(Path('latest-hub.json').read_text(encoding='utf-8'))
-          assert feed['release'] == '0.9.84', 'Development must not publish the 1.0 release channel early'
-          print('Publishing gate held; installed feed remains 0.9.84')
-          PY
- | head -n 1)"
+          export HUB1_TEST_FAKETIME_LIBRARY="$(dpkg -L libfaketime | grep '/libfaketime\.so\.1$' | head -n 1)"
           test -f "$HUB1_TEST_FAKETIME_LIBRARY"
           python3 -m venv "$RUNNER_TEMP/hub1-db-venv"
           "$RUNNER_TEMP/hub1-db-venv/bin/pip" install --disable-pip-version-check PyMySQL==1.1.1 playwright==1.51.0
