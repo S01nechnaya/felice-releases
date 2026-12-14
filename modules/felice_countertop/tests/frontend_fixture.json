@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "fixture": true,
+  "currency": "RUB",
+  "products": [
+    {"id": 101, "name": "ТЕСТ Arcobaleno Дуб 3050×1320×12", "manufacturer": "Arcobaleno", "decorKey": "test-oak", "decorName": "Тестовый дуб", "length": 3050, "width": 1320, "thickness": 12, "quantity": 3, "price": 20000, "image": "", "url": "", "directional": true},
+    {"id": 102, "name": "ТЕСТ Arcobaleno Дуб 3050×650×12", "manufacturer": "Arcobaleno", "decorKey": "test-oak", "decorName": "Тестовый дуб", "length": 3050, "width": 650, "thickness": 12, "quantity": 3, "price": 10200, "image": "", "url": "", "directional": true},
+    {"id": 103, "name": "ТЕСТ Arcobaleno Дуб 4200×650×12", "manufacturer": "Arcobaleno", "decorKey": "test-oak", "decorName": "Тестовый дуб", "length": 4200, "width": 650, "thickness": 12, "quantity": 2, "price": 13500, "image": "", "url": "", "directional": true},
+    {"id": 201, "name": "ТЕСТ Этерно Камень 3050×1320×12", "manufacturer": "Этерно", "decorKey": "test-stone", "decorName": "Тестовый камень", "length": 3050, "width": 1320, "thickness": 12, "quantity": 2, "price": 19000, "image": "", "url": "", "directional": true},
+    {"id": 202, "name": "ТЕСТ Этерно Однотонный 3050×1320×12", "manufacturer": "Этерно", "decorKey": "test-solid", "decorName": "Тестовый однотонный", "length": 3050, "width": 1320, "thickness": 12, "quantity": 2, "price": 21000, "image": "", "url": "", "directional": false}
+  ],
+  "settings": {"kerf": 2, "allowance": 2, "maxParts": 20},
+  "warnings": []
+}

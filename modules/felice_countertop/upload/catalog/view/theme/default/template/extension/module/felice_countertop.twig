@@ -1,0 +1,24 @@
+{{ header }}
+<div id="felice-hpl-page" class="container">
+  <div class="row">
+    {{ column_left }}
+    {% if column_left and column_right %}
+      {% set class = 'col-sm-6' %}
+    {% elseif column_left or column_right %}
+      {% set class = 'col-sm-9' %}
+    {% else %}
+      {% set class = 'col-sm-12' %}
+    {% endif %}
+    <div id="content" class="{{ class }}">
+      {{ content_top }}
+      <div id="felice-hpl" class="felice-hpl" data-catalog-url="{{ catalog_url }}" data-heading="{{ heading_title }}" data-version="{{ version }}">
+        <noscript><div class="hpl-empty"><h1>Калькулятор столешницы HPL</h1><p>Для расчёта размеров, материала и обработки включите JavaScript в браузере.</p></div></noscript>
+        <div class="hpl-loading" role="status">Загружаем калькулятор столешницы…</div>
+      </div>
+      <script id="felice-hpl-bootstrap" type="application/json">{{ bootstrap_json|raw }}</script>
+      {{ content_bottom }}
+    </div>
+    {{ column_right }}
+  </div>
+</div>
+{{ footer }}

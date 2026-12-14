@@ -1,0 +1,112 @@
+{{ header }}{{ column_left }}
+<div id="content">
+  <div class="page-header"><div class="container-fluid">
+    <div class="pull-right">
+      <button type="submit" form="felice-hpl-settings" class="btn btn-primary"><i class="fa fa-save"></i> Сохранить</button>
+      <a href="{{ editor_url|e }}" class="btn btn-default" target="_blank" rel="noopener">Открыть калькулятор</a>
+      <a href="{{ cancel|e }}" class="btn btn-default">Назад</a>
+    </div>
+    <h1>{{ heading_title|e }} <small>{{ version|e }}</small></h1>
+    <ul class="breadcrumb">{% for breadcrumb in breadcrumbs %}<li><a href="{{ breadcrumb.href|e }}">{{ breadcrumb.text|e }}</a></li>{% endfor %}</ul>
+  </div></div>
+  <div class="container-fluid" id="felice-hpl-admin">
+    {% if error_warning %}<div class="alert alert-danger" role="alert">{{ error_warning|e }}</div>{% endif %}
+    {% if success %}<div class="alert alert-success" role="status">{{ success|e }}</div>{% endif %}
+    <form action="{{ action|e }}" method="post" id="felice-hpl-settings">
+      <div class="panel panel-default">
+        <div class="panel-heading"><h3 class="panel-title">Калькулятор и каталог</h3></div>
+        <div class="panel-body">
+          <label><input type="checkbox" name="module_felice_countertop_status" value="1"{% if status %} checked{% endif %}> Калькулятор включён</label>
+          <p>Листы Arcobaleno и Этерно HPL 12 мм подбираются автоматически из товаров магазина с ценой и положительным остатком. Цены берутся за целую единицу продажи в рублях. Размеры читаются из атрибутов и названия карточки.</p>
+          <p><strong>Раскрой:</strong> пропил 2 мм; припуск 2 мм с каждой стороны детали. К готовой длине и ширине добавляется по 4 мм. Стоимость обработки считается по периметру заготовки с припуском. До 20 деталей в расчёте.</p>
+          <p class="help-block">Настройки прежнего редактора сохраняются. Новые тарифы и исключения не записываются в синхронизируемые карточки товаров.</p>
+        </div>
+      </div>
+      <div class="panel panel-default">
+        <div class="panel-heading"><h3 class="panel-title">Стоимость работ</h3></div>
+        <div class="panel-body">
+          <p>Чистовая обработка складывается из её тарифа и двух фасок. Черновая и чистовая обработка одного периметра одновременно не начисляются. Вырез и приклейка мойки — отдельные работы; для варочной панели учитывается один паз.</p>
+          <div class="row">{% for rate in rates %}
+            <div class="col-sm-6 col-lg-4 form-group">
+              <label for="hpl-rate-{{ rate.key|e }}">{{ rate.label|e }}</label>
+              <div class="input-group">
+                <input id="hpl-rate-{{ rate.key|e }}" type="number" min="0" max="1000000" step="0.01" required class="form-control" name="rates[{{ rate.key|e }}]" value="{{ rate.value|e }}">
+                <span class="input-group-addon">{{ rate.unit|e }}</span>
+              </div>
+            </div>
+          {% endfor %}</div>
+        </div>
+      </div>
+      <div class="panel panel-default">
+        <div class="panel-heading"><h3 class="panel-title">Исключения для отдельных товаров</h3></div>
+        <div class="panel-body">
+          <p>Если карточка содержит необычное название или размер, добавьте только этот товар. Пустое поле оставляет автоматическое значение. Для ручного объединения совместимых форматов задайте одинаковые «Группу декора» и «Отделку»; производители всё равно рассчитываются раздельно.</p>
+          <div class="form-group">
+            <label for="hpl-product-search">Найти товар по названию, артикулу или ID</label>
+            <input id="hpl-product-search" type="search" class="form-control" placeholder="Например, Роял или Азул" autocomplete="off">
+            <div id="hpl-search-results" aria-live="polite"></div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-bordered table-condensed" id="hpl-overrides">
+              <thead><tr><th>ID товара</th><th>Длина, мм</th><th>Ширина, мм</th><th>Название декора</th><th>Группа декора</th><th>Отделка</th><th>Рисунок</th><th>В каталоге</th><th></th></tr></thead>
+              <tbody>{% for row in override_rows %}
+                <tr data-row="{{ loop.index0 }}">
+                  <td><input class="form-control" type="number" min="1" name="override_rows[{{ loop.index0 }}][product_id]" value="{{ row.product_id|e }}" aria-label="ID товара"></td>
+                  <td><input class="form-control" type="number" min="10" max="50000" step="1" name="override_rows[{{ loop.index0 }}][length]" value="{{ row.length|e }}" aria-label="Длина"></td>
+                  <td><input class="form-control" type="number" min="10" max="50000" step="1" name="override_rows[{{ loop.index0 }}][width]" value="{{ row.width|e }}" aria-label="Ширина"></td>
+                  <td><input class="form-control" type="text" maxlength="160" name="override_rows[{{ loop.index0 }}][decorName]" value="{{ row.decorName|e }}" aria-label="Название декора"></td>
+                  <td><input class="form-control" type="text" maxlength="120" name="override_rows[{{ loop.index0 }}][decorKey]" value="{{ row.decorKey|e }}" aria-label="Группа декора"></td>
+                  <td><input class="form-control" type="text" maxlength="160" name="override_rows[{{ loop.index0 }}][finish]" value="{{ row.finish|e }}" aria-label="Отделка"></td>
+                  <td><select class="form-control" name="override_rows[{{ loop.index0 }}][directional]" aria-label="Направление рисунка">
+                    <option value="">Авто</option><option value="1"{% if row.directional is same as(true) %} selected{% endif %}>Есть направление</option><option value="0"{% if row.directional is same as(false) %} selected{% endif %}>Без направления</option>
+                  </select></td>
+                  <td><select class="form-control" name="override_rows[{{ loop.index0 }}][enabled]" aria-label="Доступность">
+                    <option value="">Авто</option><option value="1"{% if row.enabled is same as(true) %} selected{% endif %}>Включать</option><option value="0"{% if row.enabled is same as(false) %} selected{% endif %}>Исключить</option>
+                  </select></td>
+                  <td><button type="button" class="btn btn-danger btn-sm" data-remove-override aria-label="Удалить исключение"><i class="fa fa-trash"></i></button></td>
+                </tr>
+              {% endfor %}</tbody>
+            </table>
+          </div>
+          <button type="button" id="hpl-add-override" class="btn btn-default"><i class="fa fa-plus"></i> Добавить исключение</button>
+          <p class="help-block">Включение не отменяет проверку HPL 12 мм, цены и остатка. Ручная группа объединяет только форматы одной подтверждённой отделки и производителя.</p>
+        </div>
+      </div>
+      <input type="hidden" name="hpl_form_complete" value="1">
+    </form>
+    <div class="panel panel-default">
+      <div class="panel-heading"><h3 class="panel-title">Обновления через GitHub</h3></div>
+      <div class="panel-body">
+        <p>Установлена версия <strong>{{ version|e }}</strong>. Выпуски загружаются из <a href="https://github.com/S01nechnaya/felice-releases" target="_blank" rel="noopener">FELICE releases</a>.</p>
+        <form action="{{ check_url|e }}" method="post">
+          <button type="submit" class="btn btn-default"><i class="fa fa-refresh"></i> Проверить обновления</button>
+        </form>
+        {% if update %}
+          <hr>
+          <p>Версия в каталоге: <strong>{{ update.version|e }}</strong>.</p>
+          {% if update.notes %}<pre style="white-space:pre-wrap">{{ update.notes|e }}</pre>{% endif %}
+          {% if update.available %}
+            <form action="{{ install_url|e }}" method="post" data-hpl-confirm="Установить выбранное обновление модуля? Сначала будет создана резервная копия файлов.">
+              <input type="hidden" name="expected_version" value="{{ update.version|e }}">
+              <input type="hidden" name="expected_sha256" value="{{ update.sha256|e }}">
+              <button type="submit" class="btn btn-primary"><i class="fa fa-download"></i> Скачать и установить {{ update.version|e }}</button>
+            </form>
+          {% endif %}
+        {% endif %}
+        {% if backup and (backup.state == 'installed' or backup.state == 'installing' or backup.state == 'failed') %}
+          <hr>
+          <p>Последняя копия: версия {{ backup.from|e }}, перед установкой {{ backup.to|e }}.</p>
+          {% if backup.state != 'installed' %}<div class="alert alert-warning">Предыдущее обновление не завершено. Восстановите последнюю копию файлов.</div>{% endif %}
+          <form action="{{ rollback_url|e }}" method="post" data-hpl-confirm="Восстановить файлы из последней копии? Тарифы и настройки сохранятся.">
+            <input type="hidden" name="backup_id" value="{{ backup.id|e }}">
+            <button type="submit" class="btn btn-warning"><i class="fa fa-undo"></i> Восстановить предыдущую версию</button>
+          </form>
+        {% endif %}
+        <p class="help-block" style="margin-top:16px">Перед установкой проверяются совместимость, состав пакета и SHA-256. Обновляются только файлы калькулятора, тарифы и настройки сохраняются. SHA-256 проверяет соответствие пакета доверенному каталогу GitHub и не является цифровой подписью.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script id="felice-hpl-admin-bootstrap" type="application/json">{{ bootstrap_json|raw }}</script>
+<script src="view/javascript/felice_countertop_admin.js?v={{ version|e }}"></script>
+{{ footer }}

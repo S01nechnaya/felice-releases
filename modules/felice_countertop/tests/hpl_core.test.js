@@ -1,0 +1,377 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {performance} = require('node:perf_hooks');
+const core = require('../upload/catalog/view/javascript/felice_countertop/core.js');
+
+function product(overrides = {}) {
+  return Object.assign({id: 1, name: 'Тестовый лист', manufacturer: 'Arcobaleno',
+    decorKey: 'oak-matt', decorName: 'Дуб матовый', length: 3000, width: 1300,
+    thickness: 12, quantity: 10, price: 10000, directional: true}, overrides);
+}
+function catalog(products, extra = {}) {
+  return Object.assign({version: '0.2.0', currency: 'RUB', products,
+    settings: {kerf: 2, allowance: 2, maxParts: 20}}, extra);
+}
+function project(parts, extra = {}) {
+  return Object.assign({shape: 'custom',
+    parts: parts.map((p, i) => Object.assign({id: 'T' + (i + 1), length: 1000, width: 600,
+      x: i * 10000, y: 0, angle: 0, quantity: 1, finish: 'clean'}, p)),
+    jointType: 'euro', jointCount: 0, grainMode: 'aligned', operations: {}}, extra);
+}
+function option(report, mode = 'free') {
+  const found = report.options.find(o => o.mode === mode);
+  assert.ok(found, 'Missing ' + mode + ' option: ' + JSON.stringify(report.unavailable));
+  return found;
+}
+function equalMoney(actual, expected) {
+  assert.equal(Math.round(actual * 100), Math.round(expected * 100));
+}
+
+// Independent checker: a guillotine cut must separate nonempty groups without
+// touching a blank, and leave the full kerf between the two resulting groups.
+function guillotine(rects, kerf) {
+  if (rects.length <= 1) return true;
+  for (const [pos, size] of [['x', 'width'], ['y', 'height']]) {
+    for (const r of rects) {
+      const cut = r[pos] + r[size];
+      const first = rects.filter(v => v[pos] + v[size] <= cut + 1e-7);
+      const second = rects.filter(v => v[pos] >= cut + kerf - 1e-7);
+      if (first.length && second.length && first.length + second.length === rects.length &&
+          guillotine(first, kerf) && guillotine(second, kerf)) return true;
+    }
+  }
+  return false;
+}
+function checkLayouts(report, stock) {
+  assert.equal(report.ok, true, report.errors.join('; '));
+  const parts = new Map(report.parts.map(p => [p.id, p]));
+  const products = new Map(stock.products.map(p => [String(p.id), p]));
+  for (const o of report.options) {
+    const found = new Set(), purchases = new Map();
+    let material = 0, area = 0;
+    for (const sheet of o.sheets) {
+      const p = products.get(String(sheet.productId));
+      assert.ok(p);
+      purchases.set(String(p.id), (purchases.get(String(p.id)) || 0) + 1);
+      material += sheet.price;
+      area += sheet.length * sheet.width;
+      assert.ok(guillotine(sheet.placements, 2), 'Layout must allow successive full guillotine cuts');
+      sheet.placements.forEach((v, i) => {
+        const part = parts.get(v.partId);
+        assert.ok(part);
+        assert.equal(found.has(v.partId), false, 'A part must occur exactly once');
+        found.add(v.partId);
+        assert.equal(v.width, v.rotated ? part.blankWidth : part.blankLength);
+        assert.equal(v.height, v.rotated ? part.blankLength : part.blankWidth);
+        assert.ok(v.x >= 0 && v.y >= 0);
+        assert.ok(v.x + v.width <= sheet.length + 1e-7);
+        assert.ok(v.y + v.height <= sheet.width + 1e-7);
+        if (p.directional !== false) {
+          const grain = ((part.angle - (v.rotated ? 90 : 0)) % 180 + 180) % 180;
+          assert.equal(v.grainAxis, grain);
+          if (o.mode === 'aligned') assert.equal(v.grainAxis, o.grainAxis);
+        } else assert.equal(v.grainAxis, null);
+        for (const other of sheet.placements.slice(0, i)) {
+          assert.ok(v.x + v.width + 2 <= other.x + 1e-7 ||
+            other.x + other.width + 2 <= v.x + 1e-7 ||
+            v.y + v.height + 2 <= other.y + 1e-7 ||
+            other.y + other.height + 2 <= v.y + 1e-7, 'One full kerf must separate blanks');
+        }
+      });
+    }
+    assert.equal(found.size, parts.size);
+    for (const [id, count] of purchases) assert.ok(count <= Math.floor(products.get(id).quantity), 'Stock cannot be oversold');
+    assert.equal(o.sheetCount, o.sheets.length);
+    assert.deepEqual(new Map(o.purchases.map(p => [String(p.productId), p.quantity])), purchases);
+    equalMoney(o.materialTotal, material);
+    equalMoney(o.total, material + report.works.total);
+    equalMoney(o.materialTotal, o.purchases.reduce((sum, p) => sum + p.amount, 0));
+    const finishedArea = report.parts.reduce((sum, p) => sum + p.length * p.width, 0);
+    assert.ok(Math.abs(o.wasteAreaMm2 - (area - finishedArea)) < 0.001);
+    assert.equal(o.searchLimited, true);
+  }
+  equalMoney(report.works.total, report.works.lines.reduce((sum, l) => sum + l.amount, 0));
+}
+
+test('UMD API and version; finished dimensions get 2 mm on every side', () => {
+  assert.equal(core.VERSION, '0.2.0');
+  const data = catalog([product({length: 2004, width: 604, quantity: 1})]);
+  const r = core.calculate(project([{length: 2000, width: 600}]), data);
+  assert.equal(r.parts[0].blankLength, 2004);
+  assert.equal(r.parts[0].blankWidth, 604);
+  assert.equal(r.works.perimeterM, 5.216);
+  equalMoney(r.works.total, 5.216 * 1020);
+  assert.deepEqual(r.works.lines.map(v => v.code), ['clean', 'chamfer_top', 'chamfer_bottom']);
+  assert.ok(r.works.lines.every(v => v.quantity === 5.216));
+  assert.equal(option(r).sheetCount, 1, 'No additional unapproved edge trim');
+  checkLayouts(r, data);
+});
+
+test('allowance prevents a finished-size-only fit', () => {
+  const r = core.calculate(project([{length: 2000, width: 600}]),
+    catalog([product({length: 2003, width: 604})]));
+  assert.equal(r.options.length, 0);
+  assert.ok(r.unavailable.every(u => u.code === 'part_does_not_fit' && u.proven));
+});
+
+test('area alone cannot determine sheet count', () => {
+  const data = catalog([product({quantity: 2})]);
+  const r = core.calculate(project([{length: 2000, width: 800, quantity: 2}]), data);
+  assert.ok(r.parts.reduce((n, p) => n + p.blankLength * p.blankWidth, 0) < 3000 * 1300);
+  assert.equal(option(r).sheetCount, 2);
+  assert.equal(new Set(r.parts.map(p => p.id)).size, 2);
+  checkLayouts(r, data);
+});
+
+test('kerf boundary: exactly one 2 mm gap, without charging it twice', () => {
+  const p = project([{length: 1000, width: 600, quantity: 2}]);
+  const exact = catalog([product({length: 2010, width: 604, quantity: 2})]);
+  const shorter = catalog([product({length: 2009, width: 604, quantity: 2})]);
+  const r1 = core.calculate(p, exact), r2 = core.calculate(p, shorter);
+  assert.equal(option(r1).sheetCount, 1);
+  assert.equal(option(r2).sheetCount, 2);
+  checkLayouts(r1, exact); checkLayouts(r2, shorter);
+});
+
+test('aligned means a common axis after assembly; free can actually save a sheet', () => {
+  const p = project([{length: 2000, width: 600, x: 0, y: 0},
+    {length: 1000, width: 600, x: 0, y: 600, angle: 90}]);
+  const data = catalog([product({length: 2100, width: 1300, quantity: 2})]);
+  const r = core.calculate(p, data);
+  assert.equal(option(r, 'aligned').sheetCount, 2);
+  assert.equal(option(r, 'free').sheetCount, 1);
+  assert.equal(option(r, 'aligned').grainAxis, 0);
+  assert.deepEqual(new Set(option(r, 'free').sheets[0].placements.map(v => v.grainAxis)), new Set([0, 90]));
+  checkLayouts(r, data);
+});
+
+test('grain never adds a fixed extra sheet; auto axis 90 can be the feasible one', () => {
+  const data = catalog([product({length: 2100, width: 700, quantity: 1})]);
+  const r = core.calculate(project([{length: 2000, width: 600, angle: 90}]), data);
+  assert.equal(option(r, 'aligned').grainAxis, 90);
+  assert.equal(option(r, 'aligned').sheetCount, 1);
+  assert.equal(option(r, 'free').sheetCount, 1);
+  equalMoney(option(r, 'aligned').materialTotal, option(r, 'free').materialTotal);
+  checkLayouts(r, data);
+});
+
+test('more sheets cannot fix an impossible common grain axis', () => {
+  const p = project([{length: 2000, width: 600, x: 0, y: 0},
+    {length: 1800, width: 600, x: 0, y: 600, angle: 90}]);
+  const data = catalog([product({quantity: 20})]);
+  const r = core.calculate(p, data);
+  assert.equal(r.options.some(o => o.mode === 'aligned'), false);
+  assert.equal(option(r).sheetCount, 1);
+  assert.ok(r.unavailable.some(u => u.mode === 'aligned' && u.code === 'part_does_not_fit' && u.proven));
+  checkLayouts(r, data);
+});
+
+test('explicitly nondirectional material has no hidden rotation restriction or arrows', () => {
+  const p = project([{length: 2000, width: 600, x: 0, y: 0},
+    {length: 1800, width: 600, x: 0, y: 600, angle: 90}]);
+  const data = catalog([product({directional: false, quantity: 1})]);
+  const r = core.calculate(p, data);
+  assert.equal(option(r, 'aligned').sheetCount, 1);
+  assert.equal(option(r, 'aligned').grainAxis, null);
+  assert.equal(option(r).materialTotal, option(r, 'aligned').materialTotal);
+  assert.ok(r.options.every(o => o.sheets.every(s => s.placements.every(p => p.grainAxis === null))));
+  checkLayouts(r, data);
+});
+
+test('compatible mixed formats combine stock without cloning available quantities', () => {
+  const p = project([{length: 2000, width: 800}, {length: 1000, width: 600}]);
+  const data = catalog([product({id: 1, length: 2004, width: 804, quantity: 1, price: 20000}),
+    product({id: 2, length: 1004, width: 604, quantity: 1, price: 8000})]);
+  const r = core.calculate(p, data);
+  assert.equal(option(r).sheetCount, 2);
+  equalMoney(option(r).materialTotal, 28000);
+  assert.deepEqual(new Set(option(r).purchases.map(v => v.productId)), new Set([1, 2]));
+  checkLayouts(r, data);
+});
+
+test('purchase objective is actual cost: two cheap sheets versus one expensive sheet', () => {
+  const p = project([{length: 1000, width: 600, quantity: 2}]);
+  const small = product({id: 1, length: 1004, width: 604, quantity: 2, price: 4000});
+  const data1 = catalog([small, product({id: 2, length: 2010, width: 604, quantity: 1, price: 9000})]);
+  const data2 = catalog([small, product({id: 2, length: 2010, width: 604, quantity: 1, price: 7000})]);
+  const r1 = core.calculate(p, data1), r2 = core.calculate(p, data2);
+  equalMoney(option(r1).materialTotal, 8000); assert.equal(option(r1).sheetCount, 2);
+  equalMoney(option(r2).materialTotal, 7000); assert.equal(option(r2).sheetCount, 1);
+  checkLayouts(r1, data1); checkLayouts(r2, data2);
+});
+
+test('available whole-sheet stock is a hard limit', () => {
+  const data = catalog([product({length: 1004, width: 604, quantity: 1})]);
+  const r = core.calculate(project([{quantity: 2}]), data);
+  assert.equal(r.options.length, 0);
+  assert.ok(r.unavailable.every(u => u.code === 'insufficient_stock_area' && u.proven));
+});
+
+test('failed bounded packing is labelled as an unproved search failure', () => {
+  const data = catalog([product({quantity: 1})]);
+  const r = core.calculate(project([{length: 2000, width: 800, quantity: 2}]), data);
+  assert.equal(r.options.length, 0);
+  assert.ok(r.unavailable.every(u => u.code === 'search_limit' && !u.proven));
+  assert.ok(r.unavailable.every(u => /не доказывает/.test(u.reason)));
+});
+
+test('manufacturers, decor/finish variants and ungrouped SKUs never supply each other', () => {
+  for (const mismatch of [{manufacturer: 'Этерно'}, {decorKey: 'different'},
+    {decorName: 'Другой цвет'}, {surface: 'gloss'}, {decorKey: ''}]) {
+    const data = catalog([product({id: 1, length: 1004, width: 604, quantity: 1}),
+      product(Object.assign({id: 2, length: 1004, width: 604, quantity: 1}, mismatch))]);
+    const r = core.calculate(project([{quantity: 2}]), data);
+    assert.equal(r.options.length, 0, JSON.stringify(mismatch));
+  }
+});
+
+test('invalid cards cannot appear in purchasable results', () => {
+  const bad = [{price: 0}, {price: null}, {quantity: 0}, {quantity: 0.5},
+    {thickness: 10}, {width: null}, {length: 0}, {manufacturer: 'Unknown'}];
+  const data = catalog(bad.map((v, i) => product(Object.assign({id: i + 1}, v))));
+  const r = core.calculate(project([{}]), data);
+  assert.equal(r.options.length, 0);
+  assert.ok(r.warnings.length);
+});
+
+test('duplicate product IDs cannot double available stock', () => {
+  const data = catalog([product({quantity: 1}), product({quantity: 1})]);
+  const r = core.calculate(project([{}]), data);
+  assert.equal(r.options.length, 0);
+  assert.ok(r.warnings.some(w => /ID/.test(w)));
+});
+
+test('clean and rough are alternatives; mixed finishing uses each correct perimeter', () => {
+  const p = project([{length: 2000, width: 600, finish: 'rough'},
+    {length: 1000, width: 600, finish: 'clean'}]);
+  const r = core.calculate(p, catalog([product()]));
+  equalMoney(r.works.total, 5.216 * 310 + 3.216 * 1020);
+  assert.equal(r.works.lines.find(l => l.code === 'rough').quantity, 5.216);
+  assert.equal(r.works.lines.find(l => l.code === 'clean').quantity, 3.216);
+  assert.equal(r.works.lines.find(l => l.code === 'chamfer_top').quantity, 3.216);
+});
+
+test('sink glue and cutout are separate; hob charges only the specified groove', () => {
+  const p = project([{}], {operations: {sinkCutouts: 1, sinkGlue: 1, hobGrooves: 1}});
+  const r = core.calculate(p, catalog([product()]));
+  equalMoney(r.works.total, 3.216 * 1020 + 2900 + 4000 + 2900);
+  assert.deepEqual(r.works.lines.filter(l => /hob/.test(l.code)).map(l => [l.code, l.amount]), [['hob_groove', 2900]]);
+});
+
+test('joints add a finished-joint fee, never parts or sheets', () => {
+  const data = catalog([product()]), p = project([{}]);
+  const base = core.calculate(p, data);
+  for (const [jointType, rate] of [['euro', 2800], ['right', 1800]]) {
+    const r = core.calculate(Object.assign({}, p, {jointType, jointCount: 2}), data);
+    assert.deepEqual(r.parts, base.parts);
+    assert.deepEqual(option(r).sheets, option(base).sheets);
+    equalMoney(r.works.total - base.works.total, 2 * rate);
+    equalMoney(option(r).materialTotal, option(base).materialTotal);
+  }
+});
+
+test('hole bands include exact endpoints and never fill missing tariff bands', () => {
+  for (const [diameter, rate] of [[3, 200], [10, 200], [12, 284], [20, 284], [25, 480], [35, 480], [60, 480]]) {
+    const r = core.calculate(project([{}], {operations: {holes: [{kind: 'tap', diameter, count: 2}]}}), catalog([product()]));
+    assert.equal(r.ok, true);
+    equalMoney(r.works.lines.find(l => /^hole_/.test(l.code)).amount, rate * 2);
+  }
+  for (const diameter of [2, 10.5, 11, 20.5, 21, 24, 24.9, 61]) {
+    const r = core.calculate(project([{}], {operations: {holes: [{kind: 'other', diameter, count: 1}]}}), catalog([product()]));
+    assert.equal(r.ok, false, 'Unsupported diameter ' + diameter);
+    assert.equal(r.options.length, 0);
+    assert.ok(r.errors.some(e => /нет тарифа/.test(e)));
+  }
+});
+
+test('additional services follow metres or sections exactly once', () => {
+  const r = core.calculate(project([{}], {operations: {
+    grooveMeters: 1.5, bevelMeters: 2, millingMeters: 0.75, waterSections: 2
+  }}), catalog([product()]));
+  equalMoney(r.works.total, 3.216 * 1020 + 1.5 * 380 + 2 * 612 + 0.75 * 1004 + 2 * 2240);
+});
+
+test('L/U wall dimensions remove corner overlap and generate correct joint counts', () => {
+  const l = core.preset('l', {a: 3000, b: 2000, depth: 600});
+  const u = core.preset('u', {a: 3000, b: 2000, c: 1800, depth: 600});
+  assert.equal(l.parts[1].length, 1400);
+  assert.equal(l.jointCount, 1);
+  assert.equal(u.parts[2].length, 1200);
+  assert.equal(u.parts[2].x, 2400);
+  assert.equal(u.jointCount, 2);
+  assert.equal(core.validateProject(l).ok, true);
+  assert.equal(core.validateProject(u).ok, true);
+  const area = u.parts.reduce((n, p) => n + p.length * p.width, 0);
+  assert.equal(area, 3000 * 600 + (2000 - 600) * 600 + (1800 - 600) * 600);
+});
+
+test('overlapping assembled details and more than 20 expanded parts are rejected', () => {
+  assert.equal(core.validateProject(project([{quantity: 20}, {}])).ok, false);
+  assert.equal(core.validateProject(project([{quantity: 21}])).ok, false);
+  assert.equal(core.validateProject(project([{x: 0}, {x: 100}])).ok, false);
+  assert.equal(core.validateProject(project([{length: NaN}])).ok, false);
+  assert.equal(core.validateProject(project([{width: -1}])).ok, false);
+  assert.equal(core.validateProject(null).ok, false);
+});
+
+test('free is seeded by aligned even with a small search budget; inputs stay untouched', () => {
+  const p = project([{length: 1300, width: 700}, {length: 700, width: 600, angle: 90},
+    {length: 800, width: 500}, {length: 450, width: 800, angle: 90}]);
+  const data = catalog([product({id: 1, length: 2000, width: 1300, quantity: 2, price: 16000}),
+    product({id: 2, length: 3000, width: 1300, quantity: 2, price: 24000})]);
+  const before = JSON.stringify({p, data});
+  const limits = {beamWidth: 4, searchNodes: 200, partChoices: 1};
+  const r = core.calculate(p, data, limits), again = core.calculate(p, data, limits);
+  assert.ok(option(r, 'free').materialTotal <= option(r, 'aligned').materialTotal);
+  assert.deepEqual(r, again, 'A bounded search must still be deterministic');
+  assert.equal(JSON.stringify({p, data}), before);
+  checkLayouts(r, data);
+});
+
+test('currency values sum in kopecks and options sort by complete price', () => {
+  const data = catalog([product({id: 1, decorKey: 'first', price: 10000.11}),
+    product({id: 2, decorKey: 'second', price: 9999.99}),
+    product({id: 3, decorKey: 'third', price: 10000.01})]);
+  const r = core.calculate(project([{}]), data);
+  assert.equal(r.options[0].decorKey, 'second');
+  r.options.forEach(o => equalMoney(o.total, o.materialTotal + r.works.total));
+  assert.ok(r.options.every((o, i) => !i || o.total >= r.options[i - 1].total));
+  checkLayouts(r, data);
+});
+
+test('20-part cap remains usable and every output is physically valid', () => {
+  const p = project([{length: 350, width: 250, quantity: 20}]);
+  const data = catalog([product({length: 2000, width: 1300, quantity: 2})]);
+  const r = core.calculate(p, data);
+  assert.equal(r.parts.length, 20);
+  assert.ok(r.options.length);
+  checkLayouts(r, data);
+});
+
+test('representative full catalog: 200 cards / 80 compatible decor groups', t => {
+  const products = [];
+  for (let i = 0; i < 80; i++) {
+    const common = {manufacturer: i % 2 ? 'Этерно' : 'Arcobaleno',
+      decorKey: 'benchmark-' + i, decorName: 'Тестовый декор ' + i};
+    products.push(product(Object.assign({}, common, {id: i * 3 + 1, length: 3050, width: 1300,
+      quantity: 2, price: 30000 + i * 10})));
+    products.push(product(Object.assign({}, common, {id: i * 3 + 2, length: 3050, width: 650,
+      quantity: 2, price: 17000 + i * 5})));
+    if (i < 40) products.push(product(Object.assign({}, common, {id: i * 3 + 3,
+      length: 4200, width: 1300, quantity: 1, price: 38000 + i * 10})));
+  }
+  assert.equal(products.length, 200);
+  const data = catalog(products);
+  const p = core.preset('u', {a: 2800, b: 1800, c: 1600, depth: 600});
+  const start = performance.now(), r = core.calculate(p, data), elapsed = performance.now() - start;
+  assert.equal(r.options.length, 160);
+  checkLayouts(r, data);
+  for (const aligned of r.options.filter(o => o.mode === 'aligned')) {
+    const free = r.options.find(o => o.mode === 'free' && o.decorKey === aligned.decorKey);
+    assert.ok(free.materialTotal <= aligned.materialTotal);
+  }
+  t.diagnostic('200 cards, 80 groups, 3 details, both grain modes: ' + elapsed.toFixed(1) + ' ms');
+  assert.ok(elapsed < 2500, 'Typical full-catalog recalculation should not take multiple seconds');
+});
+

@@ -1,0 +1,79 @@
+name: FELICE HPL calculator
+
+on:
+  push:
+    paths:
+      - 'modules/felice_countertop/**'
+      - '.github/workflows/countertop-ci.yml'
+  pull_request:
+    paths:
+      - 'modules/felice_countertop/**'
+      - '.github/workflows/countertop-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calculation:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/felice_countertop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JavaScript syntax and calculation checks
+        run: |
+          node --check upload/catalog/view/javascript/felice_countertop/core.js
+          node --check upload/catalog/view/javascript/felice_countertop/editor.js
+          node tests/hpl_core.test.js
+          node tests/hpl_invariants.test.js
+      - name: Validate release archive
+        run: python3 tools/build_release.py --output /tmp/felice-hpl-package
+
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.3', '8.3']
+    defaults:
+      run:
+        working-directory: modules/felice_countertop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, mbstring, zip
+          coverage: none
+      - name: PHP syntax
+        run: find upload -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Build actual update package
+        run: python3 tools/build_release.py
+      - name: Backend and updater checks
+        run: |
+          for test in tests/hpl_*.test.php; do
+            if [ -f "$test" ]; then php "$test"; fi
+          done
+
+  browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/felice_countertop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install isolated browser test dependency
+        run: npm install --prefix /tmp/felice-hpl-ui playwright-core@1.50.1
+      - name: Desktop and mobile quiz
+        env:
+          NODE_PATH: /tmp/felice-hpl-ui/node_modules
+          HPL_PRINT_SCREENSHOTS: '1'
+        run: node tests/hpl_ui.test.js
