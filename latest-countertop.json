@@ -1,11 +1,11 @@
 {
   "schema": "felice.countertop.feed.v1",
   "module": "felice_countertop",
-  "version": "0.2.0",
-  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_0.ocmod.zip",
-  "sha256": "053a373f0c9d8a6da320d54d15a5a71de0e590641fc09b5f718e1989dc3da707",
+  "version": "0.2.1",
+  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_1.ocmod.zip",
+  "sha256": "45f8462768a4c630966baf8be5511a07c735625515052d949ed6ad3344349944",
   "min_opencart": "3.0.0.0",
   "max_opencart_exclusive": "4.0.0.0",
   "min_php": "7.3.0",
-  "notes": "Калькулятор компакт HPL 12 мм: каталог Arcobaleno/Этерно, раскрой с припусками и направлением рисунка, отдельная стоимость материала и работ, обновление из админки."
+  "notes": "Согласованный светлый дизайн FELICE. Входной блок без перечисления брендов. Калькулятор раскрывается прямо в группе компакт-плиты HPL; сворачивание сохраняет введённые размеры и расчёт."
 }
