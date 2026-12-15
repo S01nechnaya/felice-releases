@@ -1,0 +1,24 @@
+{
+  "version": "0.2.5",
+  "payload_files": 71,
+  "zip_bytes": 253260,
+  "sha256": "6c3b35e9e769aaaf20ea1d2c001d00d7b74f86c18df2b8cffdcc2f30e95163a6",
+  "archive_structure": "PASS",
+  "file_hashes": "PASS",
+  "native_install_paths": "PASS",
+  "source_commit": "1901b221b6ede970816793bfb369139701e923f7",
+  "source_ci_run": 49490186392,
+  "source_ci_result": "success",
+  "php": [
+    "7.3",
+    "8.3"
+  ],
+  "pdf_original_operations": 16,
+  "pdf_csv_checks": 18,
+  "multipart_checks": 4,
+  "site_updater_checks": 19,
+  "native_admin_entry_checks": 11,
+  "print_pages": 5,
+  "generic_site_feed": "latest-site.json",
+  "legacy_transition_feed": "latest-countertop.json"
+}
