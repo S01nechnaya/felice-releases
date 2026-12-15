@@ -1,0 +1,9 @@
+{
+  "version": "0.2.4",
+  "payload_files": 19,
+  "zip_bytes": 100081,
+  "sha256": "5dffe23d0946d98c5b15ca806992c9990a3f02ad409c2a076bf9df579f8c464a",
+  "archive_structure": "PASS",
+  "file_hashes": "PASS",
+  "native_install_paths": "PASS"
+}

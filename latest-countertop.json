@@ -1,11 +1,11 @@
 {
   "schema": "felice.countertop.feed.v1",
   "module": "felice_countertop",
-  "version": "0.2.3",
-  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_3.ocmod.zip",
-  "sha256": "846b59727bd3c713210f2f51e4c6958e57bfe5d8ab96efeae8e8f4f4e85bb0bf",
+  "version": "0.2.4",
+  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_4.ocmod.zip",
+  "sha256": "5dffe23d0946d98c5b15ca806992c9990a3f02ad409c2a076bf9df579f8c464a",
   "min_opencart": "3.0.0.0",
   "max_opencart_exclusive": "4.0.0.0",
   "min_php": "7.3.0",
-  "notes": "На странице «Дополнения → Установка дополнений» добавлена кнопка «Обновление через GitHub» рядом с загрузкой ZIP. Кнопка открывает раздел обновлений калькулятора HPL. После загрузки ZIP один раз обновите модификаторы; при обновлении из настроек модуля подключение восстанавливается автоматически."
+  "notes": "Разная глубина каждой детали, кнопки навигации сверху и снизу, отдельный вырез под варочную панель, введённые размеры в итогах. Печать с логотипом и телефоном на каждой странице. Альтернативы других производителей и действующие акции рассчитываются с проверкой размеров, направления рисунка и наличия. Обновление через GitHub; тарифы и настройки сохраняются."
 }
