@@ -246,7 +246,7 @@ try {
             shutil.copyfile(destination / 'HUB1_INSTALLED_TEST_REPORT.json',
                             package_destination / 'HUB1_INSTALLED_TEST_REPORT.json')
             (package_destination / 'SHA256SUMS').write_text(
-                ''.join(f'{digest(path)}  {path.name}\\n'
+                ''.join(f'{digest(path)}  {path.name}\n'
                         for path in sorted(package_destination.iterdir())), encoding='ascii')
             self.assertEqual(digest(package_destination / builder.FILENAME), evidence['archive_sha256'])
         print('C6 native Control install → verified installed bytes → no-op reinstall → rollback: OK; '
