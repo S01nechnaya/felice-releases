@@ -1,0 +1,87 @@
+{
+  "version": "0.2.6",
+  "site_updater_version": "1.0.1",
+  "source_commit": "b2f6dd764d5d39eb7f1aa373daec6aad1642122d",
+  "ci_run": 49494172324,
+  "ci_result": "success",
+  "full": {
+    "version": "0.2.6",
+    "payload_files": 71,
+    "zip_bytes": 254437,
+    "sha256": "3574238296995d39ef33e34063979fca82285110ffdd2ac9c4f8cb9c9940200e",
+    "archive_structure": "PASS",
+    "file_hashes": "PASS",
+    "native_install_paths": "PASS"
+  },
+  "recovery": {
+    "legacy_bridge": {
+      "archive": "FELICE_COUNTERTOP_v0_2_4_1.ocmod.zip",
+      "version": "0.2.4.1",
+      "payload_files": 2,
+      "payload_bytes": 39481,
+      "zip_bytes": 10623,
+      "sha256": "bf744522521a556fe5457f7ce93aa6d4c7e68a494e63911dc1912a1c5c76b610",
+      "files": [
+        {
+          "path": "system/library/felice_countertop/config.php",
+          "sha256": "c6c2bf7f33df5c0b911513bc56e3f97073874f58de9bd650c115b16de4d01bd1"
+        },
+        {
+          "path": "system/library/felice_countertop/updater.php",
+          "sha256": "5a7552e58dc79bcba1eda0e5ebf532059f8f218ed7c20663df112190bc9461f8"
+        }
+      ]
+    },
+    "site_bridge": {
+      "archive": "FELICE_SITE_UPDATER_v1_0_1.ocmod.zip",
+      "version": "1.0.1",
+      "payload_files": 2,
+      "payload_bytes": 72387,
+      "zip_bytes": 18178,
+      "sha256": "b81c26e2f55c10557f33aac1ba66afdab7a6422e5b6b0d9ce1c97649bcc82b4c",
+      "files": [
+        {
+          "path": "system/library/felice_countertop/site_updater.php",
+          "sha256": "88305aaa4447fa4be5f0618130b76f4e02da1b72179e781ca79cc15c2def19d9"
+        },
+        {
+          "path": "system/library/felice_countertop/updater.php",
+          "sha256": "5a7552e58dc79bcba1eda0e5ebf532059f8f218ed7c20663df112190bc9461f8"
+        }
+      ]
+    },
+    "original_feeds_only_offer_bridges": true,
+    "payload_count_per_bridge": 2,
+    "legacy_config_preserved_except_version": true,
+    "site_bridge_changes_hpl_config": false,
+    "next_feeds": [
+      "latest-countertop-v2.json",
+      "latest-site-v2.json"
+    ],
+    "pinned_sources": {
+      "config-0.2.4.php": {
+        "commit": "1d7cea386c3d70eea7df1bfa3cc019411f492975",
+        "git_blob": "deb766130956ac6989ae42112696d7eb84036627",
+        "sha256": "79a8fd6b377c608f8c33092b4bd69b633a2b29e21c4dae0ac4336b04726fb39e"
+      },
+      "updater-0.2.4.php": {
+        "commit": "1d7cea386c3d70eea7df1bfa3cc019411f492975",
+        "git_blob": "b808f508ace8e3eedecfb2568dc787922df0b909",
+        "sha256": "c8e2722c616fe6e9e2a2b936ebc34763e80953613e778c33b1d3aef2313c7225"
+      },
+      "config-0.2.5.php": {
+        "commit": "11c7093f6f6b553a80a59a01359aae6d188800bc",
+        "git_blob": "6c34a265488ca48fda5591ae1403165d34eba378",
+        "sha256": "b50b28f064b8544b8697bff516333fb08f5f1e13c00fd97a4aeda9f32753e1cf"
+      },
+      "site-updater-0.2.5.php": {
+        "commit": "11c7093f6f6b553a80a59a01359aae6d188800bc",
+        "git_blob": "219436ee58dbae3f8881b5ce5ba808b1aa7d44ea",
+        "sha256": "51106807f6d16e867cb97826e6312e446917aefd4b507c2d5ffafccb9be5dd53"
+      }
+    }
+  },
+  "low_memory_test_limit": "64M",
+  "old_reader_failure_reproduced_at": "256M",
+  "live_installation_performed": false
+}

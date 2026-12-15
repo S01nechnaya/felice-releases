@@ -1,0 +1,11 @@
+{
+  "schema": "felice.countertop.feed.v1",
+  "module": "felice_countertop",
+  "version": "0.2.6",
+  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_6.ocmod.zip",
+  "sha256": "3574238296995d39ef33e34063979fca82285110ffdd2ac9c4f8cb9c9940200e",
+  "min_opencart": "3.0.0.0",
+  "max_opencart_exclusive": "4.0.0.0",
+  "min_php": "7.3.0",
+  "notes": "Исправлено переполнение памяти при проверке ZIP: память выделяется по фактическому размеру каждого файла. Исправление действует в общем центре обновлений и переходном обновляторе. Сохранены общий центр GitHub в Установке дополнений, загрузка PDF-прайса обработки, согласованный показ цен и фирменная печать. Настройки и тарифы сохраняются."
+}

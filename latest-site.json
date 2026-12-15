@@ -2,16 +2,16 @@
   "schema": "felice.site.feed.v1",
   "releases": [
     {
-      "version": "0.2.5",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_5.ocmod.zip",
-      "sha256": "6c3b35e9e769aaaf20ea1d2c001d00d7b74f86c18df2b8cffdcc2f30e95163a6",
+      "component": "felice_site_updater",
+      "name": "Центр обновлений сайта",
+      "version": "1.0.1",
+      "package_schema": "felice.site.package.v1",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_SITE_UPDATER_v1_0_1.ocmod.zip",
+      "sha256": "b81c26e2f55c10557f33aac1ba66afdab7a6422e5b6b0d9ce1c97649bcc82b4c",
       "min_opencart": "3.0.0.0",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Общий центр обновлений сайта через GitHub находится прямо в Установке дополнений. Обновления из настроек калькулятора убраны. На первых двух шагах цены скрыты; материал появляется после выбора декора, обработка и общий итог — после Рассчитать. Добавлены загрузка PDF-прайса обработки, предварительная проверка и отдельное применение тарифов. Убрана надпись FELICE с толщиной из квиза и печати; фирменный логотип и телефон сохраняются. Настройки и введённые размеры сохраняются.",
-      "component": "felice_countertop",
-      "name": "Калькулятор столешниц",
-      "package_schema": "felice.countertop.package.v1"
+      "notes": "Шаг 1 из 2: исправление расхода памяти центра обновлений сайта. После установки обновите страницу и снова проверьте обновления: следующим будет полный выпуск калькулятора 0.2.6. Версия калькулятора, настройки и тарифы на этом шаге не меняются."
     }
   ]
 }
