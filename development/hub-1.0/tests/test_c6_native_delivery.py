@@ -3,6 +3,7 @@
 This is an isolated PHP/PharData test. A patched updater preloaded into the
 test copy is NOT evidence that the old updater can safely deliver itself.
 """
+import argparse
 import hashlib
 import io
 import json
@@ -156,6 +157,70 @@ try {
                           for name in self.snapshot()})
         self.assertEqual(digest(self.menu), self.menu_before)
 
+    def assert_installed(self):
+        # Include every reconstructed component, not only changed payloads.
+        expected = {name: builder.sha(raw) for name, raw in self.original.items()}
+        expected.update({name: spec['sha256']
+                         for name, spec in self.report['changed_files'].items()})
+        self.assertEqual(self.snapshot(), expected)
+        self.assertEqual(digest(self.menu), self.menu_before)
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '1.0.0'})
+        agent = json.loads(self.target(builder.AGENT).read_bytes())
+        records = {'felice_private/' + key: spec
+                   for key, spec in agent['components'].items()}
+        records.update(agent['frontend_components'])
+        self.assertEqual(set(records), set(expected) - {builder.AGENT})
+        for name, spec in records.items():
+            self.assertEqual(builder.record(self.target(name).read_bytes()), spec, name)
+        return expected
+
+    def export_installed(self, destination):
+        """Export actual installed component bytes for the existing CI suite.
+
+        Only the disposable fixture is installed, via the same Control POST
+        used above. Never stage overlay directly into the regression target.
+        The preloaded updater is an explicit test prerequisite, not a proved
+        first-delivery mechanism for a working .84 installation.
+        """
+        destination = destination.resolve()
+        if (destination == Path('/') or destination == builder.staging.ROOT
+                or builder.staging.ROOT in destination.parents
+                or (destination.exists() and any(destination.iterdir()))):
+            raise RuntimeError('Regression destination must be empty and outside repository')
+        shutil.copyfile(PATCHED, self.updater)
+        self.post_ok(changed=len(self.report['changed_files']))
+        expected = self.assert_installed()
+        pointer = self.last.read_bytes()
+        self.post_ok(changed=0)
+        self.assertEqual(pointer, self.last.read_bytes())
+        self.assert_installed()
+        # Copy the actual installed files, including the test-only Control
+        # and updater/menu fixtures. Do not copy runtime journals or backups.
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(self.plugin, destination / 'felice_hub')
+        shutil.copytree(self.private, destination / 'felice_private',
+                        ignore=lambda path, names: {n for n in names
+                            if Path(path) == self.private and n in ('.felice_updater', 'backups')})
+        for name, sha256 in expected.items():
+            self.assertEqual(digest(destination / name), sha256, name)
+        # Exercise rollback of the exact archive from which regression bytes
+        # were copied; retain the independent exported installed tree.
+        self.post_ok('rollback_hub', changed=len(self.report['changed_files']))
+        self.assert_original()
+        evidence = {
+            'status': 'isolated_native_install_reinstall_rollback_for_regression',
+            'archive_sha256': digest(self.package),
+            'component_count_including_agent_manifest': len(expected),
+            'hardened_updater_preloaded_fixture': True,
+            'safe_first_delivery_verified': False,
+            'control_archive_sha256': CONTROL_SHA,
+            'installed_component_sha256': expected,
+        }
+        (destination / 'HUB1_INSTALLED_TEST_REPORT.json').write_bytes(builder.json_bytes(evidence))
+        print('C6 native Control install → verified installed bytes → no-op reinstall → rollback: OK; '
+              'first-delivery gate remains open; archive SHA-256 ' + evidence['archive_sha256'])
+
     def test_exact_old_route_reproduces_b11(self):
         # Show why putting a corrected installer in its own payload is too late.
         victim = builder.WORKER
@@ -189,7 +254,7 @@ try {
                     self.target(victim).write_bytes(self.original[victim])
         self.assert_original()
         self.post_ok(changed=len(self.report['changed_files']))
-        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '1.0.0'})
+        self.assert_installed()
         pointer = self.last.read_bytes()
         before_downgrade = self.snapshot()
         older = builder.staging.RELEASES / 'FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz'
@@ -234,4 +299,15 @@ try {
 
 
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) > 1 and sys.argv[1] == '--export-installed':
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--export-installed', type=Path, required=True)
+        args = parser.parse_args()
+        case = NativeDelivery()
+        try:
+            case.setUp()
+            case.export_installed(args.export_installed)
+        finally:
+            case.doCleanups()
+    else:
+        unittest.main()
