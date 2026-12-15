@@ -54,14 +54,21 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual($cfg['rates']['sinkCutout'] + $cfg['rates']['sinkGlue'], 6900);
     hplEqual($cfg['rates']['hobGroove'], 2900);
     hplEqual($cfg['rates']['hobCutout'], 2900);
-    hplEqual(FeliceCountertopConfig::VERSION, '0.2.6');
+    hplEqual($cfg['rates']['tiePack'], 660);
+    hplEqual(count(FeliceCountertopConfig::rateDefinitions()), 16);
+    hplAssert(!isset(FeliceCountertopConfig::rateDefinitions()['tiePack']), 'Accessories are not processing-PDF operations');
+    hplEqual(FeliceCountertopConfig::accessoryDefinitions()['tiePack'], array('Стяжки для соединений', '₽/уп.'));
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.7');
 });
 hplTest('Saved tariffs merge without being reset', function() {
-    $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250)));
+    $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250, 'tiePack'=>715.5)));
     hplEqual($cfg['rates']['rough'], 450.0);
     hplEqual($cfg['rates']['sinkGlue'], 4250.0);
     hplEqual($cfg['rates']['holeSmall'], 200);
     hplEqual($cfg['rates']['hobCutout'], 2900, 'New separate hob cutout gets its default when upgrading old saved settings');
+    hplEqual($cfg['rates']['tiePack'], 715.5);
+    hplEqual(FeliceCountertopConfig::load(array('rates'=>array('rough'=>450)))['rates']['tiePack'], 660,
+        'Older stored settings receive the agreed accessory price');
 });
 hplTest('Tariff and geometry validation rejects invalid numbers', function() {
     foreach (array(-1, 'NaN', 'Infinity', array(1), 1000001) as $bad) {
@@ -70,6 +77,13 @@ hplTest('Tariff and geometry validation rejects invalid numbers', function() {
     hplThrows(function() { FeliceCountertopConfig::normalize(array('settings'=>array('allowance'=>4))); });
     $cfg = FeliceCountertopConfig::normalize(array('rates'=>array('rough'=>'310,50')));
     hplEqual($cfg['rates']['rough'], 310.5);
+});
+hplTest('Accessory prices have independent validation and processing definitions stay unchanged', function() {
+    hplEqual(FeliceCountertopConfig::normalize(array('rates'=>array('tiePack'=>'715,50')))['rates']['tiePack'], 715.5);
+    foreach (array(-1, INF, NAN, 'not a price', array(660), 1000001) as $bad) {
+        $error = hplThrows(function() use ($bad) { FeliceCountertopConfig::normalize(array('rates'=>array('tiePack'=>$bad))); });
+        hplAssert(strpos($error->getMessage(), 'Стяжки') !== false);
+    }
 });
 hplTest('Optional override rows and manual group validation', function() {
     $rows = array(array('product_id'=>'101','length'=>'3050','width'=>'650','directional'=>'0'));
@@ -134,6 +148,46 @@ hplTest('Stock and price exclusions do not create free or unavailable sheets', f
     hplEqual(FeliceCountertopCatalog::metadata($p)['quantity'], 1);
     hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull), array(), array('enabled'=>false)), null);
     hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull, 'Другой производитель')), null);
+});
+hplTest('Explicit native order status permits a shortage without changing the whole-sheet stock', function() use ($azulFull) {
+    foreach (array('Под заказ', 'ПОД ЗАКАЗ', '  Под  заказ  ', 'Подзаказ', 'Только под заказ',
+        'Доступно под заказ', 'Предзаказ', 'Pre-Order', 'Ожидается поступление') as $status) {
+        foreach (array(0, 1, 2) as $quantity) {
+            $p = hplProduct($azulFull); $p['quantity'] = $quantity; $p['stock_status'] = $status;
+            $m = FeliceCountertopCatalog::metadata($p);
+            hplAssert($m !== null, 'Explicit orderable status disappeared: '.$status);
+            hplEqual($m['quantity'], $quantity, 'Orderability must not add imaginary stock');
+            hplEqual($m['orderable'], true);
+            hplEqual($m['stockStatus'], FeliceCountertopCatalog::text($status));
+        }
+    }
+    $p = hplProduct($azulFull); $p['quantity'] = 1.8; $p['stock_status'] = 'Ожидается поступление';
+    $m = FeliceCountertopCatalog::metadata($p); hplEqual($m['quantity'], 1); hplEqual($m['orderable'], true);
+    $p['quantity'] = 0.9; $m = FeliceCountertopCatalog::metadata($p);
+    hplEqual($m['quantity'], 0, 'A partial remaining unit cannot become a whole available sheet');
+});
+hplTest('Missing, unavailable or negative order statuses never fabricate availability', function() use ($azulFull) {
+    foreach (array('', 'Нет в наличии', 'В наличии', 'Не под заказ', 'Под заказ недоступно', 'Снят с производства',
+        'Возможно поступление', null, array('Под заказ')) as $status) {
+        $p = hplProduct($azulFull); $p['stock_status'] = $status;
+        $m = FeliceCountertopCatalog::metadata($p); hplAssert($m !== null); hplEqual($m['quantity'], 5); hplEqual($m['orderable'], false);
+        $p['quantity'] = 0; $p['orderable'] = true; $p['subtract'] = 0;
+        hplEqual(FeliceCountertopCatalog::metadata($p), null, 'Only the native status can establish orderability');
+    }
+    foreach (array(-1, -0.1, null, INF, NAN, 'unknown', 2147483648) as $quantity) {
+        $p = hplProduct($azulFull); $p['quantity'] = $quantity; $p['stock_status'] = 'Под заказ';
+        hplEqual(FeliceCountertopCatalog::metadata($p), null, 'Order status cannot repair invalid stock');
+    }
+});
+hplTest('Order-only cards retain manufacturer, thickness, price, dimensions and disabled-card guards', function() use ($azulFull) {
+    $base = hplProduct($azulFull); $base['quantity'] = 0; $base['stock_status'] = 'Под заказ';
+    foreach (array(array('price', 0), array('price', INF), array('name', str_replace('12 мм', '4 мм', $azulFull)),
+        array('manufacturer', 'Другой производитель'), array('status', 0), array('name', 'Неизвестный материал')) as $change) {
+        $p = $base; $p[$change[0]] = $change[1]; hplEqual(FeliceCountertopCatalog::metadata($p), null);
+    }
+    hplEqual(FeliceCountertopCatalog::metadata($base, array(), array('enabled'=>false)), null);
+    $base['stock_status'] = 'Нет в наличии';
+    hplEqual(FeliceCountertopCatalog::metadata($base, array(), array('enabled'=>true)), null);
 });
 hplTest('Promotion metadata requires a native special and a real rounded reduction', function() use ($azulFull) {
     $p = hplProduct($azulFull);
@@ -252,7 +306,7 @@ hplTest('Native special price, tax and RUB conversion are used', function() use 
     hplEqual($out['products'][0]['isSpecial'], true);
     hplEqual($out['branding']['telephone'], '+7 (347) 292-78-80');
     hplEqual($out['currency'], 'RUB');
-    hplAssert(strpos($r->data['db']->lastSql, 'p.quantity>=1') !== false);
+    hplAssert(strpos($r->data['db']->lastSql, 'p.quantity>=0') !== false, 'The candidate query must not discard explicitly orderable zero-stock cards');
 });
 hplTest('Inactive or non-discount specials do not produce promotion labels', function() use ($azulFull) {
     foreach (array(false, null, 100, 120) as $special) {
@@ -278,6 +332,36 @@ hplTest('Availability is read again for each calculation catalog and promotions 
     $r->data['model_catalog_product']->products[101]['quantity'] = 0;
     hplEqual($adapter->build(array())['products'], array());
     $r->data['model_catalog_product']->products[101]['quantity'] = 0.9;
+    hplEqual($adapter->build(array())['products'], array());
+});
+hplTest('Native catalog refresh preserves exact stock and moves explicit shortages into orderable data', function() use ($azulFull) {
+    $p = hplProduct($azulFull); $p['quantity'] = 2; $p['stock_status'] = 'Ожидается поступление';
+    $p['price'] = 100; $p['special'] = 80;
+    $r = hplRegistry($p); $adapter = new FeliceCountertopCatalog($r);
+    foreach (array(2, 1, 0) as $quantity) {
+        $r->data['model_catalog_product']->products[101]['quantity'] = $quantity;
+        $out = $adapter->build(array('rates'=>array('tiePack'=>715.5)));
+        hplEqual(count($out['products']), 1);
+        $row = $out['products'][0];
+        hplEqual($row['quantity'], $quantity); hplEqual($row['orderable'], true);
+        hplEqual($row['stockStatus'], 'Ожидается поступление');
+        hplEqual($row['price'], 9600.0); hplEqual($row['originalPrice'], 12000.0); hplEqual($row['isSpecial'], true);
+        hplEqual($out['rates']['tiePack'], 715.5);
+    }
+    $r->data['model_catalog_product']->products[101]['stock_status'] = 'Нет в наличии';
+    hplEqual($adapter->build(array())['products'], array(), 'A sale must not turn missing stock into an orderable product');
+});
+hplTest('Order-only native cards still respect required options, minimum quantities and guest price policy', function() use ($azulFull) {
+    $p = hplProduct($azulFull); $p['quantity'] = 0; $p['stock_status'] = 'Под заказ';
+    $r = hplRegistry($p); $adapter = new FeliceCountertopCatalog($r);
+    hplEqual(count($adapter->build(array())['products']), 1);
+    $r->data['model_catalog_product']->products[101]['minimum'] = 2;
+    hplEqual($adapter->build(array())['products'], array());
+    $r->data['model_catalog_product']->products[101]['minimum'] = 1;
+    $r->data['model_catalog_product']->options[101] = array(array('required'=>1));
+    hplEqual($adapter->build(array())['products'], array());
+    $r->data['model_catalog_product']->options[101] = array();
+    $r->data['config']->data['config_customer_price'] = true; $r->data['customer']->logged = false;
     hplEqual($adapter->build(array())['products'], array());
 });
 hplTest('Guest price restriction and required product options are respected', function() use ($azulFull) {
@@ -574,6 +658,30 @@ hplTest('Native save retains old data and saves only module settings',function()
     hplEqual($after['module_felice_countertop_extra'],'keep');
     hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],499.5);
 });
+hplTest('Admin keeps accessory prices separate and does not reset them from an older form',function() {
+    list($controller,$r)=hplAdmin();$r->data['request']->server['REQUEST_METHOD']='GET';
+    $controller->index();$view=json_decode($r->data['response']->output,true);
+    hplEqual(count($view['rates']),16);
+    hplEqual($view['accessory_rates'],array(array('key'=>'tiePack','label'=>'Стяжки для соединений','unit'=>'₽/уп.','value'=>660)));
+    $cfg=FeliceCountertopConfig::load(array('rates'=>array('tiePack'=>715.5,'rough'=>477)));
+    $saved=array('module_felice_countertop_hpl'=>$cfg,'module_felice_countertop_extra'=>'keep');
+    list($controller,$r)=hplAdmin($saved);
+    $r->data['request']->post=array('hpl_form_complete'=>'1','rates'=>array('rough'=>'499.50'),'module_felice_countertop_status'=>'1');
+    $controller->index();$after=$r->data['model_setting_setting']->saved;
+    hplEqual($after['module_felice_countertop_hpl']['rates']['tiePack'],715.5);
+    hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],499.5);
+    hplEqual($after['module_felice_countertop_extra'],'keep');
+});
+hplTest('Malformed admin rate inputs cannot overwrite saved work or accessory prices',function() {
+    $saved=array('module_felice_countertop_hpl'=>FeliceCountertopConfig::load(array('rates'=>array('tiePack'=>715.5,'rough'=>477))));
+    foreach(array('660',660,null) as $invalid) {
+        list($controller,$r)=hplAdmin($saved);
+        $r->data['request']->post=array('hpl_form_complete'=>'1','rates'=>$invalid,'module_felice_countertop_status'=>'1');
+        $controller->index();
+        hplEqual($r->data['model_setting_setting']->saved,$saved);
+        $view=json_decode($r->data['response']->output,true);hplAssert(!empty($view['error_warning']));
+    }
+});
 hplTest('Calculator update bookmarks redirect to the shared installer without mutations',function() {
     foreach(array('checkUpdate','installUpdate','rollbackUpdate') as $action) {
         list($controller,$r)=hplAdmin(array('module_felice_countertop_extra'=>'keep'));
@@ -644,7 +752,7 @@ function hplPricePreview($cfg, $rates) {
         'result'=>array('ok'=>true,'rates'=>$rates,'rows'=>array()));
 }
 hplTest('Confirmed PDF tariffs update only matched rates and preserve all other module settings',function() {
-    $cfg=FeliceCountertopConfig::load(array('rates'=>array('rough'=>477,'sinkGlue'=>4250),
+    $cfg=FeliceCountertopConfig::load(array('rates'=>array('rough'=>477,'sinkGlue'=>4250,'tiePack'=>715.5),
         'overrides'=>array(101=>array('length'=>3050,'width'=>650))));
     $saved=array('module_felice_countertop_hpl'=>$cfg,'module_felice_countertop_status'=>0,
         'module_felice_countertop_category_id'=>87,'module_felice_countertop_data'=>array('legacy'=>'keep'));
@@ -655,6 +763,7 @@ hplTest('Confirmed PDF tariffs update only matched rates and preserve all other 
     hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],510.0);
     hplEqual($after['module_felice_countertop_hpl']['rates']['chamfer'],275.0);
     hplEqual($after['module_felice_countertop_hpl']['rates']['sinkGlue'],4250.0);
+    hplEqual($after['module_felice_countertop_hpl']['rates']['tiePack'],715.5);
     hplEqual($after['module_felice_countertop_hpl']['overrides'],$cfg['overrides']);
     foreach(array('module_felice_countertop_status','module_felice_countertop_category_id','module_felice_countertop_data') as $key) hplEqual($after[$key],$saved[$key]);
     hplEqual($after['module_felice_countertop_price_import']['operations'],2);

@@ -10,13 +10,19 @@ let chromium;
 const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'frontend_fixture.json'), 'utf8'));
 fixture.branding = {name:'FELICE TEST',logo:'/hpl-test-logo.svg',telephone:'+7 (347) 292-78-80',website:'https://felice.ru'};
-fixture.rates = {rough:310,clean:520,chamfer:250,sinkCutout:2900,sinkGlue:4000,hobCutout:2900,hobGroove:2900,euroJoint:2800,rightJoint:1800,holeSmall:200,holeMedium:284,holeLarge:480,groove:380,bevel:612,milling:1004,water:2240};
+fixture.rates = {tiePack:660,rough:310,clean:520,chamfer:250,sinkCutout:2900,sinkGlue:4000,hobCutout:2900,hobGroove:2900,euroJoint:2800,rightJoint:1800,holeSmall:200,holeMedium:284,holeLarge:480,groove:380,bevel:612,milling:1004,water:2240};
 const emptyFixture = {...fixture, products: [], warnings: ['Тестовый каталог: подходящих материалов в наличии нет.']};
 let alternativeFixture = {...fixture, products:fixture.products.concat([
   {id:301,name:'ТЕСТ Акционный лист',manufacturer:'Этерно',decorKey:'test-promo',decorName:'Тестовая акция',length:3050,width:1320,thickness:12,quantity:1,price:9000,originalPrice:15000,isSpecial:true,directional:false},
   {id:302,name:'ТЕСТ Нет в наличии',manufacturer:'Этерно',decorKey:'test-empty',decorName:'Нулевой остаток',length:4200,width:1320,thickness:12,quantity:0,price:1,originalPrice:9000,isSpecial:true,directional:false},
   {id:303,name:'ТЕСТ Слишком короткий',manufacturer:'Этерно',decorKey:'test-short',decorName:'Короткая акция',length:1800,width:600,thickness:12,quantity:9,price:1,originalPrice:9000,isSpecial:true,directional:false}
 ])};
+const purchaseFixture = {...fixture, products:[
+  {id:401,name:'ТЕСТ Дуб 3050 × 650',manufacturer:'Arcobaleno',decorKey:'purchase-oak',decorName:'Дуб для проверки составов',length:3050,width:650,thickness:12,quantity:2,price:10000,directional:true,orderable:true},
+  {id:402,name:'ТЕСТ Дуб 4200 × 650',manufacturer:'Arcobaleno',decorKey:'purchase-oak',decorName:'Дуб для проверки составов',length:4200,width:650,thickness:12,quantity:1,price:14000,directional:true,orderable:true},
+  {id:403,name:'ТЕСТ Дуб 4200 × 1320',manufacturer:'Arcobaleno',decorKey:'purchase-oak',decorName:'Дуб для проверки составов',length:4200,width:1320,thickness:12,quantity:1,price:24000,directional:true,orderable:true},
+  {id:404,name:'ТЕСТ Недоступный декор',manufacturer:'Этерно',decorKey:'unavailable',decorName:'Без остатка и без заказа',length:4200,width:1320,thickness:12,quantity:0,price:100,directional:false,orderable:false}
+]};
 const jsBase = '/catalog/view/javascript/felice_countertop/';
 const versionMatch = /const VERSION = '([0-9.]+)'/.exec(fs.readFileSync(path.join(root, 'upload/system/library/felice_countertop/config.php'), 'utf8'));
 assert(versionMatch, 'cannot read the packaged module version');
@@ -138,6 +144,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/hpl-test-catalog') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(fixture)); return; }
   if (url.pathname === '/hpl-test-catalog-empty') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(emptyFixture)); return; }
   if (url.pathname === '/hpl-test-alternatives') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(alternativeFixture)); return; }
+  if (url.pathname === '/hpl-test-purchases') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(purchaseFixture)); return; }
   if (url.pathname === '/hpl-test-logo.svg') {
     res.writeHead(200, {'Content-Type':'image/svg+xml'});
     // Test artwork, not the production brand. Its distinctive red square lets
@@ -150,7 +157,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(fragmentJson())); return;
     }
     res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : url.pathname === '/alternatives' ? html(alternativeFixture, '/hpl-test-alternatives') : html(fixture));
+    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : url.pathname === '/alternatives' ? html(alternativeFixture, '/hpl-test-alternatives') : url.pathname === '/purchases' ? html(purchaseFixture, '/hpl-test-purchases') : html(fixture));
   } catch (error) { pageErrors.push(error.message); res.end('Fixture failed: ' + error.message); }
 });
 
@@ -255,7 +262,7 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await chooseDecor(page);
     await page.locator('#hpl-next').click();
-    await page.locator('[data-step-panel="4"] [data-finish="clean"]').click();
+    await page.locator('[data-step-panel="4"] [data-edges-all="clean"][data-edge-part-id="T1"]').click();
     await calculateQuote(page, '#hpl-next');
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     const before = {
@@ -503,8 +510,9 @@ async function priceVisibilityRegression(browser, address) {
     await page.locator('#hpl-next-top').click();
     await chooseDecor(page, 'Тестовый дуб');
     assert((await page.locator('#hpl-material-list [aria-pressed="true"]').innerText()).includes('₽'), 'chosen material price is missing');
+    const selectedGroup = await page.locator('#hpl-material-list [aria-pressed="true"]').getAttribute('data-option-group');
     for (const card of await page.locator('#hpl-material-list [aria-pressed="false"]').all()) {
-      assert(!(await card.innerText()).includes('₽'), 'another decor reveals its price before selection');
+      if (await card.getAttribute('data-option-group') !== selectedGroup) assert(!(await card.innerText()).includes('₽'), 'another decor reveals its price before selection');
     }
     assert.equal(await page.locator('#hpl-summary [data-price-kind="material"]').count(), 1);
     assert.equal(await page.locator('#hpl-summary [data-price-kind="processing"],#hpl-summary [data-price-kind="total"]').count(), 0);
@@ -539,6 +547,7 @@ async function priceVisibilityRegression(browser, address) {
     assert.equal(await page.locator('#hpl-next-top').innerText(), 'Рассчитать');
     assert.equal(await page.locator('#hpl-next').innerText(), 'Рассчитать');
     await page.locator('#hpl-op-hobCutouts').fill('1');
+    await page.locator('[data-edges-all="clean"][data-edge-part-id="T1"]').click();
     await assertUnconfirmed(page, 'processing selection');
     assert.equal(requests, 0, 'editing previews must not fetch or approve a final quote');
     await calculateQuote(page);
@@ -561,6 +570,8 @@ async function priceVisibilityRegression(browser, address) {
     await page.locator('#hpl-step-list [data-goto="3"]').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await assertUnconfirmed(page, 'grain direction edit');
+    assert(await page.locator('#hpl-next-top').isDisabled(), 'changing grain must require a concrete new purchase');
+    await chooseDecor(page, 'Тестовый дуб');
     await page.locator('#hpl-next-top').click();
     await calculateQuote(page);
     await page.locator('#hpl-step-list [data-goto="3"]').click();
@@ -608,6 +619,162 @@ async function priceVisibilityRegression(browser, address) {
     assert.deepEqual(errors,[]);
     console.log('PASS price visibility: no early totals/rates, explicit decor, guarded result/print, fresh rates and stock on Calculate, all input edits invalidate, reload does not restore approval, failed/late fetches cannot retain or create a final quote');
   } finally { if (releasePending) releasePending(); await context.close(); }
+}
+
+async function edgesAndPurchasesRegression(browser, address, dir) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'});
+  const page = await context.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let currentCatalog = structuredClone(purchaseFixture), requests = 0;
+  await page.route('**/hpl-test-purchases', route => { requests++; return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(currentCatalog)}); });
+  const key = rows => JSON.stringify(rows.map(([id,count]) => [String(id),count]).sort((a,b) => a[0].localeCompare(b[0])));
+  const card = (rows, order = false) => page.locator((order ? '#hpl-order-list' : '#hpl-material-list') + ' [data-purchase-key=\'' + key(rows) + '\']');
+  const amount = async kind => Number((await page.locator('#hpl-result .hpl-result-totals [data-price-kind="' + kind + '"] strong').innerText()).replace(/[^\d,.-]/g,'').replace(',','.'));
+  const edge = (part,side) => page.locator('[data-edge-part-id="' + part + '"][data-edge-side="' + side + '"]');
+  const notice = 'Расчёт приблизительный. Пожалуйста, свяжитесь с нашими специалистами для уточнения стоимости, наличия материалов и деталей обработки.';
+  const screenshots = [];
+  try {
+    await page.goto(address + '/purchases',{waitUntil:'networkidle'});
+    await page.locator('[data-shape="custom"]').click();
+    await page.locator('#hpl-part-T1-length').fill('2500');
+    await page.locator('#hpl-part-T1-width').fill('600');
+    await page.locator('[data-copy-part="T1"]').click();
+    await page.locator('#hpl-next-top').click();
+    await assertNoPrices(page, 'unselected compositions');
+    assert.equal(await card([[401,2]]).count(),1,'two short sheets must be an explicit available composition');
+    assert.equal(await card([[401,1],[402,1]]).count(),1,'mixed short and long sheets must be offered as a separate composition');
+    assert.equal(await card([[403,1]]).count(),1,'one wide sheet must remain an available alternative');
+    assert.equal(await card([[402,2]]).count(),0,'one long sheet in stock cannot fulfil a purchase of two');
+    assert.equal(await card([[402,2]],true).count(),1,'a permitted missing long sheet must appear separately under order');
+    assert.equal(await page.locator('[data-stock-product="404"]').count(),0,'zero stock without order permission must never be selectable');
+    assert((await card([[402,2]],true).innerText()).replace(/\s/g,'').includes('нужно2,вналичии1,подзаказ1шт.'),'order card must show the exact shortage');
+    const mixedId = await card([[401,1],[402,1]]).getAttribute('data-option-id');
+    await card([[401,1],[402,1]]).click();
+    screenshots.push(['PURCHASE_VARIANTS_DESKTOP',await page.locator('#hpl-material-list').screenshot({path:path.join(dir,'purchase-variants-desktop.jpg'),type:'jpeg',quality:65})]);
+    await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('#hpl-edge-controls [data-edge-side]').count(),8,'each of two parts needs its own four side controls');
+    assert.equal(await page.locator('#hpl-edge-controls [data-edge-side][aria-pressed="true"]').count(),0,'new parts must start with rough cuts, not an automatic clean perimeter');
+    await edge('T1','top').focus(); await page.keyboard.press('Enter');
+    assert.equal(await edge('T1','top').getAttribute('aria-pressed'),'true','Enter must select an individual edge');
+    assert((await edge('T1','top').getAttribute('aria-label')).includes('2\u00a0504') || (await edge('T1','top').getAttribute('aria-label')).includes('2504'),'edge labels must include allowance length');
+    await edge('T1','right').focus(); await page.keyboard.press('Space');
+    assert.equal(await edge('T1','right').getAttribute('aria-pressed'),'true','Space must select an edge');
+    await page.keyboard.press('Space');
+    assert.equal(await edge('T1','right').getAttribute('aria-pressed'),'false','Space must return an edge to rough');
+    assert.equal(await edge('T2','top').getAttribute('aria-pressed'),'false','a side edit must not change another part');
+    assert(!(await page.locator('[data-step-panel="4"]').innerText()).includes('₽'),'edge selection must not reveal processing or hardware prices');
+    screenshots.push(['EDGES_DESKTOP',await page.locator('#hpl-edge-controls').screenshot({path:path.join(dir,'edges-desktop.jpg'),type:'jpeg',quality:65})]);
+    await page.setViewportSize({width:390,height:844});
+    await assertNoOverflow(page,'edge controls at 390px');
+    screenshots.push(['EDGES_MOBILE',await page.locator('#hpl-edge-controls').screenshot({path:path.join(dir,'edges-mobile.jpg'),type:'jpeg',quality:65})]);
+    await page.setViewportSize({width:320,height:780}); await assertNoOverflow(page,'edge controls at 320px');
+    await page.setViewportSize({width:1360,height:1000});
+    await calculateQuote(page);
+    assert.equal(requests,1);
+    assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').getAttribute('data-option-id'),mixedId,'Calculate silently substituted the cheaper two-short-sheet composition');
+    assert.equal(await amount('material'),24000);
+    assert.equal(await amount('processing'),5631.76,'one 2504 mm clean side and all other rough sides must be billed exactly once');
+    assert.equal(await amount('accessories'),0,'zero joins must add zero tie packs');
+    assert.equal(await amount('total'),29631.76,'material + mixed edge processing + hardware must add up');
+    assert.equal(await page.locator('#hpl-edge-details [data-edge-detail][data-edge-finish="clean"]').count(),1,'result must describe the one chosen clean side');
+    assert.equal(await page.locator('#hpl-edge-details [data-edge-detail][data-edge-finish="rough"]').count(),7,'result must describe all seven rough sides');
+    assert.equal(await page.locator('#hpl-estimate-notice > p').first().innerText(),notice);
+    assert.equal(await page.locator('#hpl-estimate-notice a').getAttribute('href'),'tel:+73472927880');
+    for (const [joints,packs,processing,total] of [[1,2,8431.76,34751.76],[2,3,11231.76,38211.76]]) {
+      await page.locator('#hpl-step-list [data-goto="4"]').click();
+      await page.locator('#hpl-joint-count').fill(String(joints));
+      await page.locator('#hpl-joint-count').blur();
+      currentCatalog = {...currentCatalog,products:currentCatalog.products.map(product => product.id === 402 ? {...product,price:15000} : product)};
+      await calculateQuote(page);
+      assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').getAttribute('data-option-id'),mixedId,'price update changed or replaced an explicit purchase ID');
+      assert.equal(await amount('material'),25000,'material price must refresh without replacing its composition');
+      assert.equal(await amount('processing'),processing,'joint processing must be separate from ties');
+      assert.equal(await amount('accessories'),packs * 660,'tie packs for ' + joints + ' join(s) are wrong');
+      assert.equal(await amount('total'),total,'tie packs are not included exactly once');
+      assert.equal(await page.locator('#hpl-accessories tbody tr').count(),1,'ties must have a separate transparent bill line');
+      const cells = await page.locator('#hpl-accessories tbody tr td').allTextContents();
+      assert.equal(cells[1].replace(/\s/g,''),packs+'уп.');
+      assert.equal(cells[2].replace(/\s/g,''),'660,00₽');
+    }
+    await page.locator('[data-step-panel="5"]').scrollIntoViewIfNeeded();
+    screenshots.push(['EDGES_RESULT_DESKTOP',await page.screenshot({path:path.join(dir,'edges-result-desktop.jpg'),type:'jpeg',quality:65})]);
+    await page.setViewportSize({width:390,height:844}); await assertNoOverflow(page,'result with edge table and four totals at 390px');
+    screenshots.push(['EDGES_RESULT_MOBILE',await page.screenshot({path:path.join(dir,'edges-result-mobile.jpg'),type:'jpeg',quality:65})]);
+    await page.setViewportSize({width:1360,height:1000});
+    await page.evaluate(() => {window.hplTestPrintCalls=0;window.print=()=>{window.hplTestPrintCalls++;};});
+    await page.locator('#hpl-result [data-action="print"]').click();
+    await page.waitForFunction(()=>window.hplTestPrintCalls===1);
+    assert.equal(await page.locator('#felice-hpl-printout #hpl-estimate-notice-print > p').first().innerText(),notice,'approximate estimate note must print');
+    assert.equal(await page.locator('#felice-hpl-printout [data-edge-detail][data-edge-finish="clean"]').count(),1,'print lost the chosen edge');
+    assert.equal(await page.locator('#felice-hpl-printout #hpl-accessories-print tbody tr').count(),1,'print lost the tie pack bill');
+    assert.equal(await page.locator('#felice-hpl-printout [data-price-kind="accessories"] strong').innerText(),await page.locator('#hpl-result .hpl-result-totals [data-price-kind="accessories"] strong').innerText(),'printed hardware total differs from screen');
+    assert.equal(await page.locator('#felice-hpl-printout .hpl-print-telephone').innerText(),fixture.branding.telephone);
+    await page.emulateMedia({media:'print'});
+    await page.pdf({path:path.join(dir,'mixed-edges-two-joins.pdf'),format:'A4',printBackground:false,preferCSSPageSize:true,displayHeaderFooter:false});
+    await page.emulateMedia({media:null}); await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    assert.equal(await page.locator('#hpl-joint-count').getAttribute('max'),'2');
+    await page.locator('#hpl-joint-count').fill('3'); await page.locator('#hpl-next-top').click();
+    await assertUnconfirmed(page,'three joints are not approved by the customer');
+    assert(await page.locator('[data-step-panel="4"]').isVisible(),'unsupported joint count must remain editable');
+    assert((await page.locator('#hpl-work-errors').innerText()).includes('от 0 до 2'));
+    await page.locator('#hpl-joint-count').fill('0');
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await card([[401,2]]).click(); await page.locator('#hpl-next-top').click();
+    const previousRequests = requests;
+    currentCatalog = {...currentCatalog,products:currentCatalog.products.map(product => product.id === 401 ? {...product,quantity:1} : product)};
+    await page.locator('#hpl-next-top').click();
+    await page.locator('[data-step-panel="3"]').waitFor({state:'visible'});
+    assert.equal(requests,previousRequests+1,'Calculate must check available quantities again');
+    await assertUnconfirmed(page,'one remaining sheet cannot satisfy a selected purchase of two');
+    assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"],#hpl-order-list [aria-pressed="true"]').count(),0,'insufficient stock must not silently become a preorder or another composition');
+    assert.equal(await card([[401,2]]).count(),0);
+    assert.equal(await card([[401,2]],true).count(),1);
+    assert.equal(await card([[401,1],[402,1]]).count(),1,'a still-feasible mixed composition must remain available for explicit choice');
+    assert((await card([[401,2]],true).innerText()).replace(/\s/g,'').includes('нужно2,вналичии1,подзаказ1шт.'));
+    await card([[401,2]],true).click(); await page.locator('#hpl-next-top').click(); await calculateQuote(page);
+    assert.equal(await page.locator('#hpl-result [data-result-availability="order"]').innerText(),'Под заказ');
+    assert((await page.locator('#hpl-result [data-purchase-stock="401"]').innerText()).includes('Под заказ 1 шт.'));
+    assert.equal(await amount('material'),20000);
+    await page.locator('#hpl-result [data-action="print"]').click(); await page.waitForFunction(()=>window.hplTestPrintCalls===2);
+    assert.equal(await page.locator('#felice-hpl-printout [data-result-availability="order"]').innerText(),'Под заказ','printed preorder must keep its status');
+    assert((await page.locator('#felice-hpl-printout [data-purchase-stock="401"]').innerText()).includes('Под заказ 1 шт.'),'printed preorder must keep its shortage');
+    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+    assert.deepEqual(errors,[]);
+    console.log('PASS individual edges and keyboard controls, allowance/kopeck billing, 0/1/2 joint packs, >2 blocked, composition variants, exact ID preserved on fresh prices, stock quantity recheck, separate explicit preorder and printed shortage, notice and hardware totals');
+    if (process.env.HPL_PRINT_SCREENSHOTS === '1') for (const [name,data] of screenshots) console.log('HPL_SCREENSHOT_' + name + '_BASE64=' + data.toString('base64'));
+  } finally { await context.close(); }
+}
+
+async function legacyEdgesMigrationRegression(browser, address) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'}), page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const key = 'felice_hpl_inputs_v2_' + location.hostname + '_0';
+      if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({schema:2,shape:'custom',finish:'clean',grainMode:'free',customJointCount:'3',customParts:[{id:'T1',length:'1200',width:'600',angle:0}]}));
+    });
+    await page.goto(address,{waitUntil:'networkidle'});
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    assert(await page.locator('[data-step-panel="4"]').isVisible(),'a saved unsupported joint count must remain accessible for correction');
+    assert.equal(await page.locator('#hpl-joint-count').inputValue(),'3','migration must not silently clamp a saved joint count');
+    assert(await page.locator('#hpl-edge-migration').isVisible(),'old automatic finish requires a visible migration explanation');
+    assert.equal(await page.locator('#hpl-edge-controls [data-edge-side][aria-pressed="true"]').count(),0,'legacy global clean must not survive as four hidden clean sides');
+    await page.locator('#hpl-next-top').click(); await assertUnconfirmed(page,'saved unsupported joint count');
+    await page.locator('#hpl-joint-count').fill('0');
+    await page.locator('#hpl-step-list [data-goto="3"]').click(); await chooseDecor(page);
+    await page.locator('#hpl-next-top').click();
+    await page.locator('[data-edge-part-id="T1"][data-edge-side="top"]').click();
+    await page.locator('#hpl-step-list [data-goto="2"]').click();
+    await page.locator('[data-copy-part="T1"]').click();
+    await page.locator('#hpl-step-list [data-goto="3"]').click(); await chooseDecor(page);
+    await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('[data-edge-part-id="T2"][data-edge-side="top"]').getAttribute('aria-pressed'),'true','copied part must inherit its explicit sides');
+    await page.locator('[data-edge-part-id="T2"][data-edge-side="top"]').click();
+    assert.equal(await page.locator('[data-edge-part-id="T1"][data-edge-side="top"]').getAttribute('aria-pressed'),'true','copy must own an independent edge map');
+    assert.equal(await page.locator('[data-edge-part-id="T2"][data-edge-side="top"]').getAttribute('aria-pressed'),'false');
+    await calculateQuote(page);
+    console.log('PASS saved >2 joint count can be corrected without clamping, legacy automatic clean becomes explicit rough, copied parts keep independent edge selections');
+  } finally { await context.close(); }
 }
 
 function verifyBrandedPdf(pdfPath) {
@@ -658,6 +825,7 @@ function verifyBrandedPdf(pdfPath) {
     assert(body.length && body.every(word=>Number(word[1])>=85),'body text overlaps the repeating header on page ' + (index+1));
   }
   assert.equal(textPages.join('\n').split('Ваши размеры').length-1,1,'body dimensions must be printed once, not repeated with the header');
+  assert.equal(textPages.join(' ').replace(/\s+/g,' ').split('Расчёт приблизительный.').length-1,1,'approximate estimate note must appear once in the printed body');
   return pageCount;
 }
 
@@ -740,7 +908,7 @@ async function main() {
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await chooseDecor(page);
     await page.locator('#hpl-next').click();
-    await page.locator('[data-step-panel="4"] [data-finish="clean"]').click();
+    await page.locator('[data-step-panel="4"] [data-edges-all="clean"][data-edge-part-id="T1"]').click();
     await calculateQuote(page, '#hpl-next');
     await page.locator('[data-step-panel="5"]').waitFor({state:'visible'});
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
@@ -796,6 +964,8 @@ async function main() {
     await priceVisibilityRegression(browser,address);
     await separateDepthRegression(browser,address);
     await alternativesRegression(browser,address);
+    await edgesAndPurchasesRegression(browser,address,dir);
+    await legacyEdgesMigrationRegression(browser,address);
     await printRegression(browser,address,dir);
     const category = await categoryRegression(browser, address, dir);
     assert.deepEqual(pageErrors, [], 'real Twig fixture render errors');

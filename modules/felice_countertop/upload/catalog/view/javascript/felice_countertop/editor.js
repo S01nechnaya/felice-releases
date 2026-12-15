@@ -22,6 +22,26 @@
     ];
     var steps = ['Форма', 'Размеры', 'Материал', 'Обработка', 'Расчёт'];
     var holeKinds = { tap: 'Под смеситель', dispenser: 'Под дозатор', other: 'Другое отверстие' };
+    var edgeSides = ['top', 'right', 'bottom', 'left'];
+    var edgeLabels = { top: 'Верхняя', right: 'Правая', bottom: 'Нижняя', left: 'Левая' };
+    var estimateNotice = 'Расчёт приблизительный. Пожалуйста, свяжитесь с нашими специалистами для уточнения стоимости, наличия материалов и деталей обработки.';
+    function normalizedEdges(value) {
+      var result = {};
+      edgeSides.forEach(function (side) { result[side] = value && value[side] === 'clean' ? 'clean' : 'rough'; });
+      return result;
+    }
+    function edgeChoices(id) {
+      var shape = state && state.edgesByShape && state.edgesByShape[state.shape];
+      return normalizedEdges(shape && own(shape, id) ? shape[id] : null);
+    }
+    function setEdgeChoices(id, values) {
+      if (!state.edgesByShape[state.shape]) state.edgesByShape[state.shape] = {};
+      state.edgesByShape[state.shape][id] = normalizedEdges(values); state.edgeMigrationNotice = false;
+    }
+    function finishName(finish) { return finish === 'clean' ? 'Чистовой + 2 фаски' : 'Черновой рез'; }
+    function edgeLength(part, side) {
+      return side === 'top' || side === 'bottom' ? Number(part.blankLength == null ? part.length + 4 : part.blankLength) : Number(part.blankWidth == null ? part.width + 4 : part.blankWidth);
+    }
     var boot, catalog, project, report, state, storageKey, catalogUrl;
     var step = 1, greatestStep = 1, catalogRevision = 0, lastCalculationKey = '', calculationTimer = null;
     var refreshing = false, calculating = false, refreshController = null, localErrors = [], dimensionErrors = [], operationErrors = [];
@@ -116,15 +136,16 @@
 
     function initialState() {
       return {
-        schema: 2, shape: 'straight',
+        schema: 3, shape: 'straight',
         dimensions: {
           straight: { a: '2400', depthA: '600' }, l: { a: '2800', b: '1800', depthA: '600', depthB: '600' },
           u: { a: '3000', b: '1800', c: '1800', depthA: '600', depthB: '600', depthC: '600' }, island: { a: '1800', depthA: '900' }
         },
         customParts: [{ id: 'T1', length: '1200', width: '600', angle: 0 }],
-        finish: 'clean', grainMode: 'aligned', jointType: 'euro', customJointCount: '0',
+        edgesByShape: { straight: {}, l: {}, u: {}, island: {}, custom: {} }, edgeMigrationNotice: false,
+        grainMode: 'aligned', jointType: 'euro', customJointCount: '0',
         operations: { sinkCutouts: '0', sinkGlue: '0', hobCutouts: '0', hobGrooves: '0', holes: [], grooveMeters: '0', bevelMeters: '0', millingMeters: '0', waterSections: '0' },
-        manufacturer: '', selectedGroup: '', materialChosen: false, search: ''
+        manufacturer: '', selectedGroup: '', selectedOptionId: '', materialChosen: false, search: ''
       };
     }
     function inputText(value, fallback) {
@@ -138,7 +159,7 @@
         var raw = localStorage.getItem(storageKey);
         if (!raw) return next;
         var saved = JSON.parse(raw);
-        if (!saved || saved.schema !== 2) return next;
+        if (!saved || (saved.schema !== 2 && saved.schema !== 3)) return next;
         if (shapes.some(function (s) { return s.id === saved.shape; })) next.shape = saved.shape;
         Object.keys(next.dimensions).forEach(function (shape) {
           Object.keys(next.dimensions[shape]).forEach(function (key) {
@@ -154,10 +175,22 @@
         if (Array.isArray(saved.customParts) && saved.customParts.length) {
           next.customParts = saved.customParts.slice(0, 20).map(function (p, index) {
             p = p || {};
-            return { id: 'T' + (index + 1), length: inputText(p.length, '1200'), width: inputText(p.width, '600'), angle: p.angle === 90 ? 90 : 0 };
+            var id = saved.schema === 3 && typeof p.id === 'string' && /^T[1-9][0-9]{0,3}$/.test(p.id) ? p.id : 'T' + (index + 1);
+            return { id: id, length: inputText(p.length, '1200'), width: inputText(p.width, '600'), angle: p.angle === 90 ? 90 : 0 };
           });
         }
-        next.finish = saved.finish === 'rough' ? 'rough' : 'clean';
+        // An older global 'clean' default is not an explicit selection of four
+        // edges. Keep dimensions, but start the new edge editor with rough cuts.
+        next.edgeMigrationNotice = saved.schema === 2 || saved.edgeMigrationNotice === true;
+        if (saved.schema === 3 && saved.edgesByShape && typeof saved.edgesByShape === 'object') {
+          Object.keys(next.edgesByShape).forEach(function (shape) {
+            var rows = saved.edgesByShape[shape];
+            if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return;
+            Object.keys(rows).slice(0, 20).forEach(function (id) {
+              if (/^T[1-9][0-9]{0,3}$/.test(id)) next.edgesByShape[shape][id] = normalizedEdges(rows[id]);
+            });
+          });
+        }
         next.grainMode = saved.grainMode === 'free' ? 'free' : 'aligned';
         next.jointType = saved.jointType === 'right' ? 'right' : 'euro';
         next.customJointCount = inputText(saved.customJointCount, '0');
@@ -173,8 +206,9 @@
         // exceed 500 characters after encoding. Preserve the whole group key.
         // Releases before 0.2.5 saved an automatically chosen first decor.
         // Keep a saved decor only when a customer actually selected it.
-        if (saved.materialChosen === true && typeof saved.selectedGroup === 'string') {
-          next.selectedGroup = saved.selectedGroup.slice(0, 4096); next.materialChosen = Boolean(next.selectedGroup);
+        if (saved.schema === 3 && saved.materialChosen === true && typeof saved.selectedGroup === 'string' && typeof saved.selectedOptionId === 'string') {
+          next.selectedGroup = saved.selectedGroup.slice(0, 4096); next.selectedOptionId = saved.selectedOptionId.slice(0, 16384);
+          next.materialChosen = Boolean(next.selectedGroup && next.selectedOptionId);
         }
         if (typeof saved.search === 'string') next.search = saved.search.slice(0, 200);
       } catch (e) { saveAvailable = false; }
@@ -209,14 +243,16 @@
       '<div id="hpl-dimension-controls"></div><div id="hpl-dim-errors" class="hpl-validation" aria-live="polite" tabindex="-1" hidden></div><div id="hpl-dimension-note" class="hpl-inline-note"></div>' +
       '<div class="hpl-scheme-section"><div class="hpl-mini-heading"><h3>Схема готовых деталей</h3><span>Вид сверху</span></div><div id="hpl-dimension-plan" class="hpl-plan"></div><p id="hpl-dimension-caption" class="hpl-caption"></p></div></section>' +
       '<section class="hpl-panel hpl-step-panel" data-step-panel="3" aria-labelledby="hpl-step-title-3" hidden>' +
-      '<div class="hpl-section-top"><span class="hpl-step-label">ШАГ 3 ИЗ 5</span><h2 id="hpl-step-title-3" tabindex="-1">Подберите декор и формат</h2><p>Выберите декор из подходящих форматов в наличии. После выбора появится стоимость нужных целых листов.</p></div>' +
+      '<div class="hpl-section-top"><span class="hpl-step-label">ШАГ 3 ИЗ 5</span><h2 id="hpl-step-title-3" tabindex="-1">Подберите декор и формат</h2><p>Выберите декор и состав листов. Сначала показаны варианты, для которых хватает материала в наличии; ниже — варианты под заказ.</p></div>' +
       '<fieldset class="hpl-fieldset"><legend>Как расположить рисунок</legend><div id="hpl-grain-choices" class="hpl-choice-grid"></div><p class="hpl-caption">Единое направление не означает совпадение прожилок на стыках.</p></fieldset>' +
       '<div class="hpl-catalog-filters"><label class="hpl-field" for="hpl-manufacturer"><span>Производитель</span><select id="hpl-manufacturer"></select></label>' +
       '<label class="hpl-field" for="hpl-decor-search"><span>Найти декор</span><input id="hpl-decor-search" type="search" placeholder="Название или артикул" autocomplete="off"></label></div>' +
-      '<div id="hpl-catalog-count" class="hpl-muted"></div><div id="hpl-material-list" class="hpl-material-grid"></div><div id="hpl-unavailable-list"></div></section>' +
+      '<div id="hpl-catalog-count" class="hpl-muted"></div><div id="hpl-material-list" class="hpl-material-grid hpl-decor-groups"></div>' +
+      '<section id="hpl-order-section" class="hpl-order-section" aria-labelledby="hpl-order-title" hidden><h3 id="hpl-order-title">Под заказ</h3><p class="hpl-caption">Для этих составов листов текущего остатка недостаточно. Недостающее количество, возможность поставки и её срок уточните у специалистов.</p><div id="hpl-order-list" class="hpl-material-grid hpl-decor-groups"></div></section><div id="hpl-unavailable-list"></div></section>' +
       '<section class="hpl-panel hpl-step-panel" data-step-panel="4" aria-labelledby="hpl-step-title-4" hidden>' +
       '<div class="hpl-section-top"><span class="hpl-step-label">ШАГ 4 ИЗ 5</span><h2 id="hpl-step-title-4" tabindex="-1">Какая обработка нужна?</h2><p>Выберите все нужные работы и нажмите «Рассчитать». Стоимость обработки и общая сумма появятся на следующем шаге.</p></div>' +
-      '<fieldset class="hpl-fieldset"><legend>Все четыре стороны каждой детали</legend><div id="hpl-finish-choices" class="hpl-choice-grid"></div><p id="hpl-perimeter-note" class="hpl-caption"></p></fieldset>' +
+      '<fieldset class="hpl-fieldset"><legend>Обработка сторон каждой детали</legend><p class="hpl-caption">Нажмите на нужную сторону схемы, чтобы выбрать чистовую обработку с фаской сверху и снизу. Повторное нажатие вернёт черновой рез. По умолчанию все стороны — черновые.</p>' +
+      '<div id="hpl-edge-migration" class="hpl-notice" hidden></div><div id="hpl-edge-controls" class="hpl-edge-controls"></div><p id="hpl-perimeter-note" class="hpl-caption"></p></fieldset>' +
       '<div id="hpl-joint-controls"></div><fieldset class="hpl-fieldset"><legend>Мойка и варочная панель</legend><div id="hpl-operation-controls" class="hpl-operation-list"></div><p id="hpl-sink-note" class="hpl-caption" hidden></p></fieldset>' +
       '<fieldset class="hpl-fieldset"><legend>Отверстия</legend><div id="hpl-hole-controls"></div><div class="hpl-add-actions">' +
       '<button class="hpl-button hpl-button-small" type="button" data-add-hole="tap">+ Под смеситель</button><button class="hpl-button hpl-button-small" type="button" data-add-hole="dispenser">+ Под дозатор</button>' +
@@ -296,7 +332,7 @@
         : 'Указывайте размер после обработки. Например, для готовой детали 2400 × 600 мм требуется заготовка 2404 × 604 мм.' }));
     }
     function choiceButton(group, value, title, description, priceText) {
-      var attrs = { type: 'button', class: 'hpl-choice', 'aria-pressed': state[group === 'grain' ? 'grainMode' : 'finish'] === value ? 'true' : 'false' };
+      var attrs = { type: 'button', class: 'hpl-choice', 'aria-pressed': state.grainMode === value ? 'true' : 'false' };
       attrs['data-' + group] = value;
       return element('button', attrs, [
         element('span', { class: 'hpl-choice-dot', 'aria-hidden': 'true' }),
@@ -316,9 +352,6 @@
       ]);
     }
     function renderWorkControls() {
-      var finish = clear($('#hpl-finish-choices'));
-      finish.appendChild(choiceButton('finish', 'clean', 'Чистовая обработка', 'Чистовой рез и фаска сверху и снизу по всему периметру.'));
-      finish.appendChild(choiceButton('finish', 'rough', 'Черновой распил', 'Распил заготовок без чистовой обработки и фасок.'));
       renderJointControls();
       var operations = clear($('#hpl-operation-controls'));
       operations.appendChild(countOperation('sinkCutouts', 'Вырез под мойку', 'Подготовка выреза. Вклейка выбирается отдельно.'));
@@ -342,14 +375,17 @@
       var count = state.shape === 'l' ? 1 : state.shape === 'u' ? 2 : state.shape === 'custom' ? nvalue(state.customJointCount) : 0;
       if (!count && state.shape !== 'custom') return;
       var fieldset = element('fieldset', { class: 'hpl-fieldset' }, [element('legend', { text: 'Соединения деталей' })]);
-      if (state.shape === 'custom') fieldset.appendChild(numberField('hpl-joint-count', 'Количество соединений', state.customJointCount, { 'data-joint-count': '1', min: 0, max: 20 }));
+      if (state.shape === 'custom') fieldset.appendChild(numberField('hpl-joint-count', 'Количество соединений', state.customJointCount, { 'data-joint-count': '1', min: 0, max: 2 }));
       else fieldset.appendChild(element('p', { class: 'hpl-caption', text: 'Для выбранной формы: ' + count + (count === 1 ? ' соединение.' : ' соединения.') }));
       var label = element('label', { class: 'hpl-field', for: 'hpl-joint-type' }, [element('span', { text: 'Тип соединения' })]);
       var select = element('select', { id: 'hpl-joint-type' });
       select.appendChild(element('option', { value: 'euro', text: 'Еврозапил' }));
       select.appendChild(element('option', { value: 'right', text: 'Соединение под 90°' }));
       select.value = state.jointType;
-      label.appendChild(select); fieldset.appendChild(label); box.appendChild(fieldset);
+      label.appendChild(select); fieldset.appendChild(label);
+      fieldset.appendChild(element('p', { class: 'hpl-caption', id: 'hpl-ties-note' }));
+      fieldset.appendChild(element('p', { class: 'hpl-caption', text: 'Автоматический расчёт стяжек предусмотрен для одного или двух соединений. Для большего количества уточните комплектацию у специалистов.' }));
+      box.appendChild(fieldset);
     }
     function renderHoles() {
       var box = clear($('#hpl-hole-controls'));
@@ -369,7 +405,6 @@
     }
     function updateChoiceStates() {
       $$('[data-grain]').forEach(function (b) { var active = b.getAttribute('data-grain') === state.grainMode; b.classList.toggle('is-selected', active); b.setAttribute('aria-pressed', active ? 'true' : 'false'); });
-      $$('[data-finish]').forEach(function (b) { var active = b.getAttribute('data-finish') === state.finish; b.classList.toggle('is-selected', active); b.setAttribute('aria-pressed', active ? 'true' : 'false'); });
     }
     function checkNumber(raw, minimum, maximum, integer, field, label, errors) {
       var value = nvalue(raw);
@@ -396,7 +431,7 @@
       }
       ['sinkCutouts', 'sinkGlue', 'hobCutouts', 'hobGrooves', 'waterSections'].forEach(function (key) { checkNumber(state.operations[key], 0, 100, true, 'hpl-op-' + key, 'Количество работ', operationErrors); });
       ['grooveMeters', 'bevelMeters', 'millingMeters'].forEach(function (key) { checkNumber(state.operations[key], 0, 1000, false, 'hpl-op-' + key, 'Длина дополнительной обработки', operationErrors); });
-      if (state.shape === 'custom') checkNumber(state.customJointCount, 0, 20, true, 'hpl-joint-count', 'Количество соединений', operationErrors);
+      if (state.shape === 'custom') checkNumber(state.customJointCount, 0, 2, true, 'hpl-joint-count', 'Количество соединений', operationErrors);
       state.operations.holes.forEach(function (hole, index) {
         checkNumber(hole.count, 1, 100, true, 'hpl-hole-' + hole.id + '-count', 'Количество отверстий ' + (index + 1), operationErrors);
         var valid = checkNumber(hole.diameter, 3, 60, true, 'hpl-hole-' + hole.id + '-diameter', 'Диаметр отверстия ' + (index + 1), operationErrors), diameter = nvalue(hole.diameter);
@@ -412,14 +447,14 @@
         state.customParts.forEach(function (part) {
           var length = nvalue(part.length), width = nvalue(part.width), boxWidth = part.angle === 90 ? width : length, boxHeight = part.angle === 90 ? length : width;
           if (x > 0 && x + boxWidth > 6500) { x = 0; y += rowHeight + 200; rowHeight = 0; }
-          p.parts.push({ id: part.id, length: length, width: width, x: x, y: y, angle: part.angle, quantity: 1, finish: state.finish });
+          p.parts.push({ id: part.id, length: length, width: width, x: x, y: y, angle: part.angle, quantity: 1, edges: edgeChoices(part.id) });
           x += boxWidth + 200; rowHeight = Math.max(rowHeight, boxHeight);
         });
       } else {
         var dimensions = {};
         Object.keys(state.dimensions[state.shape]).forEach(function (key) { dimensions[key] = nvalue(state.dimensions[state.shape][key]); });
-        dimensions.finish = state.finish; p = Core.preset(state.shape, dimensions);
-        p.parts.forEach(function (part) { part.finish = state.finish; });
+        p = Core.preset(state.shape, dimensions);
+        p.parts.forEach(function (part) { delete part.finish; part.edges = edgeChoices(part.id); });
       }
       p.jointType = state.jointType; p.grainMode = state.grainMode; p.operations = {};
       Object.keys(state.operations).filter(function (key) { return key !== 'holes'; }).forEach(function (key) { p.operations[key] = nvalue(state.operations[key]); });
@@ -429,14 +464,15 @@
     function groupKey(option) {
       // The core's identifier includes all compatibility discriminators.
       // Equal visible decor keys alone must not merge different surfaces.
+      if (option && typeof option.groupKey === 'string') return option.groupKey;
       if (option && typeof option.id === 'string') return option.id.replace(/:(aligned|free)$/, '');
       return String(option.manufacturer || '') + '\u001f' + String(option.decorKey || '') + '\u001f' + String(option.decorName || '');
     }
     function quoteInputsKey() {
       return JSON.stringify({
         shape: state.shape, dimensions: state.shape === 'custom' ? state.customParts : state.dimensions[state.shape],
-        finish: state.finish, grainMode: state.grainMode, jointType: state.jointType,
-        customJointCount: state.customJointCount, operations: state.operations, selectedGroup: state.selectedGroup
+        edges: state.edgesByShape[state.shape], grainMode: state.grainMode, jointType: state.jointType,
+        customJointCount: state.customJointCount, operations: state.operations, selectedGroup: state.selectedGroup, selectedOptionId: state.selectedOptionId
       });
     }
     function quoteKey() { return catalogRevision + ':' + quoteInputsKey(); }
@@ -449,11 +485,14 @@
       greatestStep = Math.min(greatestStep, 4);
       if (printPreparing || document.getElementById('felice-hpl-printout')) clearPrint();
     }
-    function optionsForMode() { return report && Array.isArray(report.options) ? report.options.filter(function (option) { return option.mode === state.grainMode; }) : []; }
+    function allOptions() { return report ? (Array.isArray(report.options) ? report.options : []).concat(Array.isArray(report.orderOptions) ? report.orderOptions : []) : []; }
+    function optionsForMode(includeOrder) { return (includeOrder ? allOptions() : report && Array.isArray(report.options) ? report.options : []).filter(function (option) { return option.mode === state.grainMode; }); }
     function matchesManufacturer(option) { return !state.manufacturer || option.manufacturer === state.manufacturer; }
     function selectCurrentOption() {
-      var candidates = optionsForMode(); selectedOption = null;
-      if (state.selectedGroup) selectedOption = candidates.find(function (option) { return groupKey(option) === state.selectedGroup; }) || null;
+      var candidates = optionsForMode(true); selectedOption = null;
+      if (state.materialChosen && state.selectedOptionId) selectedOption = candidates.find(function (option) {
+        return option.id === state.selectedOptionId && groupKey(option) === state.selectedGroup && purchaseFacts(option).estimable;
+      }) || null;
     }
     function recalculate() {
       if (calculationTimer) { clearTimeout(calculationTimer); calculationTimer = null; }
@@ -545,7 +584,7 @@
       box.hidden = catalog.products.length > 0;
       if (box.hidden) return;
       box.appendChild(element('strong', { text: 'Нет доступных материалов для расчёта' }));
-      box.appendChild(element('p', { text: 'В каталоге пока нет компакт-плит HPL 12 мм с размерами, ценой и положительным остатком. Вы можете указать размеры и работы; полная сумма появится после подбора материала.' }));
+      box.appendChild(element('p', { text: 'В каталоге пока нет компакт-плит HPL 12 мм с размерами, ценой и доступным количеством или возможностью заказа. Вы можете указать размеры и работы; полная сумма появится после подбора материала.' }));
       var reasons = [];
       catalog.warnings.forEach(function (warning) {
         var text = typeof warning === 'string' ? warning : warning && (warning.message || warning.reason);
@@ -553,44 +592,80 @@
       });
       if (reasons.length) box.appendChild(element('ul', {}, reasons.slice(0, 3).map(function (text) { return element('li', { text: text }); })));
     }
+    function purchaseLabel(purchase) {
+      var product = catalog.products.find(function (item) { return String(item.id) === String(purchase.productId); });
+      var length = purchase.length == null ? product && product.length : purchase.length;
+      var width = purchase.width == null ? product && product.width : purchase.width;
+      return number(length) + ' × ' + number(width) + ' мм — ' + number(purchase.quantity) + ' шт.';
+    }
+    function renderVariantGroups(target, options) {
+      var groups = new Map();
+      options.forEach(function (option) {
+        var key = groupKey(option);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(option);
+      });
+      groups.forEach(function (variants, key) {
+        var first = variants[0], product = productFor(first);
+        var group = element('article', { class: 'hpl-decor-group', 'data-decor-group': key }, [
+          element('div', { class: 'hpl-decor-heading' }, [productImage(product, 'hpl-decor-image'), element('div', {}, [
+            element('span', { class: 'hpl-manufacturer-name', text: first.manufacturer }),
+            element('h3', { text: first.decorName || (product && product.name) || 'Компакт-плита HPL' }),
+            element('p', { class: 'hpl-caption', text: variants.length === 1 ? 'Подходящий состав листов' : 'Выберите один из ' + variants.length + ' составов листов' })
+          ])])
+        ]);
+        var grid = element('div', { class: 'hpl-format-options' });
+        variants.forEach(function (option, index) {
+          var active = selectedOption && selectedOption.id === option.id, facts = purchaseFacts(option), order = option.availability === 'order';
+          var card = element('button', { type: 'button', class: 'hpl-material-card hpl-format-card' + (active ? ' is-selected' : '') + (order ? ' is-order' : ''),
+            'data-option-id': option.id, 'data-option-group': key, 'data-purchase-key': option.purchaseKey, 'data-availability': order ? 'order' : 'in_stock',
+            'aria-pressed': active ? 'true' : 'false', 'aria-label': first.manufacturer + ', ' + first.decorName + '. ' + (option.purchases || []).map(purchaseLabel).join('; ') });
+          var body = element('span', { class: 'hpl-material-body' }, [
+            element('span', { class: 'hpl-visually-hidden', text: first.manufacturer + ' ' + first.decorName }),
+            element('span', { class: 'hpl-variant-heading' }, [element('strong', { text: 'Вариант ' + (index + 1) }),
+              element('span', { class: 'hpl-availability-badge' + (order ? ' is-order' : ''), text: order ? 'Под заказ' : 'В наличии' })]),
+            element('strong', { class: 'hpl-variant-count', text: sheetText(option.sheetCount) }),
+            element('span', { class: 'hpl-purchase-lines' }, (option.purchases || []).map(function (purchase) {
+              return element('span', { text: purchaseLabel(purchase) });
+            }))
+          ]);
+          body.appendChild(element('span', { class: 'hpl-variant-stock' }, facts.stock.map(function (item) {
+            return element('span', { 'data-stock-product': item.productId, text: number(item.length) + ' × ' + number(item.width) + ': нужно ' + number(item.quantity) + ', в наличии ' + number(item.remaining) + (item.toOrder ? ', под заказ ' + number(item.toOrder) : '') + ' шт.' });
+          })));
+          // Choosing a decor unlocks comparison of that decor's material
+          // variants; prices of other decors remain hidden until selected.
+          if (state.materialChosen && state.selectedGroup === key) body.appendChild(element('span', { class: 'hpl-material-total', 'data-price-kind': 'material', text: 'Материал: ' + money(option.materialTotal) }));
+          body.appendChild(element('span', { class: 'hpl-select-label', text: active ? '✓ Выбран этот состав' : order ? 'Выбрать для расчёта под заказ' : 'Выбрать этот состав' }));
+          card.appendChild(body); grid.appendChild(card);
+        });
+        group.appendChild(grid); target.appendChild(group);
+      });
+    }
     function renderCatalog() {
-      var list = clear($('#hpl-material-list')), unavailable = clear($('#hpl-unavailable-list'));
-      var candidates = optionsForMode().filter(matchesManufacturer), query = state.search.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
-      var visible = candidates.filter(function (option) {
+      var list = clear($('#hpl-material-list')), orderList = clear($('#hpl-order-list')), unavailable = clear($('#hpl-unavailable-list'));
+      var candidates = optionsForMode().filter(matchesManufacturer), orderCandidates = optionsForMode(true).filter(function (option) { return option.availability === 'order' && matchesManufacturer(option); });
+      var query = state.search.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
+      function matchesQuery(option) {
         var text = [option.decorName, option.manufacturer].concat((option.purchases || []).map(function (p) { return p.name; })).join(' ').toLocaleLowerCase('ru').replace(/ё/g, 'е');
         return !query || text.indexOf(query) !== -1;
-      });
-      $('#hpl-catalog-count').textContent = visible.length ? 'Подходящих вариантов: ' + visible.length : '';
-      if (!catalog.products.length) list.appendChild(emptyState('Нет доступных материалов для расчёта', 'В каталоге сейчас нет доступных компакт-плит HPL 12 мм с размерами, ценой и положительным остатком.'));
+      }
+      var visible = candidates.filter(matchesQuery), visibleOrders = orderCandidates.filter(matchesQuery);
+      $('#hpl-order-section').hidden = !visibleOrders.length;
+      $('#hpl-catalog-count').textContent = visible.length || visibleOrders.length ? 'В наличии: ' + visible.length + ' вариантов' + (visibleOrders.length ? ' · Под заказ: ' + visibleOrders.length : '') : '';
+      if (!catalog.products.length) list.appendChild(emptyState('Нет доступных материалов для расчёта', 'В каталоге сейчас нет подходящих компакт-плит HPL 12 мм с размерами, ценой и доступным количеством или возможностью заказа.'));
       else if (localErrors.length || (report && !report.ok)) list.appendChild(emptyState('Сначала уточните параметры', 'Исправьте отмеченные размеры или параметры обработки, чтобы подобрать материал.', makeButton('К параметрам', { 'data-goto': dimensionErrors.length ? 2 : 4 })));
       else if (!candidates.length) {
-        list.appendChild(emptyState('Подходящий раскрой не найден', 'В рассчитанных вариантах не найдена раскладка этого набора деталей с выбранным направлением рисунка.'));
+        list.appendChild(emptyState(visibleOrders.length ? 'В наличии нужного количества нет' : 'Подходящий раскрой не найден', visibleOrders.length ? 'Ниже показаны рассчитанные варианты, для которых потребуется заказать недостающие листы.' : 'В рассчитанных вариантах не найдена раскладка всех деталей с выбранным направлением рисунка и доступным количеством листов.'));
         if (state.grainMode === 'aligned' && report.options.some(function (o) { return o.mode === 'free' && matchesManufacturer(o); })) unavailable.appendChild(makeButton('Посмотреть варианты с поворотом', { class: 'hpl-button hpl-button-primary', 'data-grain': 'free' }));
         unavailable.appendChild(element('p', { class: 'hpl-caption', text: 'Для столешницы со стыком можно выбрать «Отдельные детали» и указать размеры каждой части.' }));
-      } else if (!visible.length) list.appendChild(emptyState('Декор не найден', 'Измените поисковый запрос или выберите другого производителя.', makeButton('Сбросить поиск', { 'data-action': 'clear-search' })));
-      visible.forEach(function (option) {
-        var product = productFor(option), active = selectedOption && selectedOption.id === option.id;
-        var card = element('button', { type: 'button', class: 'hpl-material-card' + (active ? ' is-selected' : ''), 'data-option-id': option.id, 'aria-pressed': active ? 'true' : 'false' });
-        var imageBox = productImage(product); imageBox.appendChild(element('span', { class: 'hpl-stock-badge', text: sheetText(option.sheetCount) + ' в расчёте' })); card.appendChild(imageBox);
-        var body = element('span', { class: 'hpl-material-body' }, [
-          element('span', { class: 'hpl-manufacturer-name', text: option.manufacturer }),
-          element('strong', { text: option.decorName || (product && product.name) || 'Компакт-плита HPL' })
-        ]);
-        var formats = [];
-        (option.sheets || []).forEach(function (sheet) { var format = number(sheet.length) + ' × ' + number(sheet.width) + ' мм'; if (formats.indexOf(format) === -1) formats.push(format); });
-        body.appendChild(element('span', { class: 'hpl-material-format', text: formats.join(' + ') }));
-        var stock = purchaseFacts(option).stock;
-        body.appendChild(element('span', { class: 'hpl-material-subprice', text: stock.map(function (item) { return 'В наличии ' + number(item.remaining) + ' шт.'; }).join(' · ') }));
-        if (active) body.appendChild(element('span', { class: 'hpl-material-total', 'data-price-kind': 'material', text: 'Материал: ' + money(option.materialTotal) }));
-        body.appendChild(element('span', { class: 'hpl-select-label', text: active ? '✓ Выбрано' : 'Выбрать этот декор' }));
-        card.appendChild(body); list.appendChild(card);
-      });
+      } else if (!visible.length && !visibleOrders.length) list.appendChild(emptyState('Декор не найден', 'Измените поисковый запрос или выберите другого производителя.', makeButton('Сбросить поиск', { 'data-action': 'clear-search' })));
+      renderVariantGroups(list, visible); renderVariantGroups(orderList, visibleOrders);
       var reasons = reasonStrings();
       if (!candidates.length && reasons.length) unavailable.appendChild(element('div', { class: 'hpl-inline-note' }, [
-        element('div', {}, [element('strong', { text: 'Почему нет результата' }), element('ul', {}, reasons.slice(0, 5).map(function (text) { return element('li', { text: text }); }))])
+        element('div', {}, [element('strong', { text: 'Почему нет результата в наличии' }), element('ul', {}, reasons.slice(0, 5).map(function (text) { return element('li', { text: text }); }))])
       ]));
-      if (state.selectedGroup && !selectedOption && candidates.length) unavailable.appendChild(element('div', { class: 'hpl-notice hpl-notice-warning' }, [
-        element('strong', { text: 'Прежний вариант сейчас не подходит' }), element('p', { text: 'Выберите один из показанных декоров или измените размеры и направление рисунка. Материал автоматически не заменён.' })
+      if (state.selectedOptionId && !selectedOption && (candidates.length || orderCandidates.length)) unavailable.appendChild(element('div', { class: 'hpl-notice hpl-notice-warning' }, [
+        element('strong', { text: 'Прежний состав листов сейчас не подходит' }), element('p', { text: 'Проверьте новое наличие и выберите конкретный состав листов. Материал и количество автоматически не заменены.' })
       ]));
     }
     function placementMap(option) {
@@ -647,7 +722,49 @@
       $('#hpl-dimension-caption').textContent = directionCaption(selectedOption);
       clear($('#hpl-sidebar-plan')).appendChild(planSvg(parts, selectedOption, 'hpl-sidebar-drawing'));
     }
+    function edgeDiagram(part, name) {
+      var edges = normalizedEdges(part.edges), svg = svgNode('svg', { viewBox: '0 0 260 164', role: 'img', 'aria-label': 'Деталь ' + name + '. Стороны: 1 — верхняя, 2 — правая, 3 — нижняя, 4 — левая.', focusable: 'false' });
+      svg.appendChild(svgNode('rect', { x: 25, y: 25, width: 210, height: 114, rx: 2, fill: '#eef2f8' }));
+      [[25,25,235,25],[235,25,235,139],[235,139,25,139],[25,139,25,25]].forEach(function (line, index) {
+        var clean = edges[edgeSides[index]] === 'clean';
+        svg.appendChild(svgNode('line', { x1: line[0], y1: line[1], x2: line[2], y2: line[3], stroke: clean ? '#b92537' : '#7b899d', 'stroke-width': clean ? 5 : 3, 'stroke-dasharray': clean ? null : '7 5' }));
+      });
+      [[130,17],[248,87],[130,158],[12,87]].forEach(function (point, index) { svg.appendChild(svgNode('text', { x: point[0], y: point[1], 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, fill: '#253854' }, index + 1)); });
+      svg.appendChild(svgNode('text', { x: 130, y: 76, 'text-anchor': 'middle', 'font-size': 25, 'font-weight': 700, fill: '#253854' }, name));
+      if (finite(part.length) !== null && finite(part.width) !== null) svg.appendChild(svgNode('text', { x: 130, y: 102, 'text-anchor': 'middle', 'font-size': 13, fill: '#53647e' }, number(part.length) + ' × ' + number(part.width) + ' мм'));
+      return svg;
+    }
+    function renderEdges() {
+      var box = clear($('#hpl-edge-controls')), notice = $('#hpl-edge-migration');
+      notice.hidden = !state.edgeMigrationNotice;
+      notice.textContent = 'Сохранённые размеры перенесены. Укажите чистовые стороны на схемах: прежняя обработка всего периметра больше не применяется. Пока все стороны отмечены как черновые.';
+      if (!project || !Array.isArray(project.parts) || dimensionErrors.length) { box.appendChild(element('p', { class: 'hpl-caption', text: 'Сначала укажите корректные размеры деталей.' })); return; }
+      box.appendChild(element('p', { class: 'hpl-caption', text: 'Каждая деталь показана отдельно: длина — по горизонтали, глубина — по вертикали. Нумерация сторон сохраняется в итоговом расчёте.' }));
+      project.parts.forEach(function (part, index) {
+        var name = String.fromCharCode(65 + index), edges = edgeChoices(part.id), cleanCount = edgeSides.filter(function (side) { return edges[side] === 'clean'; }).length;
+        var card = element('article', { class: 'hpl-edge-card', 'data-edge-part': part.id, 'aria-labelledby': 'hpl-edge-title-' + part.id });
+        card.appendChild(element('div', { class: 'hpl-edge-heading' }, [element('h3', { id: 'hpl-edge-title-' + part.id, text: 'Деталь ' + name }), element('span', { text: number(part.length) + ' × ' + number(part.width) + ' мм' })]));
+        var diagram = element('div', { class: 'hpl-edge-editor', role: 'group', 'aria-label': 'Обработка сторон детали ' + name });
+        edgeSides.forEach(function (side, sideIndex) {
+          var clean = edges[side] === 'clean', label = edgeLabels[side], length = edgeLength(part, side);
+          diagram.appendChild(element('button', { type: 'button', class: 'hpl-edge-button hpl-edge-' + side + (clean ? ' is-clean' : ''), 'data-edge-side': side, 'data-edge-part-id': part.id,
+            'aria-pressed': clean ? 'true' : 'false', 'aria-label': 'Деталь ' + name + ', сторона ' + (sideIndex + 1) + ', ' + label.toLocaleLowerCase('ru') + ', ' + number(length) + ' мм: ' + finishName(edges[side]) + '. Переключить на ' + (clean ? 'черновой рез' : 'чистовую обработку с двумя фасками') + '.' }, [
+            element('strong', { text: (sideIndex + 1) + '. ' + label }), element('span', { class: 'hpl-edge-length', text: number(length) + ' мм' }),
+            element('span', { class: 'hpl-edge-finish', text: clean ? 'Чистовой' : 'Черновой' }), clean ? element('small', { text: '+ 2 фаски' }) : null
+          ]));
+        });
+        diagram.appendChild(element('div', { class: 'hpl-edge-center' }, [edgeDiagram(Object.assign({}, part, { edges: edges }), name)]));
+        card.appendChild(diagram);
+        card.appendChild(element('p', { class: 'hpl-edge-summary', text: 'Чистовых сторон: ' + cleanCount + ' · Черновых: ' + (4 - cleanCount) }));
+        card.appendChild(element('div', { class: 'hpl-edge-actions' }, [
+          makeButton('Все стороны черновые', { class: 'hpl-text-button', 'data-edges-all': 'rough', 'data-edge-part-id': part.id }),
+          makeButton('Все стороны чистовые', { class: 'hpl-text-button', 'data-edges-all': 'clean', 'data-edge-part-id': part.id })
+        ]));
+        box.appendChild(card);
+      });
+    }
     function worksTotal() { return report && report.works ? finite(report.works.total) : null; }
+    function accessoriesTotal() { return report && report.accessories ? finite(report.accessories.total) : 0; }
     function renderSummary() {
       var box = clear($('#hpl-summary')); box.appendChild(element('div', { class: 'hpl-summary-eyebrow', text: 'ВАШ РАСЧЁТ' }));
       if (selectedOption) box.appendChild(element('div', { class: 'hpl-summary-material' }, [
@@ -659,24 +776,27 @@
       if (step >= 3 && selectedOption) {
         var facts = element('dl', { class: 'hpl-price-breakdown' });
         facts.appendChild(element('div', { 'data-price-kind': 'material' }, [element('dt', { text: 'Материал' }), element('dd', { text: money(selectedOption.materialTotal) })]));
-        if (finalQuote) facts.appendChild(element('div', { 'data-price-kind': 'processing' }, [element('dt', { text: 'Обработка' }), element('dd', { text: money(worksTotal()) })]));
+        if (finalQuote) {
+          facts.appendChild(element('div', { 'data-price-kind': 'processing' }, [element('dt', { text: 'Обработка' }), element('dd', { text: money(worksTotal()) })]));
+          facts.appendChild(element('div', { 'data-price-kind': 'accessories' }, [element('dt', { text: 'Стяжки' }), element('dd', { text: money(accessoriesTotal()) })]));
+        }
         box.appendChild(facts);
       }
       if (finalQuote) box.appendChild(element('div', { class: 'hpl-summary-total', 'data-price-kind': 'total' }, [element('span', { text: 'Итого' }), element('strong', { text: money(selectedOption.total) })]));
       var status = finalQuote ? 'По актуальному каталогу и выбранным работам' : localErrors.length ? 'Исправьте отмеченные поля для полного расчёта' : step < 3 ? 'Стоимость материала появится после выбора декора' : selectedOption ? 'Стоимость обработки и общая сумма появятся после нажатия «Рассчитать»' : 'Выберите подходящий декор, чтобы увидеть стоимость материала';
       box.appendChild(element('p', { id: 'hpl-summary-status', class: 'hpl-summary-status', text: status }));
-      if (selectedOption) box.appendChild(element('p', { class: 'hpl-summary-mode', text: modeName(state.grainMode) }));
+      if (selectedOption) box.appendChild(element('p', { class: 'hpl-summary-mode', text: (selectedOption.availability === 'order' ? 'Под заказ · ' : 'В наличии · ') + modeName(state.grainMode) }));
       if (step < 5 && quoteIsCurrent()) box.appendChild(makeButton('Посмотреть расчёт', { class: 'hpl-button hpl-button-outline hpl-button-full', 'data-goto': 5 }));
       if (!selectedOption && step !== 3 && !localErrors.length) box.appendChild(makeButton('К выбору материала', { class: 'hpl-button hpl-button-outline hpl-button-full', 'data-goto': 3 }));
       $('#hpl-allowance-note').textContent = 'К длине и ширине каждой детали добавляем по 4 мм: по 2 мм с каждой стороны. Между заготовками учитываем пропил 2 мм.';
     }
     function renderPerimeter() {
-      var perimeter = report && report.works ? finite(report.works.perimeterM) : null;
-      $('#hpl-perimeter-note').textContent = (perimeter === null ? 'Метраж' : 'Метраж обработки: ' + number(perimeter) + ' м. Он') +
-        ' считается по периметру заготовок с припуском: длина и ширина готовой детали + 4 мм. ' +
-        (state.finish === 'clean' ? 'Фаски учитываются сверху и снизу по всему периметру.' : 'Выбран черновой распил без чистовой обработки и фасок.');
+      var works = report && report.works || {}, clean = finite(works.cleanMeters), rough = finite(works.roughMeters);
+      $('#hpl-perimeter-note').textContent = 'Чистовая обработка: ' + number(clean) + ' м; черновой рез: ' + number(rough) + ' м. Каждая сторона считается только один раз. Фаска сверху и снизу добавляется только к чистовым сторонам. Длины сторон включают припуск: +4 мм к длине и ширине готовой детали.';
       var sinkNote = $('#hpl-sink-note'); sinkNote.hidden = nvalue(state.operations.sinkGlue) <= nvalue(state.operations.sinkCutouts);
       sinkNote.textContent = 'Количество вклеек больше количества вырезов. Если вырез ещё не выполнен, добавьте его отдельной операцией.';
+      var tiesNote = $('#hpl-ties-note'), count = project && project.jointCount;
+      if (tiesNote) tiesNote.textContent = count === 1 ? 'Автоматически добавятся 2 упаковки стяжек.' : count === 2 ? 'Автоматически добавятся 3 упаковки стяжек.' : count === 0 ? 'Соединений нет — стяжки не добавляются.' : 'Для указанного количества соединений требуется уточнение комплектации.';
     }
     function table(headers, rows) {
       var head = element('thead', {}, [element('tr', {}, headers.map(function (text) { return element('th', { scope: 'col', text: text }); }))]), body = element('tbody');
@@ -685,21 +805,21 @@
     }
     function resultSection(title, children) { return element('section', { class: 'hpl-result-section' }, [element('h3', { text: title }), children]); }
     function showComparison(option) {
-      var sameGroup = report.options.filter(function (o) { return groupKey(o) === groupKey(option); }), aligned = sameGroup.find(function (o) { return o.mode === 'aligned'; }), free = sameGroup.find(function (o) { return o.mode === 'free'; });
+      var sameGroup = allOptions().filter(function (o) { return groupKey(o) === groupKey(option) && o.availability === option.availability; }), aligned = option.mode === 'aligned' ? option : sameGroup.find(function (o) { return o.mode === 'aligned'; }), free = option.mode === 'free' ? option : sameGroup.find(function (o) { return o.mode === 'free'; });
       var section = resultSection('Направление рисунка и стоимость', []), grid = element('div', { class: 'hpl-comparison-grid' });
       section.classList.add('hpl-print-hide');
       ['aligned', 'free'].forEach(function (mode) {
         var item = mode === 'aligned' ? aligned : free;
         grid.appendChild(element('button', { type: 'button', class: 'hpl-comparison' + (mode === state.grainMode ? ' is-selected' : ''), 'data-grain': mode, disabled: !item, 'aria-pressed': mode === state.grainMode ? 'true' : 'false' }, [
           element('strong', { text: modeName(mode) }), element('span', { text: item ? sheetText(item.sheetCount) : 'Раскрой не найден' }), element('b', { text: item ? money(item.total) : '—' }),
-          element('small', { text: item ? 'Материал и обработка' : 'Для доступных форматов и количества' })
+          element('small', { text: item ? (mode === state.grainMode ? 'Выбранный состав листов' : 'Самый недорогой рассчитанный состав') + ' · Материал, обработка и стяжки' : 'Для доступных форматов и количества' })
         ]));
       });
       section.appendChild(grid);
       var text;
-      if (aligned && free) { var saving = aligned.total - free.total; text = Math.abs(saving) < .005 ? 'Оба варианта имеют одинаковую стоимость.' : saving > 0 ? 'Поворот деталей уменьшает стоимость на ' + money(saving) + '.' : 'В найденных раскладках единое направление дешевле на ' + money(-saving) + '.'; }
+      if (aligned && free) { var saving = aligned.total - free.total; text = Math.abs(saving) < .005 ? 'У показанных составов одинаковая стоимость.' : saving > 0 ? 'Показанный состав с поворотом дешевле на ' + money(saving) + '.' : 'Показанный состав с единым направлением дешевле на ' + money(-saving) + '.'; }
       else text = 'Показаны только раскладки, для которых хватает доступных заготовок.';
-      section.appendChild(element('p', { class: 'hpl-caption', text: text + ' Количество листов определяется раскроем. Совпадение прожилок на стыках не рассчитывается.' }));
+      section.appendChild(element('p', { class: 'hpl-caption', text: text + ' Составы листов могут различаться. При смене направления выберите состав заново. Совпадение прожилок на стыках не рассчитывается.' }));
       return section;
     }
     function sheetSvg(sheet, index) {
@@ -726,6 +846,36 @@
       var lines = report && report.works && Array.isArray(report.works.lines) ? report.works.lines : [];
       return table(['Работа', 'Объём', 'Тариф', 'Сумма'], lines.map(function (line) { return [String(line.label || line.code || ''), number(line.quantity) + ' ' + String(line.unit || ''), money(line.rate), money(line.amount)]; }));
     }
+    function edgeDetails() {
+      var section = resultSection('Обработка сторон деталей', [
+        element('p', { class: 'hpl-caption', text: 'Стороны указаны как на шаге обработки: длина детали — по горизонтали, глубина — по вертикали. Чистовая сторона включает две фаски — сверху и снизу. Черновой рез к ней не добавляется.' }),
+        element('div', { class: 'hpl-edge-key' }, [edgeDiagram({ edges: {} }, 'Стороны')]),
+        table(['Деталь', '1. Верхняя', '2. Правая', '3. Нижняя', '4. Левая'], partsForPlan().map(function (part) {
+          var edges = normalizedEdges(part.edges);
+          return [element('div', {}, [element('strong', { text: partName(part.id) }), element('small', { text: number(part.length) + ' × ' + number(part.width) + ' мм' })])].concat(edgeSides.map(function (side) {
+            return element('div', { 'data-edge-detail': side, 'data-edge-finish': edges[side] }, [element('span', { text: finishName(edges[side]) }), element('small', { text: number(edgeLength(part, side)) + ' мм' })]);
+          }));
+        }))
+      ]);
+      section.id = 'hpl-edge-details'; section.classList.add('hpl-edge-details'); return section;
+    }
+    function estimateNote() {
+      var branding = catalog.branding || boot.branding || {}, phone = typeof branding.telephone === 'string' ? branding.telephone.trim() : '';
+      var note = element('div', { id: 'hpl-estimate-notice', class: 'hpl-estimate-notice' }, [element('p', { text: estimateNotice })]);
+      if (phone) {
+        var dial = phone.replace(/[^+\d]/g, '');
+        note.appendChild(element('p', { class: 'hpl-estimate-contact hpl-print-hide' }, [element('span', { text: 'Специалисты FELICE: ' }), /^\+?\d{7,15}$/.test(dial) ? element('a', { href: 'tel:' + dial, text: phone }) : element('span', { text: phone })]));
+      }
+      return note;
+    }
+    function accessorySection() {
+      var accessories = report && report.accessories || {}, lines = Array.isArray(accessories.lines) ? accessories.lines : [];
+      var section = resultSection('Стяжки для соединений', lines.length ? [
+        table(['Комплектующие', 'Количество', 'Цена упаковки', 'Сумма'], lines.map(function (line) { return [String(line.label || line.code || ''), number(line.quantity) + ' ' + String(line.unit || ''), money(line.rate), money(line.amount)]; })),
+        element('p', { class: 'hpl-caption', text: project.jointCount === 1 ? 'Для одного соединения автоматически добавлены 2 упаковки стяжек.' : 'Для двух соединений автоматически добавлены 3 упаковки стяжек.' })
+      ] : [element('p', { class: 'hpl-caption', text: 'Соединений нет — стяжки не добавлены.' })]);
+      section.id = 'hpl-accessories'; return section;
+    }
     function enteredDimensions() {
       var isCorner = state.shape === 'l' || state.shape === 'u', rows = [];
       if (state.shape === 'custom') state.customParts.forEach(function (part) {
@@ -744,26 +894,29 @@
       section.id = 'hpl-entered-dimensions'; return section;
     }
     function purchaseFacts(option) {
-      var available = Boolean(option && option.purchases && option.purchases.length), promotional = false, regularTotal = 0, stock = [];
+      var valid = Boolean(option && option.purchases && option.purchases.length), available = valid, orderable = valid;
+      var promotional = false, regularTotal = 0, stock = [], shortage = 0;
       (option && option.purchases || []).forEach(function (purchase) {
         var product = catalog.products.find(function (item) { return String(item.id) === String(purchase.productId); });
         var quantity = finite(purchase.quantity), remaining = product && finite(product.quantity), unitPrice = finite(purchase.unitPrice);
-        if (!product || !Number.isInteger(quantity) || quantity <= 0 || remaining === null || Math.floor(remaining) < quantity || !(unitPrice > 0)) available = false;
+        if (!product || !Number.isInteger(quantity) || quantity <= 0 || remaining === null || remaining < 0 || !(unitPrice > 0)) { valid = false; available = false; orderable = false; }
+        var wholeStock = remaining !== null && remaining >= 0 ? Math.floor(remaining) : 0;
+        var missing = Math.max(0, (quantity || 0) - wholeStock);
+        if (missing > 0) { available = false; if (!product || product.orderable !== true) orderable = false; }
+        shortage += missing;
         var originalPrice = product && finite(product.originalPrice);
         var special = Boolean(product && product.isSpecial === true && originalPrice !== null && unitPrice !== null && originalPrice > unitPrice + .005);
         if (special) promotional = true;
         regularTotal += (special ? originalPrice : unitPrice || 0) * (quantity || 0);
-        if (product) stock.push({ name: product.name || purchase.name, quantity: quantity, remaining: remaining === null ? 0 : Math.floor(remaining) });
+        if (product) stock.push({ productId: product.id, name: product.name || purchase.name, quantity: quantity, remaining: wholeStock,
+          toOrder: missing, length: product.length, width: product.width });
       });
-      return { available: available, promotional: promotional, regularTotal: Math.round(regularTotal * 100) / 100, stock: stock };
+      return { available: available && valid, orderable: orderable && valid && shortage > 0,
+        estimable: valid && (available && option.availability !== 'order' || option.availability === 'order' && orderable && shortage > 0),
+        shortage: shortage, promotional: promotional, regularTotal: Math.round(regularTotal * 100) / 100, stock: stock };
     }
     function formatNames(option) {
-      var formats = [];
-      (option.sheets || []).forEach(function (sheet) {
-        var text = number(sheet.length) + ' × ' + number(sheet.width) + ' мм';
-        if (formats.indexOf(text) === -1) formats.push(text);
-      });
-      return formats.join(' + ');
+      return (option.purchases || []).map(purchaseLabel).join(' + ');
     }
     function alternativesFor(option) {
       // Reuse complete, stock-checked layouts. Never recommend a sheet just
@@ -803,7 +956,7 @@
         if (facts.promotional) card.appendChild(element('p', { class: 'hpl-caption' }, [
           'Материал без акции: ', element('s', { text: money(facts.regularTotal) }), '. Скидка на выбранные листы: ' + money(facts.regularTotal - candidate.materialTotal) + '.'
         ]));
-        card.appendChild(element('p', { class: 'hpl-alternative-price', text: 'С обработкой: ' + money(candidate.total) }));
+        card.appendChild(element('p', { class: 'hpl-alternative-price', text: 'Общий итог: ' + money(candidate.total) }));
         card.appendChild(element('p', { class: 'hpl-alternative-saving' + (saving < -.005 ? ' is-more-expensive' : ''), text: Math.abs(saving) < .005 ? 'Та же итоговая стоимость' : saving > 0 ? 'Дешевле выбранного на ' + money(saving) : 'Дороже выбранного на ' + money(-saving) }));
         card.appendChild(element('ul', { class: 'hpl-alternative-stock' }, facts.stock.map(function (item) {
           return element('li', { text: item.name + ': нужно ' + number(item.quantity) + ' шт., в наличии ' + number(item.remaining) + ' шт.' });
@@ -821,13 +974,15 @@
         return;
       }
       var option = selectedOption, product = productFor(option);
+      box.appendChild(estimateNote());
       box.appendChild(element('div', { id: 'hpl-selected-material', class: 'hpl-result-material', tabindex: '-1' }, [
-        productImage(product, 'hpl-result-image'), element('div', {}, [element('span', { class: 'hpl-manufacturer-name', text: option.manufacturer }), element('h3', { text: option.decorName }), element('p', { text: 'Компакт-плита HPL 12 мм · ' + sheetText(option.sheetCount) })]),
+        productImage(product, 'hpl-result-image'), element('div', {}, [element('span', { class: 'hpl-manufacturer-name', text: option.manufacturer }), element('h3', { text: option.decorName }), element('p', { text: 'Компакт-плита HPL 12 мм · ' + sheetText(option.sheetCount) }), element('span', { class: 'hpl-availability-badge' + (option.availability === 'order' ? ' is-order' : ''), 'data-result-availability': option.availability || 'in_stock', text: option.availability === 'order' ? 'Под заказ' : 'В наличии' })]),
         makeButton('Изменить материал', { class: 'hpl-text-button hpl-print-hide', 'data-goto': 3 })
       ]));
       box.appendChild(element('div', { class: 'hpl-result-totals' }, [
         element('div', { 'data-price-kind': 'material' }, [element('span', { text: 'Материал' }), element('strong', { text: money(option.materialTotal) })]),
         element('div', { 'data-price-kind': 'processing' }, [element('span', { text: 'Обработка' }), element('strong', { text: money(worksTotal()) })]),
+        element('div', { 'data-price-kind': 'accessories' }, [element('span', { text: 'Стяжки' }), element('strong', { text: money(accessoriesTotal()) })]),
         element('div', { class: 'hpl-result-grand-total', 'data-price-kind': 'total' }, [element('span', { text: 'Итого' }), element('strong', { text: money(option.total) })])
       ]));
       box.appendChild(enteredDimensions());
@@ -839,15 +994,19 @@
           var title = url ? element('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: purchase.name }) : element('span', { text: purchase.name });
           var name = element('div', {}, [title]);
           if (p) name.appendChild(element('small', { text: number(p.length) + ' × ' + number(p.width) + ' × ' + number(p.thickness) + ' мм' }));
+          var stock = p && finite(p.quantity), available = stock === null ? 0 : Math.floor(stock), missing = Math.max(0, Number(purchase.quantity) - available);
+          name.appendChild(element('small', { 'data-purchase-stock': purchase.productId, text: 'Нужно ' + number(purchase.quantity) + ' шт. · В наличии ' + number(available) + ' шт.' + (missing ? ' · Под заказ ' + number(missing) + ' шт.' : '') }));
           return [name, number(purchase.quantity) + ' шт.', money(purchase.unitPrice), money(purchase.amount)];
         })),
-        element('p', { class: 'hpl-caption', text: 'Стоимость материала рассчитана по целым выбранным товарным заготовкам из каталога.' })
+        element('p', { class: 'hpl-caption', text: 'Стоимость материала рассчитана по целым выбранным товарным заготовкам из каталога.' + (option.availability === 'order' ? ' Это оценка варианта под заказ: текущего остатка недостаточно. Поставка, срок и окончательная цена требуют подтверждения специалистами.' : ' На момент расчёта указанного остатка достаточно. Материалы не резервируются.') })
       ]));
       box.appendChild(resultSection('Обработка', [
         worksTable(),
-        element('p', { class: 'hpl-caption', text: 'Периметр обработки — ' + number(report.works.perimeterM) + ' м. В него включён припуск: по 2 мм с каждой стороны, то есть +4 мм к длине и ширине каждой детали. Черновой распил не добавляется к чистовой обработке.' }),
+        element('p', { class: 'hpl-caption', text: 'Чистовая обработка: ' + number(report.works.cleanMeters) + ' м; черновой рез: ' + number(report.works.roughMeters) + ' м. Каждая сторона учтена один раз. В длины сторон включён припуск: +4 мм к длине и ширине детали. Две фаски посчитаны только на выбранных чистовых сторонах.' }),
         element('div', { class: 'hpl-table-total' }, [element('span', { text: 'Обработка, всего' }), element('strong', { text: money(worksTotal()) })])
       ]));
+      box.appendChild(edgeDetails());
+      box.appendChild(accessorySection());
       var parts = partsForPlan();
       box.appendChild(resultSection('Готовые детали и припуски', [
         table(['Деталь', 'Готовый размер, мм', 'Заготовка, мм', 'Количество, шт.'], parts.map(function (part) {
@@ -897,7 +1056,7 @@
       $$('[data-step-progress]').forEach(function (label) { label.textContent = step + ' / 5'; });
     }
     function renderDynamic() {
-      renderValidation(); renderCatalogAvailability(); renderCatalog(); renderPlan(); renderPerimeter(); renderResults(); renderSummary(); updateChoiceStates(); renderNavigation();
+      renderValidation(); renderCatalogAvailability(); renderCatalog(); renderPlan(); renderEdges(); renderPerimeter(); renderResults(); renderSummary(); updateChoiceStates(); renderNavigation();
     }
     function announce(text) { $('#hpl-live').textContent = text; }
     function goTo(next, focus) {
@@ -905,7 +1064,7 @@
       if (calculationTimer) recalculate();
       if (next === 5 && !quoteIsCurrent()) { announce('Выберите все параметры и нажмите «Рассчитать» на шаге обработки.'); return; }
       if (next > 2 && dimensionErrors.length) { goTo(2, false); $('#hpl-dim-errors').focus(); announce('Проверьте размеры деталей.'); return; }
-      if (next === 4 && !state.selectedGroup) { goTo(3); announce('Сначала выберите декор.'); return; }
+      if (next === 4 && !selectedOption && !operationErrors.length) { goTo(3); announce('Сначала выберите декор и состав листов.'); return; }
       step = next; greatestStep = Math.max(greatestStep, step); renderNavigation(); renderSummary();
       if (focus !== false) {
         $('#hpl-step-title-' + step).focus({ preventScroll: true });
@@ -950,7 +1109,7 @@
     function checkQuoteInputs() {
       if (dimensionErrors.length) { goTo(2, false); $('#hpl-dim-errors').focus(); announce('Проверьте размеры деталей.'); return false; }
       if (operationErrors.length || (report && !report.ok)) { goTo(4, false); $('#hpl-work-errors').focus(); announce('Проверьте параметры обработки.'); return false; }
-      if (!selectedOption || !purchaseFacts(selectedOption).available) { goTo(3); announce('Выберите подходящий декор из материалов в наличии.'); return false; }
+      if (!selectedOption || !purchaseFacts(selectedOption).estimable) { goTo(3); announce('Выберите подходящий декор и конкретный состав листов.'); return false; }
       return true;
     }
     function calculateQuote() {
@@ -970,7 +1129,7 @@
         recalculate();
         if (!checkQuoteInputs()) return;
         confirmedQuoteKey = quoteKey(); renderDynamic(); goTo(5);
-        announce('Расчёт готов. Материал, обработка и общая сумма показаны отдельно.');
+        announce('Расчёт готов. Материал, обработка, стяжки и общая сумма показаны отдельно.');
       }).finally(function () { calculating = false; renderNavigation(); });
     }
     function clearPrint() {
@@ -1073,10 +1232,25 @@
         state.shape = shape; renderShapeControls(); renderDimensionControls(); renderJointControls(); recalculate(); goTo(2); return;
       }
       if (button.hasAttribute('data-goto')) { goTo(Number(button.getAttribute('data-goto'))); return; }
-      if (button.hasAttribute('data-grain')) { state.grainMode = button.getAttribute('data-grain') === 'free' ? 'free' : 'aligned'; recalculate(); announce('Выбран режим: ' + modeName(state.grainMode) + '.'); return; }
-      if (button.hasAttribute('data-finish')) { state.finish = button.getAttribute('data-finish') === 'rough' ? 'rough' : 'clean'; recalculate(); return; }
+      if (button.hasAttribute('data-grain')) {
+        var nextMode = button.getAttribute('data-grain') === 'free' ? 'free' : 'aligned';
+        if (nextMode !== state.grainMode) { state.grainMode = nextMode; state.selectedOptionId = ''; state.selectedGroup = ''; state.materialChosen = false; }
+        recalculate(); goTo(3, false); announce('Выбран режим: ' + modeName(state.grainMode) + '. Выберите состав листов.'); return;
+      }
+      if (button.hasAttribute('data-edge-side') || button.hasAttribute('data-edges-all')) {
+        var edgePartId = button.getAttribute('data-edge-part-id'), edgeSide = button.getAttribute('data-edge-side'), allFinish = button.getAttribute('data-edges-all');
+        if (!project || !project.parts.some(function (part) { return String(part.id) === edgePartId; })) return;
+        var values = edgeChoices(edgePartId);
+        if (allFinish === 'clean' || allFinish === 'rough') edgeSides.forEach(function (side) { values[side] = allFinish; });
+        else if (edgeSides.indexOf(edgeSide) >= 0) values[edgeSide] = values[edgeSide] === 'clean' ? 'rough' : 'clean';
+        else return;
+        setEdgeChoices(edgePartId, values); recalculate();
+        var focusEdge = $$('#hpl-edge-controls button').find(function (node) { return node.getAttribute('data-edge-part-id') === edgePartId && (edgeSide ? node.getAttribute('data-edge-side') === edgeSide : node.getAttribute('data-edges-all') === allFinish); });
+        if (focusEdge) focusEdge.focus({ preventScroll: true });
+        announce(edgeSide ? edgeLabels[edgeSide] + ' сторона: ' + finishName(values[edgeSide]) + '.' : 'Все стороны детали: ' + finishName(allFinish) + '.'); return;
+      }
       if (button.hasAttribute('data-option-id')) {
-        var option = report.options.find(function (item) { return String(item.id) === button.getAttribute('data-option-id'); });
+        var option = allOptions().find(function (item) { return String(item.id) === button.getAttribute('data-option-id'); });
         if (option) {
           var alternative = button.hasAttribute('data-alternative');
           var keepQuote = alternative && step === 5 && quoteIsCurrent() && option.mode === state.grainMode && purchaseFacts(option).available;
@@ -1086,12 +1260,12 @@
             if (state.manufacturer) state.manufacturer = option.manufacturer;
             state.search = ''; $('#hpl-decor-search').value = ''; renderManufacturers();
           }
-          state.selectedGroup = groupKey(option); state.materialChosen = true; selectCurrentOption();
+          state.selectedGroup = groupKey(option); state.selectedOptionId = String(option.id); state.materialChosen = true; selectCurrentOption();
           if (keepQuote) confirmedQuoteKey = quoteKey();
           renderDynamic(); save();
-          var replacement = alternative ? $('#hpl-selected-material') : $$('#hpl-material-list [data-option-id]').find(function (node) { return node.getAttribute('data-option-id') === String(option.id); });
+          var replacement = alternative ? $('#hpl-selected-material') : $$('#hpl-material-list [data-option-id], #hpl-order-list [data-option-id]').find(function (node) { return node.getAttribute('data-option-id') === String(option.id); });
           if (replacement) replacement.focus({ preventScroll: true });
-          announce('Выбран декор ' + option.decorName + (keepQuote ? '. Итоговый расчёт обновлён.' : '. Стоимость материала показана.'));
+          announce('Выбран состав листов для декора ' + option.decorName + (option.availability === 'order' ? ', под заказ' : ', в наличии') + (keepQuote ? '. Итоговый расчёт обновлён.' : '. Стоимость материала показана.'));
         }
         return;
       }
@@ -1099,8 +1273,8 @@
       var partId = button.getAttribute('data-remove-part') || button.getAttribute('data-copy-part') || button.getAttribute('data-rotate-part');
       if (partId) {
         var part = state.customParts.find(function (p) { return p.id === partId; }); if (!part) return;
-        if (button.hasAttribute('data-remove-part') && state.customParts.length > 1) state.customParts = state.customParts.filter(function (p) { return p.id !== partId; });
-        if (button.hasAttribute('data-copy-part') && state.customParts.length < 20) { var copy = clone(part); copy.id = nextId(state.customParts, 'T'); state.customParts.push(copy); }
+        if (button.hasAttribute('data-remove-part') && state.customParts.length > 1) { state.customParts = state.customParts.filter(function (p) { return p.id !== partId; }); delete state.edgesByShape.custom[partId]; }
+        if (button.hasAttribute('data-copy-part') && state.customParts.length < 20) { var copy = clone(part); copy.id = nextId(state.customParts, 'T'); state.customParts.push(copy); state.edgesByShape.custom[copy.id] = normalizedEdges(state.edgesByShape.custom[partId]); }
         if (button.hasAttribute('data-rotate-part')) part.angle = part.angle === 90 ? 0 : 90;
         renderDimensionControls(); recalculate(); return;
       }
@@ -1143,8 +1317,8 @@
         var previousGroup = state.selectedGroup;
         state.manufacturer = input.value;
         if (selectedOption && !matchesManufacturer(selectedOption)) state.selectedGroup = '';
-        if (state.selectedGroup && !report.options.some(function (o) { return groupKey(o) === state.selectedGroup && matchesManufacturer(o); })) state.selectedGroup = '';
-        if (!state.selectedGroup) state.materialChosen = false;
+        if (state.selectedGroup && !allOptions().some(function (o) { return groupKey(o) === state.selectedGroup && matchesManufacturer(o); })) state.selectedGroup = '';
+        if (!state.selectedGroup) { state.materialChosen = false; state.selectedOptionId = ''; }
         if (previousGroup !== state.selectedGroup) invalidateQuote();
         selectCurrentOption(); renderDynamic(); save(); return;
       }

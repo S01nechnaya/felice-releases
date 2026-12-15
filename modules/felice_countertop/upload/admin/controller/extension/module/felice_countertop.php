@@ -141,8 +141,14 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
                 if (!isset($this->request->post['hpl_form_complete']) || $this->request->post['hpl_form_complete'] !== '1') {
                     throw new RuntimeException('Форма передана не полностью. Настройки не изменены.');
                 }
+                $postedRates = array_key_exists('rates', $this->request->post) ? $this->request->post['rates'] : array();
+                if (!is_array($postedRates)) {
+                    throw new RuntimeException('Тарифы переданы в неверном формате. Настройки не изменены.');
+                }
                 $input = array(
-                    'rates' => isset($this->request->post['rates']) ? $this->request->post['rates'] : array(),
+                    // Preserve prices missing from an older open admin form,
+                    // including accessories managed outside the processing PDF.
+                    'rates' => array_replace($cfg['rates'], $postedRates),
                     'overrides' => FeliceCountertopConfig::overridesFromRows(
                         isset($this->request->post['override_rows']) ? $this->request->post['override_rows'] : array())
                 );
@@ -176,7 +182,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         }
         $data = array(
             'heading_title' => $this->language->get('heading_title'), 'version' => FeliceCountertopConfig::VERSION,
-            'status' => $status, 'rates' => array(), 'override_rows' => array(), 'error_warning' => $error,
+            'status' => $status, 'rates' => array(), 'accessory_rates' => array(), 'override_rows' => array(), 'error_warning' => $error,
             'action' => $this->url(), 'can_modify' => $this->user->hasPermission('modify', 'extension/module/felice_countertop'),
             'price_preview_url' => $this->url('previewPriceList'),
             'price_apply_url' => $this->url('applyPriceList'),
@@ -199,6 +205,9 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         unset($this->session->data['felice_hpl_error'], $this->session->data['felice_hpl_success'], $this->session->data['felice_hpl_update_feedback']);
         foreach (FeliceCountertopConfig::rateDefinitions() as $key => $definition) {
             $data['rates'][] = array('key' => $key, 'label' => $definition[0], 'unit' => $definition[1], 'value' => $cfg['rates'][$key]);
+        }
+        foreach (FeliceCountertopConfig::accessoryDefinitions() as $key => $definition) {
+            $data['accessory_rates'][] = array('key' => $key, 'label' => $definition[0], 'unit' => $definition[1], 'value' => $cfg['rates'][$key]);
         }
         foreach ($cfg['overrides'] as $id => $row) {
             $data['override_rows'][] = array_merge(array('product_id' => $id, 'length' => '', 'width' => '', 'decorKey' => '',

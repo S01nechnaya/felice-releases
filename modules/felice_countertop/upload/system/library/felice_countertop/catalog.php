@@ -193,15 +193,26 @@ class FeliceCountertopCatalog {
 
     /**
      * price is the native OpenCart selling price converted to RUB by build().
-     * Return null for unsuitable, ambiguous or unavailable goods.
+     * Return null for unsuitable, ambiguous or unavailable/non-orderable goods.
      */
     public static function metadata($product, $attributes = array(), $override = array()) {
         if (!is_array($product) || empty($product['product_id']) || !isset($product['name'])
             || (array_key_exists('enabled', $override) && !$override['enabled'])
-            || !isset($product['quantity']) || !is_numeric($product['quantity']) || !is_finite((float)$product['quantity']) || (float)$product['quantity'] < 1
+            || !isset($product['quantity']) || !is_numeric($product['quantity']) || !is_finite((float)$product['quantity'])
+            || (float)$product['quantity'] < 0 || (float)$product['quantity'] > 2147483647
             || !isset($product['price']) || !is_numeric($product['price']) || !is_finite((float)$product['price'])
             || round((float)$product['price'], 2) <= 0
             || (isset($product['status']) && !$product['status'])) {
+            return null;
+        }
+        $quantity = (int)floor((float)$product['quantity']);
+        // Native getProduct() returns the configured out-of-stock status even
+        // when there are still units in stock. It may permit an explicit order
+        // for the shortage, but must never increase the real available count.
+        $stockStatus = isset($product['stock_status']) && is_string($product['stock_status'])
+            ? self::text($product['stock_status']) : '';
+        $orderable = self::orderableStockStatus($stockStatus);
+        if ($quantity < 1 && !$orderable) {
             return null;
         }
         $manufacturer = self::manufacturer(isset($product['manufacturer']) ? $product['manufacturer'] : '', $product['name']);
@@ -233,12 +244,22 @@ class FeliceCountertopCatalog {
             'id' => (int)$product['product_id'], 'name' => self::text($product['name']),
             'manufacturer' => $manufacturer, 'decorKey' => $decor['decorKey'], 'decorName' => $decor['decorName'],
             'length' => (int)$d['length'], 'width' => (int)$d['width'], 'thickness' => 12,
-            'quantity' => (int)floor((float)$product['quantity']), 'price' => $price,
+            'quantity' => $quantity, 'orderable' => $orderable, 'stockStatus' => $stockStatus, 'price' => $price,
             'originalPrice' => $originalPrice,
             // build() supplies the native model's current customer/date special. A cheap price alone is not a promotion.
             'isSpecial' => !empty($product['isSpecial']) && $originalPrice > $price,
             'image' => '', 'url' => '', 'directional' => isset($override['directional']) ? (bool)$override['directional'] : true
         );
+    }
+
+    private static function orderableStockStatus($status) {
+        // Explicit native statuses only: zero stock, subtract=0 and the store's
+        // general checkout policy do not establish supplier availability.
+        // Felice shows "Доступно под заказ" for "Ожидается поступление"
+        // (public HPL category, checked 2026-12-15).
+        $status = self::lower($status);
+        return in_array($status, array('под заказ', 'подзаказ', 'только под заказ', 'под заказ только',
+            'доступно под заказ', 'предзаказ', 'pre-order', 'preorder', 'pre order', 'ожидается поступление'), true);
     }
 
     private static function httpUrl($value) {
@@ -313,20 +334,20 @@ class FeliceCountertopCatalog {
             $out['warnings'][] = 'В настройках магазина требуется действующая валюта RUB.';
             return $out;
         }
-        $sql = 'SELECT p.product_id, m.name AS manufacturer FROM '.DB_PREFIX.'product p '
+        $sql = 'SELECT p.product_id, p.quantity, m.name AS manufacturer FROM '.DB_PREFIX.'product p '
             .'INNER JOIN '.DB_PREFIX.'product_to_store ps ON ps.product_id=p.product_id '
             .'INNER JOIN '.DB_PREFIX.'product_description pd ON pd.product_id=p.product_id '
             .'LEFT JOIN '.DB_PREFIX.'manufacturer m ON m.manufacturer_id=p.manufacturer_id '
-            .'WHERE p.status=1 AND p.quantity>=1 AND p.date_available<=NOW() '
+            .'WHERE p.status=1 AND p.quantity>=0 AND p.date_available<=NOW() '
             .'AND ps.store_id='.(int)$config->get('config_store_id').' AND pd.language_id='.(int)$config->get('config_language_id').' '
             ."AND (LOWER(m.name) LIKE '%arcobaleno%' OR LOWER(m.name) LIKE '%аркобалено%' "
             ."OR LOWER(m.name) LIKE '%eterno%' OR LOWER(m.name) LIKE '%этерно%' "
             ."OR ((m.name IS NULL OR m.name='') AND (LOWER(pd.name) LIKE '%arcobaleno%' OR LOWER(pd.name) LIKE '%аркобалено%' "
             ."OR LOWER(pd.name) LIKE '%eterno%' OR LOWER(pd.name) LIKE '%этерно%'))) "
-            .'GROUP BY p.product_id, m.name ORDER BY p.product_id LIMIT 1001';
+            .'GROUP BY p.product_id, p.quantity, m.name ORDER BY p.quantity DESC, p.product_id LIMIT 1001';
         $candidates = $db->query($sql)->rows;
         if (count($candidates) > 1000) {
-            $out['warnings'][] = 'Показаны первые 1000 доступных товаров выбранных производителей.';
+            $out['warnings'][] = 'Проверены первые 1000 товаров выбранных производителей; сначала товары с остатком.';
             $candidates = array_slice($candidates, 0, 1000);
         }
         $productModel = $this->registry->get('model_catalog_product');
@@ -387,7 +408,7 @@ class FeliceCountertopCatalog {
             return $cmp !== 0 ? $cmp : ($a['id'] <=> $b['id']);
         });
         if (!$out['products']) {
-            $out['warnings'][] = 'Сейчас нет подходящих листов HPL 12 мм с положительной ценой и доступным остатком.';
+            $out['warnings'][] = 'Сейчас нет подходящих листов HPL 12 мм с положительной ценой в наличии или со статусом под заказ.';
         }
         return $out;
     }

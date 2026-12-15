@@ -4,7 +4,7 @@
  * The old module_felice_countertop_data setting is never overwritten.
  */
 class FeliceCountertopConfig {
-    const VERSION = '0.2.6';
+    const VERSION = '0.2.7';
     const SETTINGS_KEY = 'module_felice_countertop_hpl';
 
     public static function defaults() {
@@ -14,7 +14,8 @@ class FeliceCountertopConfig {
                 'sinkCutout' => 2900, 'sinkGlue' => 4000, 'hobCutout' => 2900, 'hobGroove' => 2900,
                 'euroJoint' => 2800, 'rightJoint' => 1800,
                 'holeSmall' => 200, 'holeMedium' => 284, 'holeLarge' => 480,
-                'groove' => 380, 'bevel' => 612, 'milling' => 1004, 'water' => 2240
+                'groove' => 380, 'bevel' => 612, 'milling' => 1004, 'water' => 2240,
+                'tiePack' => 660
             ),
             'settings' => array('kerf' => 2, 'allowance' => 2, 'maxParts' => 20),
             'overrides' => array()
@@ -40,6 +41,11 @@ class FeliceCountertopConfig {
             'milling' => array('Фигурная фрезеровка', '₽/м'),
             'water' => array('Канавки для стока воды', '₽/участок')
         );
+    }
+
+    /** Accessories are priced separately and are not processing-PDF operations. */
+    public static function accessoryDefinitions() {
+        return array('tiePack' => array('Стяжки для соединений', '₽/уп.'));
     }
 
     public static function load($saved) {
@@ -88,7 +94,7 @@ class FeliceCountertopConfig {
         if (isset($input['rates']) && !is_array($input['rates'])) {
             throw new InvalidArgumentException('Неверный формат тарифов.');
         }
-        $definitions = self::rateDefinitions();
+        $definitions = self::rateDefinitions() + self::accessoryDefinitions();
         foreach ($out['rates'] as $key => $value) {
             if (!isset($input['rates'][$key])) {
                 continue;

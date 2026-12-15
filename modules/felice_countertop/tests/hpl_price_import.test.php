@@ -89,10 +89,12 @@ priceTest('Updated PDF reads changed prices, copies a shared cutout into BOTH in
     priceAssert(!isset($r['rates']['hobGroove']), 'Missing rates must remain absent, not reset to defaults');
     $saved = FeliceCountertopConfig::defaults();
     $saved['rates']['hobGroove'] = 3333;
+    $saved['rates']['tiePack'] = 715.5;
     $saved['overrides'][123] = array('enabled'=>false);
     $saved['rates'] = array_replace($saved['rates'], $r['rates']);
     $normalized = FeliceCountertopConfig::normalize($saved);
     priceEqual($normalized['rates']['hobGroove'], 3333.0);
+    priceEqual($normalized['rates']['tiePack'], 715.5, 'Processing PDF must not reset accessory pricing');
     priceEqual($normalized['overrides'][123]['enabled'], false);
 });
 priceTest('PDF with an ambiguous thickness blocks all rows instead of using a thin or default rate', function() {
@@ -130,6 +132,7 @@ priceTest('CSV template round-trips current custom rates including an explicit z
     $r = priceCsv($template, $rates);
     priceAssert($r['ok'], implode('; ', $r['errors']));
     priceEqual($r['count'], 16);
+    priceAssert(!isset($r['rates']['tiePack']), 'Processing CSV must not include accessory prices');
     priceEqual($r['rates']['rough'], 333.33);
     priceEqual($r['rates']['sinkGlue'], 0.0);
     priceEqual($r['changed'], 0);

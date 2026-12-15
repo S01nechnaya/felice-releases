@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.6'
+VERSION = '0.2.7'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -111,7 +111,7 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Исправлено переполнение памяти при проверке ZIP: память выделяется по фактическому размеру каждого файла. Исправление действует в общем центре обновлений и переходном обновляторе. Сохранены общий центр GitHub в Установке дополнений, загрузка PDF-прайса обработки, согласованный показ цен и фирменная печать. Настройки и тарифы сохраняются.',
+        'notes': 'Добавлены разные сочетания форматов листов с проверкой количества каждого товара в наличии; варианты под заказ показаны отдельно с недостающим количеством. Для каждой стороны детали можно выбрать черновой рез или чистовую обработку с двумя фасками. При одном соединении автоматически добавляются 2 упаковки стяжек, при двух — 3, по 660 руб. за упаковку по умолчанию. Стяжки выделены отдельной суммой. В итогах и печати указано, что расчёт приблизительный, и предложено связаться со специалистами. Сохранены загрузка PDF-прайса и исправление памяти обновлятора.',
     }
     (args.output / 'latest-countertop-v2.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     site_release = {k: v for k, v in feed.items() if k not in ('schema', 'module')}

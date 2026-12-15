@@ -54,7 +54,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: curl, mbstring, zip, dom
+          extensions: curl, mbstring, zip, dom, xml
           coverage: none
       - name: PHP syntax
         run: find upload tests -name '*.php' -print0 | xargs -0 -n1 php -l

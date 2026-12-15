@@ -254,7 +254,11 @@ $legacy = recoveryRelease($dist, 'legacy', false); $site = recoveryRelease($dist
 $fullLegacy = recoveryRelease($dist, 'legacy', true); $fullSite = recoveryRelease($dist, 'site', true);
 recoveryAssert($legacy['version'] === '0.2.4.1' && $legacy['module'] === 'felice_countertop', 'Original legacy channel must only offer its small bridge');
 recoveryAssert($site['component'] === 'felice_site_updater' && $site['version'] === '1.0.1', 'Original site channel must only offer its engine bridge');
-recoveryAssert($fullLegacy['version'] === '0.2.6' && $fullSite['component'] === 'felice_countertop' && $fullSite['version'] === '0.2.6', 'V2 channels must offer the complete recovery release');
+$sourceConfig = file_get_contents(__DIR__.'/../upload/system/library/felice_countertop/config.php');
+recoveryAssert(preg_match('/const\s+VERSION\s*=\s*[\'"]([0-9.]+)[\'"]\s*;/', $sourceConfig, $sourceVersion) === 1, 'Cannot read the complete source release version');
+$expectedFullVersion = $sourceVersion[1];
+recoveryAssert(version_compare($expectedFullVersion, '0.2.6', '>=') && $fullLegacy['version'] === $expectedFullVersion
+    && $fullSite['component'] === 'felice_countertop' && $fullSite['version'] === $expectedFullVersion, 'V2 channels must offer the complete current release');
 recoveryAssert($fullLegacy['sha256'] === $fullSite['sha256'] && $fullLegacy['package_url'] === $fullSite['package_url'], 'V2 channels disagree on the complete package');
 foreach (array('legacy' => $legacy, 'site' => $site) as $kind => $release) {
     $archive = recoveryArchive($dist, $release); $generic = $kind === 'site';
@@ -284,5 +288,5 @@ try {
             echo 'PASS '.json_encode($result)."\n";
         }
     }
-    echo "PASS both original GitHub channels recover through two-file bridges and full 0.2.6 under 64 MiB\n";
+    echo "PASS both original GitHub channels recover through two-file bridges and full ".$expectedFullVersion." under 64 MiB\n";
 } finally { recoveryRemove($temp); }

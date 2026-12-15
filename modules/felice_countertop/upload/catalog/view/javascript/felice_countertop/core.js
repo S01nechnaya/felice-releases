@@ -1,5 +1,5 @@
 /*
- * FELICE HPL calculator 0.2.6.
+ * FELICE HPL calculator 0.2.7.
  * Millimetres; prices are compared and summed in kopecks.
  * Deterministic bounded guillotine search, without a global-optimum claim.
  */
@@ -10,16 +10,16 @@
   else root.FeliceHplCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var VERSION = '0.2.6', EPS = 0.0000001, MAX_PARTS = 20;
+  var VERSION = '0.2.7', EPS = 0.0000001, MAX_PARTS = 20;
   var DEFAULT_RATES = {
     rough: 310, clean: 520, chamfer: 250, sinkCutout: 2900, sinkGlue: 4000,
     hobCutout: 2900, hobGroove: 2900, euroJoint: 2800, rightJoint: 1800,
     holeSmall: 200, holeMedium: 284, holeLarge: 480,
-    groove: 380, bevel: 612, milling: 1004, water: 2240
+    groove: 380, bevel: 612, milling: 1004, water: 2240, tiePack: 660
   };
   var DEFAULT_SETTINGS = {
     kerf: 2, allowance: 2, maxParts: MAX_PARTS,
-    beamWidth: 32, searchNodes: 8000, partChoices: 3
+    beamWidth: 32, searchNodes: 8000, partChoices: 3, maxVariants: 12
   };
   function number(value) {
     if (typeof value !== 'number' && typeof value !== 'string') return NaN;
@@ -54,7 +54,7 @@
     var depthC = number(given(d, 'depthC', legacyDepth));
     var a = number(given(d, 'a', type === 'island' ? 1800 : 2400));
     var b = number(given(d, 'b', 1800)), c = number(given(d, 'c', 1800));
-    var finish = given(d, 'finish', 'clean');
+    var finish = given(d, 'finish', 'rough');
     var parts = [{id: 'T1', length: a, width: depthA, x: 0, y: 0,
       angle: 0, quantity: 1, finish: finish}];
     if (type === 'l' || type === 'u') {
@@ -114,10 +114,26 @@
         errors.push(id + ': количество должно быть целым числом от 1 до ' + maxParts + '.'); quantity = 1;
       }
       totalCount += quantity;
-      var finish = given(part, 'finish', 'clean');
-      if (finish !== 'clean' && finish !== 'rough') errors.push(id + ': выберите чистовую или черновую обработку.');
+      // New inputs describe every side explicitly. The old finish field is a
+      // compatibility fallback only; missing input never implies clean cutting.
+      var sides = ['top', 'right', 'bottom', 'left'], edges = {}, finish;
+      if (own(part, 'edges')) {
+        if (!part.edges || typeof part.edges !== 'object' || Array.isArray(part.edges)) {
+          errors.push(id + ': выберите обработку каждой из четырёх сторон.');
+        }
+        sides.forEach(function (side) {
+          var value = part.edges && typeof part.edges === 'object' ? part.edges[side] : undefined;
+          if (value !== 'clean' && value !== 'rough') errors.push(id + ': для стороны «' + side + '» выберите чистовой или черновой рез.');
+          edges[side] = value;
+        });
+        finish = sides.every(function (side) { return edges[side] === edges.top; }) ? edges.top : 'mixed';
+      } else {
+        finish = given(part, 'finish', 'rough');
+        if (finish !== 'clean' && finish !== 'rough') errors.push(id + ': выберите чистовую или черновую обработку.');
+        sides.forEach(function (side) { edges[side] = finish; });
+      }
       var normalized = {id: id, length: length, width: width, x: x, y: y,
-        angle: angle, quantity: quantity, finish: finish};
+        angle: angle, quantity: quantity, finish: finish, edges: edges};
       baseParts.push(normalized);
       for (var copy = 0; copy < quantity && expanded.length < maxParts; copy++) {
         var copyId = id;
@@ -168,6 +184,7 @@
       return n;
     }
     var jointCount = count(given(project, 'jointCount', 0), 'Соединения');
+    if (jointCount > 2) errors.push('Автоматический расчёт стяжек предусмотрен для одного или двух соединений. Для большего количества уточните комплектацию у специалистов.');
     var raw = project.operations && typeof project.operations === 'object' ? project.operations : {};
     var operations = {
       sinkCutouts: count(given(raw, 'sinkCutouts', 0), 'Вырезы под мойку'),
@@ -212,7 +229,7 @@
     });
     settings.maxParts = number(settings.maxParts);
     if (!Number.isInteger(settings.maxParts) || settings.maxParts < 1 || settings.maxParts > MAX_PARTS) errors.push('Лимит деталей должен быть целым числом от 1 до ' + MAX_PARTS + '.');
-    [['beamWidth', 4, 64], ['searchNodes', 200, 20000], ['partChoices', 1, 4]].forEach(function (spec) {
+    [['beamWidth', 4, 64], ['searchNodes', 200, 20000], ['partChoices', 1, 4], ['maxVariants', 3, 24]].forEach(function (spec) {
       var n = number(settings[spec[0]]);
       settings[spec[0]] = Number.isFinite(n) ? Math.min(spec[2], Math.max(spec[1], Math.floor(n))) : DEFAULT_SETTINGS[spec[0]];
     });
@@ -231,10 +248,15 @@
   }
 
   function workEstimate(project, parts, rates) {
-    var lines = [], totalCents = 0, clean = 0, rough = 0;
+    var lines = [], totalCents = 0, clean = 0, rough = 0, edgeRows = [];
     parts.forEach(function (part) {
-      var perimeter = 2 * (part.blankLength + part.blankWidth) / 1000;
-      if (part.finish === 'rough') rough += perimeter; else clean += perimeter;
+      ['top', 'right', 'bottom', 'left'].forEach(function (side) {
+        var length = side === 'top' || side === 'bottom' ? part.blankLength : part.blankWidth;
+        var meters = length / 1000, finish = part.edges[side];
+        if (finish === 'rough') rough += meters; else clean += meters;
+        edgeRows.push({partId: part.id, sourceId: part.sourceId, side: side,
+          finish: finish, lengthMm: length, meters: round(meters, 6)});
+      });
     });
     clean = round(clean, 6); rough = round(rough, 6);
     function add(code, label, quantity, unit, rate) {
@@ -244,10 +266,10 @@
       lines.push({code: code, label: label, quantity: quantity, unit: unit, rate: rate, amount: amountCents / 100});
       totalCents += amountCents;
     }
-    add('rough', 'Черновой рез — периметр заготовок', rough, 'м', rates.rough);
-    add('clean', 'Чистовой рез — периметр заготовок', clean, 'м', rates.clean);
-    add('chamfer_top', 'Фаска сверху — периметр заготовок', clean, 'м', rates.chamfer);
-    add('chamfer_bottom', 'Фаска снизу — периметр заготовок', clean, 'м', rates.chamfer);
+    add('rough', 'Черновой рез — выбранные стороны', rough, 'м', rates.rough);
+    add('clean', 'Чистовой рез — выбранные стороны', clean, 'м', rates.clean);
+    add('chamfer_top', 'Фаска сверху — чистовые стороны', clean, 'м', rates.chamfer);
+    add('chamfer_bottom', 'Фаска снизу — чистовые стороны', clean, 'м', rates.chamfer);
     var op = project.operations;
     add('sink_cutout', 'Вырез под мойку', op.sinkCutouts, 'шт.', rates.sinkCutout);
     add('sink_glue', 'Приклейка мойки', op.sinkGlue, 'шт.', rates.sinkGlue);
@@ -268,7 +290,17 @@
     add('bevel', 'Скос торца 45°', op.bevelMeters, 'м', rates.bevel);
     add('milling', 'Фрезеровка по шаблону', op.millingMeters, 'м', rates.milling);
     add('water', 'Водостоки', op.waterSections, 'секция', rates.water);
-    return {lines: lines, total: totalCents / 100, perimeterM: round(clean + rough, 6)};
+    return {lines: lines, total: totalCents / 100, perimeterM: round(clean + rough, 6),
+      cleanMeters: clean, roughMeters: rough, edgeRows: edgeRows};
+  }
+
+  function accessoryEstimate(project, rates) {
+    // Only the two confirmed business cases are supported. normalizeProject
+    // rejects larger joint counts rather than inventing a packaging rule.
+    var packs = project.jointCount === 1 ? 2 : project.jointCount === 2 ? 3 : 0;
+    var amount = packs * cents(rates.tiePack) / 100;
+    return {packCount: packs, total: amount, lines: packs ? [{code: 'joint_ties',
+      label: 'Стяжки для соединений', quantity: packs, unit: 'уп.', rate: rates.tiePack, amount: amount}] : []};
   }
 
   function manufacturer(value) {
@@ -292,11 +324,12 @@
       if (!p || typeof p !== 'object') { excluded++; return; }
       var brand = manufacturer(p.manufacturer);
       var length = number(p.length), width = number(p.width), thickness = number(p.thickness);
-      var quantity = Math.floor(number(p.quantity)), price = number(p.price);
+      var stock = number(p.quantity), quantity = Math.floor(stock), price = number(p.price);
+      var orderable = p.orderable === true;
       var validId = (typeof p.id === 'number' && Number.isInteger(p.id) && p.id > 0) || (typeof p.id === 'string' && p.id.trim());
       if (!validId || duplicateIds.has(String(p.id)) || !brand || thickness !== 12 ||
           !(length > 0 && length <= 100000 && width > 0 && width <= 100000) ||
-          !(quantity > 0) || !(price > 0 && price <= 1000000000) || cents(price) <= 0) {
+          !Number.isFinite(stock) || stock < 0 || !(quantity > 0 || orderable) || !(price > 0 && price <= 1000000000) || cents(price) <= 0) {
         excluded++; return;
       }
       var decor = text(p.decorKey), decorName = text(p.decorName), surface = key(p.finish || p.surface || '');
@@ -309,6 +342,7 @@
       group.directional = group.directional || directional;
       group.products.push({id: p.id, name: text(p.name) || 'Лист #' + p.id,
         length: length, width: width, area: length * width, quantity: Math.min(MAX_PARTS, quantity),
+        stockAvailable: quantity, orderable: orderable, stockStatus: text(p.stockStatus),
         price: cents(price) / 100, priceCents: cents(price), directional: directional,
         image: text(p.image), url: text(p.url)});
     });
@@ -395,21 +429,17 @@
       todo: state.todo.filter(function (index) { return index !== move.partIndex; })};
   }
 
-  function better(a, b) {
-    if (!a) return false;
-    if (!b) return true;
-    return a.cost < b.cost || (a.cost === b.cost &&
-      (a.sheets.length < b.sheets.length || (a.sheets.length === b.sheets.length && a.area < b.area - EPS)));
-  }
   function emptyState(parts, group, order) {
     return {sheets: [], used: group.products.map(function () { return 0; }), cost: 0, area: 0,
       remainingArea: parts.reduce(function (sum, p) { return sum + blankArea(p); }, 0), todo: order.slice()};
   }
 
-  function greedy(parts, group, grainAxis, settings, order, style) {
+  function greedy(parts, group, grainAxis, settings, order, style, onlyProduct, firstProduct) {
     var state = emptyState(parts, group, order);
     for (var step = 0; step < order.length; step++) {
       var moves = movesFor(state, order[step], parts, group, grainAxis, settings.kerf);
+      if (Number.isInteger(onlyProduct)) moves = moves.filter(function (move) { return move.productIndex === onlyProduct; });
+      if (step === 0 && Number.isInteger(firstProduct)) moves = moves.filter(function (move) { return move.productIndex === firstProduct; });
       if (!moves.length) return null;
       moves.sort(function (a, b) {
         var pa = group.products[a.productIndex], pb = group.products[b.productIndex];
@@ -459,16 +489,59 @@
       }).sort().join('|');
   }
 
-  function searchLayout(parts, group, grainAxis, settings, seed) {
-    var unfit = parts.filter(function (part) {
-      return !group.products.some(function (product) {
-        return orientations(part, grainAxis, group.directional).some(function (rotated) { return fit(part, product, rotated); });
-      });
+  function stateOrder(a, b) {
+    return a.cost - b.cost || a.sheets.length - b.sheets.length || a.area - b.area ||
+      compareText(a.used.join(','), b.used.join(','));
+  }
+  function usesNoMore(a, b) {
+    return a.used.every(function (n, index) { return n <= b.used[index]; });
+  }
+  function supportKey(state) {
+    return state.used.map(function (n, index) { return n ? index : ''; }).join(',');
+  }
+  // Keep the cheapest candidate and representatives of distinct purchased
+  // formats. A more expensive format is not discarded merely for its price.
+  function diverseStates(states, limit) {
+    var sorted = states.slice().sort(stateOrder), chosen = [], picked = new Set(), supports = new Set();
+    function add(state) {
+      if (chosen.length >= limit || picked.has(state)) return;
+      chosen.push(state); picked.add(state); supports.add(supportKey(state));
+    }
+    if (sorted.length) add(sorted[0]);
+    sorted.forEach(function (state) {
+      if (state.used.filter(function (n) { return n > 0; }).length === 1) add(state);
     });
-    if (unfit.length) return {state: null, code: 'part_does_not_fit', partIds: unfit.map(function (p) { return p.id; }), proven: true};
+    sorted.forEach(function (state) { if (!supports.has(supportKey(state))) add(state); });
+    sorted.forEach(add);
+    return chosen.sort(stateOrder);
+  }
+  function diverseBeam(states, limit) {
+    // Reserve room for alternate purchase vectors without giving up geometric
+    // exploration within the best-ranked vector.
+    var chosen = states.slice(0, Math.ceil(limit / 2)), picked = new Set(chosen);
+    var vectors = new Set(chosen.map(function (state) { return state.used.join(','); }));
+    states.forEach(function (state) {
+      var vector = state.used.join(',');
+      if (chosen.length < limit && !vectors.has(vector)) {
+        chosen.push(state); picked.add(state); vectors.add(vector);
+      }
+    });
+    for (var i = 0; chosen.length < limit && i < states.length; i++) {
+      if (!picked.has(states[i])) { chosen.push(states[i]); picked.add(states[i]); }
+    }
+    return chosen;
+  }
+
+  function searchLayout(parts, group, grainAxis, settings, seeds) {
     var totalBlankArea = parts.reduce(function (sum, p) { return sum + blankArea(p); }, 0);
     var stockArea = group.products.reduce(function (sum, p) { return sum + p.area * p.quantity; }, 0);
-    if (stockArea + EPS < totalBlankArea) return {state: null, code: 'insufficient_stock_area', proven: true};
+    if (stockArea + EPS < totalBlankArea) return {state: null, states: [], code: 'insufficient_stock_area', proven: true};
+    var unfit = parts.filter(function (part) {
+      return !group.products.some(function (product) {
+        return product.quantity > 0 && orientations(part, grainAxis, group.directional).some(function (rotated) { return fit(part, product, rotated); });
+      });
+    });
+    if (unfit.length) return {state: null, states: [], code: 'part_does_not_fit', partIds: unfit.map(function (p) { return p.id; }), proven: true};
     var indices = parts.map(function (_, i) { return i; });
     var availability = parts.map(function (part) {
       return group.products.reduce(function (sum, p) {
@@ -481,23 +554,35 @@
         blankArea(parts[b]) - blankArea(parts[a]) || a - b;
     });
     var areaOrder = indices.slice().sort(function (a, b) { return blankArea(parts[b]) - blankArea(parts[a]) || a - b; });
-    var best = seed || null, orders = [hardOrder];
+    var completed = [], orders = [hardOrder], storedLimit = Math.max(32, settings.maxVariants * 4);
+    function remember(state) {
+      if (!state || state.todo.length || completed.some(function (other) { return usesNoMore(other, state); })) return;
+      // Remove only redundant purchases of the SAME SKUs. Two narrow sheets
+      // versus one wide sheet are both retained even when one costs more.
+      completed = completed.filter(function (other) { return !usesNoMore(state, other); });
+      completed.push(state);
+      if (completed.length > storedLimit) completed = diverseStates(completed, storedLimit);
+    }
+    (Array.isArray(seeds) ? seeds : seeds ? [seeds] : []).forEach(remember);
     if (hardOrder.join(',') !== areaOrder.join(',')) orders.push(areaOrder);
     orders.forEach(function (order) {
-      for (var style = 0; style < 3; style++) {
-        var candidate = greedy(parts, group, grainAxis, settings, order, style);
-        if (better(candidate, best)) best = candidate;
-      }
+      for (var style = 0; style < 3; style++) remember(greedy(parts, group, grainAxis, settings, order, style));
     });
-    // Cheap bound makes ordinary small kitchens fast across many decor groups.
-    var singleSheetLowerCost = parts.reduce(function (bound, part) {
-      var cheapest = Infinity;
-      group.products.forEach(function (p) {
-        if (orientations(part, grainAxis, group.directional).some(function (r) { return fit(part, p, r); })) cheapest = Math.min(cheapest, p.priceCents);
+    // Single-format and first-format seeds preserve practical alternatives
+    // which a cheapest-only beam used to prune away before reaching a result.
+    var seedProducts = group.products.map(function (product, index) { return {product: product, index: index}; })
+      .filter(function (entry) { return entry.product.quantity > 0; }).slice(0, 16);
+    seedProducts.forEach(function (entry) {
+      var alonePossible = entry.product.area * entry.product.quantity + EPS >= totalBlankArea && parts.every(function (part) {
+        return orientations(part, grainAxis, group.directional).some(function (rotated) { return fit(part, entry.product, rotated); });
       });
-      return Math.max(bound, cheapest);
-    }, 0);
-    if (best && best.sheets.length === 1 && best.cost === singleSheetLowerCost) return {state: best};
+      orders.forEach(function (order) {
+        [0, 2].forEach(function (style) {
+          if (alonePossible) remember(greedy(parts, group, grainAxis, settings, order, style, entry.index));
+          remember(greedy(parts, group, grainAxis, settings, order, style, null, entry.index));
+        });
+      });
+    });
 
     var beam = [emptyState(parts, group, hardOrder)];
     var depthBudget = Math.max(32, Math.floor(settings.searchNodes / parts.length));
@@ -515,21 +600,23 @@
           for (var mi = 0; mi < moves.length; mi++) {
             if (++examined > depthBudget) { exhausted = true; break; }
             var next = applyMove(state, moves[mi], parts, group);
-            if (best && (next.cost > best.cost || (next.cost === best.cost && next.sheets.length > best.sheets.length))) continue;
-            if (!next.todo.length) { if (better(next, best)) best = next; continue; }
+            if (!next.todo.length) { remember(next); continue; }
+            if (completed.some(function (done) { return usesNoMore(done, next); })) continue;
             var bound = lowerBound(next, parts, group, grainAxis);
-            if (!bound || (best && bound.cost > best.cost)) continue;
+            if (!bound) continue;
             next.bound = bound.cost; next.fragments = bound.fragments; next.signature = stateKey(next);
             if (!candidates.has(next.signature)) candidates.set(next.signature, next);
           }
         }
       }
-      beam = Array.from(candidates.values()).sort(function (a, b) {
+      var ranked = Array.from(candidates.values()).sort(function (a, b) {
         return a.bound - b.bound || a.cost - b.cost || a.sheets.length - b.sheets.length ||
           a.area - b.area || a.fragments - b.fragments || compareText(a.signature, b.signature);
-      }).slice(0, settings.beamWidth);
+      });
+      beam = diverseBeam(ranked, settings.beamWidth);
     }
-    return best ? {state: best} : {state: null, code: 'search_limit', proven: false};
+    var states = diverseStates(completed, settings.maxVariants);
+    return states.length ? {state: states[0], states: states} : {state: null, states: [], code: 'search_limit', proven: false};
   }
 
   function verifyLayout(state, parts, group, grainAxis, settings) {
@@ -554,27 +641,37 @@
     return valid && found.size === parts.length && used.every(function (n, i) { return n <= group.products[i].quantity; });
   }
 
-  function makeOption(result, group, parts, works, mode, grainAxis) {
+  function makeOption(result, group, parts, works, accessories, mode, grainAxis) {
     var state = result.state, purchaseMap = new Map();
     var sheets = state.sheets.map(function (sheet) {
       var product = group.products[sheet.productIndex], purchase = purchaseMap.get(sheet.productIndex);
       if (!purchase) {
-        purchase = {productId: product.id, name: product.name, quantity: 0, unitPrice: product.price, amount: 0};
+        purchase = {productId: product.id, name: product.name, quantity: 0, unitPrice: product.price, amount: 0,
+          length: product.length, width: product.width, stockAvailable: product.stockAvailable,
+          orderable: product.orderable, stockStatus: product.stockStatus, toOrder: 0};
         purchaseMap.set(sheet.productIndex, purchase);
       }
       purchase.quantity++; purchase.amount = purchase.quantity * product.priceCents / 100;
+      purchase.toOrder = Math.max(0, purchase.quantity - product.stockAvailable);
       return {productId: product.id, name: product.name, length: product.length, width: product.width,
         price: product.price, placements: sheet.placements.map(function (p) {
           return {partId: parts[p.partIndex].id, x: p.x, y: p.y, width: p.width, height: p.height,
             rotated: p.rotated, grainAxis: product.directional ? axis(parts[p.partIndex].angle - (p.rotated ? 90 : 0)) : null};
         })};
     });
+    var purchases = Array.from(purchaseMap.values()).sort(function (a, b) { return compareText(String(a.productId), String(b.productId)); });
+    var shortage = purchases.reduce(function (sum, row) { return sum + row.toOrder; }, 0);
+    var availability = shortage > 0 ? 'order' : 'in_stock';
+    var purchaseKey = JSON.stringify(purchases.map(function (row) { return [String(row.productId), row.quantity]; }));
     var finishedArea = parts.reduce(function (sum, p) { return sum + p.length * p.width; }, 0);
-    return {id: encodeURIComponent(group.key) + ':' + mode, decorKey: group.decorKey,
+    return {id: encodeURIComponent(group.key) + ':' + mode + ':' + availability + ':' + encodeURIComponent(purchaseKey),
+      groupKey: group.key, purchaseKey: purchaseKey, decorKey: group.decorKey,
       decorName: group.decorName, manufacturer: group.manufacturer, mode: mode,
       grainAxis: group.directional && mode === 'aligned' ? grainAxis : null,
-      materialTotal: state.cost / 100, total: (state.cost + cents(works.total)) / 100,
-      sheetCount: sheets.length, sheets: sheets, purchases: Array.from(purchaseMap.values()),
+      availability: availability, totalShortage: shortage,
+      materialTotal: state.cost / 100, accessoriesTotal: accessories.total,
+      total: (state.cost + cents(works.total) + cents(accessories.total)) / 100,
+      sheetCount: sheets.length, sheets: sheets, purchases: purchases,
       wasteAreaMm2: round(Math.max(0, state.area - finishedArea), 4), searchLimited: true};
   }
 
@@ -593,8 +690,43 @@
       proven: result.proven === true, reason: reason, message: reason};
   }
 
+  function combineLayouts(entries, limit) {
+    var kept = [];
+    entries.slice().sort(function (a, b) { return stateOrder(a.state, b.state) || (a.axis === 90 ? 1 : 0) - (b.axis === 90 ? 1 : 0); })
+      .forEach(function (entry) {
+        if (!kept.some(function (other) { return usesNoMore(other.state, entry.state); })) kept.push(entry);
+      });
+    var states = new Set(diverseStates(kept.map(function (entry) { return entry.state; }), limit));
+    return kept.filter(function (entry) { return states.has(entry.state); });
+  }
+  function searchModes(parts, group, settings) {
+    var aligned = [], alignedFailure;
+    if (group.directional) {
+      var horizontal = searchLayout(parts, group, 0, settings, null);
+      var vertical = searchLayout(parts, group, 90, settings, null);
+      aligned = combineLayouts(horizontal.states.map(function (state) { return {state: state, axis: 0}; })
+        .concat(vertical.states.map(function (state) { return {state: state, axis: 90}; })), settings.maxVariants);
+      if (!aligned.length) {
+        if (horizontal.proven && vertical.proven) {
+          alignedFailure = {state: null, proven: true,
+            code: horizontal.code === 'insufficient_stock_area' || vertical.code === 'insufficient_stock_area' ? 'insufficient_stock_area' : 'part_does_not_fit',
+            partIds: Array.from(new Set((horizontal.partIds || []).concat(vertical.partIds || [])))};
+        } else alignedFailure = {state: null, code: 'search_limit', proven: false};
+      }
+    }
+    // Every aligned purchase/layout is also feasible with free rotation. Seed
+    // all retained variants so a looser constraint cannot become more expensive.
+    var freeResult = searchLayout(parts, group, null, settings, aligned.map(function (entry) { return entry.state; }));
+    var free = freeResult.states.map(function (state) { return {state: state, axis: null}; });
+    if (!group.directional) { aligned = free; alignedFailure = freeResult; }
+    return [{mode: 'aligned', entries: aligned, failure: alignedFailure},
+      {mode: 'free', entries: free, failure: freeResult}];
+  }
+
   function calculate(project, catalog, overrideSettings) {
-    var result = {ok: false, errors: [], warnings: [], parts: [], works: {lines: [], total: 0, perimeterM: 0}, options: [], unavailable: []};
+    var result = {ok: false, errors: [], warnings: [], parts: [],
+      works: {lines: [], total: 0, perimeterM: 0, cleanMeters: 0, roughMeters: 0, edgeRows: []},
+      accessories: {lines: [], total: 0, packCount: 0}, options: [], orderOptions: [], unavailable: []};
     var source = catalog && typeof catalog === 'object' ? catalog : {};
     if (Array.isArray(source.warnings)) result.warnings = source.warnings.filter(function (w) { return typeof w === 'string'; }).slice();
     if (source.currency && source.currency !== 'RUB') result.errors.push('Расчёт поддерживает цены в рублях.');
@@ -607,38 +739,39 @@
       return Object.assign({}, part, {blankLength: part.length + settings.allowance * 2, blankWidth: part.width + settings.allowance * 2});
     });
     result.works = workEstimate(checked.project, result.parts, rates);
+    result.accessories = accessoryEstimate(checked.project, rates);
     var groups = catalogGroups(source, result.warnings);
-    if (!groups.length) result.warnings.push('Нет подходящих листов HPL 12 мм Arcobaleno / Этерно с положительной ценой и остатком.');
+    if (!groups.length) result.warnings.push('Нет подходящих листов HPL 12 мм Arcobaleno / Этерно с положительной ценой и подтверждённым наличием или возможностью заказа.');
     groups.forEach(function (group) {
-      var aligned, alignedAxis = null;
-      if (group.directional) {
-        var horizontal = searchLayout(result.parts, group, 0, settings, null);
-        var vertical = searchLayout(result.parts, group, 90, settings, null);
-        if (horizontal.state && (!vertical.state || !better(vertical.state, horizontal.state))) { aligned = horizontal; alignedAxis = 0; }
-        else if (vertical.state) { aligned = vertical; alignedAxis = 90; }
-        else {
-          // Both axes must be ruled out before claiming dimensional impossibility.
-          if (horizontal.proven && vertical.proven) {
-            aligned = {state: null, proven: true,
-              code: horizontal.code === 'insufficient_stock_area' || vertical.code === 'insufficient_stock_area' ? 'insufficient_stock_area' : 'part_does_not_fit',
-              partIds: Array.from(new Set((horizontal.partIds || []).concat(vertical.partIds || [])))};
-          } else aligned = {state: null, code: 'search_limit', proven: false};
-        }
+      function appendModes(searchGroup, forOrder) {
+        searchModes(result.parts, searchGroup, settings).forEach(function (modeResult) {
+          var accepted = 0;
+          modeResult.entries.forEach(function (entry) {
+            if (!verifyLayout(entry.state, result.parts, searchGroup, entry.axis, settings)) return;
+            var choice = makeOption(entry, searchGroup, result.parts, result.works, result.accessories, modeResult.mode, entry.axis);
+            if (forOrder) {
+              if (choice.availability === 'order' && choice.purchases.every(function (row) { return row.toOrder === 0 || row.orderable; })) {
+                result.orderOptions.push(choice); accepted++;
+              }
+            } else if (choice.availability === 'in_stock') { result.options.push(choice); accepted++; }
+          });
+          if (!forOrder && !accepted) result.unavailable.push(unavailable(group, modeResult.mode, modeResult.failure || {code: 'search_limit', proven: false}));
+        });
       }
-      // An aligned layout is feasible in free mode. Seed it so the heuristic
-      // cannot make the less-constrained mode more expensive.
-      var free = searchLayout(result.parts, group, null, settings, aligned && aligned.state ? aligned.state : null);
-      if (!group.directional) { aligned = free; alignedAxis = null; }
-      [[aligned, 'aligned', alignedAxis], [free, 'free', null]].forEach(function (entry) {
-        var found = entry[0], mode = entry[1], chosenAxis = entry[2];
-        if (found && found.state && verifyLayout(found.state, result.parts, group, chosenAxis, settings)) {
-          result.options.push(makeOption(found, group, result.parts, result.works, mode, chosenAxis));
-        } else result.unavailable.push(unavailable(group, mode, found && !found.state ? found : {code: 'search_limit', proven: false}));
-      });
+      appendModes(group, false);
+      // Extra units are hypothetical only for cards explicitly marked by the
+      // catalog as orderable. They never enter the physical-stock options.
+      if (group.products.some(function (p) { return p.orderable && p.stockAvailable < result.parts.length; })) {
+        var orderGroup = Object.assign({}, group, {products: group.products.map(function (p) {
+          return Object.assign({}, p, {quantity: p.orderable ? result.parts.length : p.quantity});
+        })});
+        appendModes(orderGroup, true);
+      }
     });
-    result.options.sort(function (a, b) {
+    function compareOptions(a, b) {
       return a.total - b.total || a.sheetCount - b.sheetCount || a.wasteAreaMm2 - b.wasteAreaMm2 || compareText(a.id, b.id);
-    });
+    }
+    result.options.sort(compareOptions); result.orderOptions.sort(compareOptions);
     result.ok = true;
     return result;
   }

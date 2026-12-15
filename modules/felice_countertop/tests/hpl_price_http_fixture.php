@@ -24,6 +24,7 @@ if (!isset($_SESSION['price_http_settings'])) {
     $initial['rates']['rough'] = 777;
     $initial['rates']['chamfer'] = 888;
     $initial['rates']['sinkGlue'] = 4444;
+    $initial['rates']['tiePack'] = 715.50;
     $initial['overrides'][101] = array('length'=>3050,'width'=>650,'directional'=>false,'enabled'=>true);
     $_SESSION['price_http_settings'] = array(
         FeliceCountertopConfig::SETTINGS_KEY=>$initial,

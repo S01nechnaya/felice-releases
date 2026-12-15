@@ -97,6 +97,7 @@ try {
         priceHttpEqual($applied['settings'][$key]['rates'][$name],$value,'Confirmed rate differs: '.$name);
     }
     priceHttpAssert($applied['settings'][$key]['rates']['rough'] !== $initial['settings'][$key]['rates']['rough'],'Test must prove an actual tariff change');
+    priceHttpEqual($applied['settings'][$key]['rates']['tiePack'],$initial['settings'][$key]['rates']['tiePack'],'Processing PDF must preserve the separate tie-package price');
     priceHttpEqual($applied['settings'][$key]['overrides'],$initial['settings'][$key]['overrides'],'Import changed catalog overrides');
     priceHttpEqual($applied['settings'][$key]['settings'],$initial['settings'][$key]['settings'],'Import changed cutting geometry');
     foreach ($initial['settings'] as $name=>$value) if ($name !== $key) priceHttpEqual($applied['settings'][$name],$value,'Import changed unrelated key: '.$name);
