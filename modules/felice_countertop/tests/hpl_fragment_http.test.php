@@ -67,8 +67,9 @@ function fragmentBootstrap($payload, $headers) {
 }
 
 $autoload = getenv('HPL_TWIG_AUTOLOAD');
-if (!$autoload || !is_file($autoload)) {
-    fwrite(STDERR, "NEEDS RUNTIME: set HPL_TWIG_AUTOLOAD to the pinned OpenCart vendor/autoload.php; this HTTP integration check was NOT run.\n");
+$twigSource = getenv('HPL_TWIG_SRC');
+if (!$autoload || !is_file($autoload) || !$twigSource || !is_file($twigSource.'/Environment.php')) {
+    fwrite(STDERR, "NEEDS RUNTIME: set HPL_TWIG_AUTOLOAD to tests/hpl_twig_runtime_autoload.php and HPL_TWIG_SRC to the pinned OpenCart twig/twig/src; this HTTP integration check was NOT run.\n");
     exit(2);
 }
 $directory = sys_get_temp_dir().'/hpl_fragment_http_'.bin2hex(random_bytes(6));
@@ -97,6 +98,7 @@ try {
     $environment = getenv();
     $environment['HPL_FRAGMENT_FIXTURE_ROOT'] = $site;
     $environment['HPL_TWIG_AUTOLOAD'] = realpath($autoload);
+    $environment['HPL_TWIG_SRC'] = realpath($twigSource);
     $command = 'exec '.escapeshellarg(PHP_BINARY).' -d memory_limit=64M -d display_errors=1 -d log_errors=1 -d opcache.enable_cli=0 -S '
         .escapeshellarg($address).' '.escapeshellarg(__DIR__.'/hpl_fragment_http_fixture.php');
     $process = proc_open($command, array(0=>array('pipe','r'),1=>array('file',$log,'a'),2=>array('file',$log,'a')), $pipes, dirname(__DIR__), $environment);

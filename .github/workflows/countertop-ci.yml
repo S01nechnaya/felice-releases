@@ -43,7 +43,8 @@ jobs:
   php:
     runs-on: ubuntu-latest
     env:
-      HPL_TWIG_AUTOLOAD: ${{ github.workspace }}/.hpl-opencart-runtime/upload/system/storage/vendor/autoload.php
+      HPL_TWIG_AUTOLOAD: ${{ github.workspace }}/modules/felice_countertop/tests/hpl_twig_runtime_autoload.php
+      HPL_TWIG_SRC: ${{ github.workspace }}/.hpl-opencart-runtime/upload/system/storage/vendor/twig/twig/src
     strategy:
       fail-fast: false
       matrix:
@@ -54,13 +55,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Pinned OpenCart Twig runtime for real HTTP rendering
-        uses: actions/checkout@v4
-        with:
-          repository: opencart/opencart
-          ref: 8b4144edc3d54bfabea1295f936f7962e3a81d59
-          path: .hpl-opencart-runtime
-          sparse-checkout: upload/system/storage/vendor
-          persist-credentials: false
+        run: |
+          runtime_dir="$GITHUB_WORKSPACE/.hpl-opencart-runtime"
+          runtime_archive="$RUNNER_TEMP/hpl-opencart-runtime.tar.gz"
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 \
+            --output "$runtime_archive" \
+            https://codeload.github.com/opencart/opencart/tar.gz/8b4144edc3d54bfabea1295f936f7962e3a81d59
+          mkdir -p "$runtime_dir"
+          tar -xzf "$runtime_archive" --directory="$runtime_dir" \
+            --strip-components=1 --no-same-owner \
+            opencart-8b4144edc3d54bfabea1295f936f7962e3a81d59/upload/system/storage/vendor/twig
+          test -s "$HPL_TWIG_AUTOLOAD"
+          test -s "$HPL_TWIG_SRC/Environment.php"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}

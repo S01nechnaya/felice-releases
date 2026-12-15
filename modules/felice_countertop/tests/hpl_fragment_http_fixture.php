@@ -12,11 +12,13 @@ if (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) === '/health') {
 }
 $fixtureRoot = getenv('HPL_FRAGMENT_FIXTURE_ROOT');
 $autoload = getenv('HPL_TWIG_AUTOLOAD');
-if (!$fixtureRoot || !is_dir($fixtureRoot) || !$autoload || !is_file($autoload)) {
+$twigSource = getenv('HPL_TWIG_SRC');
+if (!$fixtureRoot || !is_dir($fixtureRoot) || !$autoload || !is_file($autoload)
+    || !$twigSource || !is_file($twigSource.'/Environment.php')) {
     http_response_code(500);
     exit('Missing isolated site or genuine Twig runtime');
 }
-$vendorRoot = rtrim(realpath(dirname($autoload)), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+$vendorRoot = rtrim(realpath($twigSource), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
 $vendorDeprecations = 0;
 error_reporting(E_ALL);
 set_error_handler(function($severity, $message, $file, $line) use ($vendorRoot, &$vendorDeprecations) {
