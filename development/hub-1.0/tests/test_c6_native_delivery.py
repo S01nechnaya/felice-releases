@@ -44,6 +44,14 @@ class NativeDelivery(unittest.TestCase):
         self.private = self.sites / 'felice_private'
         shutil.copytree(self.root / 'base/felice_hub', self.plugin)
         shutil.copytree(self.root / 'base/felice_private', self.private)
+        # .81 management source ZIP does not carry the unchanged CRM menu.
+        # The real updater checks only its existence and never includes it.
+        # Supply a clearly labelled presence fixture outside the delta, not
+        # a replacement production menu or evidence of its original bytes.
+        self.menu = self.plugin / 'menu.php'
+        if not self.menu.exists():
+            self.menu.write_bytes(b'<?php // isolated CRM menu presence fixture; never included\n')
+        self.menu_before = digest(self.menu)
         self.updater = self.plugin / 'classes/updater.php'
         shutil.copyfile(ORIGINAL, self.updater)
         # Exact published Control PHP, not the generic installer test.
@@ -139,11 +147,14 @@ try {
         return self.sites / name
 
     def snapshot(self):
-        return {name: self.target(name).read_bytes() if self.target(name).is_file() else None
+        return {name: digest(self.target(name)) if self.target(name).is_file() else None
                 for name in set(self.original) | set(self.report['changed_files'])}
 
     def assert_original(self):
-        self.assertEqual(self.snapshot(), {name:self.original.get(name) for name in self.snapshot()})
+        self.assertEqual(self.snapshot(),
+                         {name:builder.sha(self.original[name]) if name in self.original else None
+                          for name in self.snapshot()})
+        self.assertEqual(digest(self.menu), self.menu_before)
 
     def test_exact_old_route_reproduces_b11(self):
         # Show why putting a corrected installer in its own payload is too late.
@@ -168,12 +179,14 @@ try {
                                             if name not in self.report['changed_files'])):
             with self.subTest(victim=victim):
                 self.target(victim).write_bytes(self.original[victim] + b'\n# changed locally\n')
-                before = self.snapshot()
-                failure = self.post_denied()
-                self.assertIn(victim, failure['flash']['error'])
-                self.assertEqual(before, self.snapshot())
-                self.assertFalse(self.last.exists())
-                self.target(victim).write_bytes(self.original[victim])
+                try:
+                    before = self.snapshot()
+                    failure = self.post_denied()
+                    self.assertIn(victim, failure['flash']['error'])
+                    self.assertEqual(before, self.snapshot())
+                    self.assertFalse(self.last.exists())
+                finally:
+                    self.target(victim).write_bytes(self.original[victim])
         self.assert_original()
         self.post_ok(changed=len(self.report['changed_files']))
         self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '1.0.0'})
