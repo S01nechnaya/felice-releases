@@ -3,6 +3,7 @@
 Only stored synthetic analyses, CRM identity/actor probe and external transport
 are fixtures. No production config, API credentials or network calls.
 """
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
@@ -216,7 +217,12 @@ def verify_direct_unknown_lifecycle(t):
                         third_read=fresh_read();third=confirm()
                         assert len({first,second,third})==3 and len({first_read,second_read,third_read})==3
                         concurrent=[]
-                        def contend():
+                        def contender_worker(winner):
+                            # The competing worker must have its own execution-policy
+                            # context, just as a separate production worker would.
+                            # A nested call in the winner's GET inherits its read-only
+                            # scope and is rejected before the campaign lock is tested.
+                            assert worker.execution_policy.current_policy() is None
                             with pymysql.connect(host='127.0.0.1',
                                     port=int(os.environ['HUB1_TEST_MARIADB_PORT']),
                                     user='hub1_test',password='hub1_fixture_only',
@@ -225,11 +231,19 @@ def verify_direct_unknown_lifecycle(t):
                                     connect_timeout=5,read_timeout=20,write_timeout=20) as con:
                                 # Prove this is a different server session and
                                 # that the winner actually holds the native lock.
-                                winner=t.one(t.con,'SELECT CONNECTION_ID() AS id',())['id']
                                 other=t.one(con,'SELECT CONNECTION_ID() AS id',())['id']
                                 held=t.one(con,"SELECT IS_USED_LOCK('hub1_direct:77:123') AS id",())['id']
                                 assert winner!=other and held==winner,(winner,other,held)
-                                concurrent.append(process('hub1_direct_execute',third,con))
+                                return process('hub1_direct_execute',third,con)
+                        def contend():
+                            winner=t.one(t.con,'SELECT CONNECTION_ID() AS id',())['id']
+                            assert worker.execution_policy.current_policy() is not None
+                            # Wait while the winner is paused inside the fake GET,
+                            # retaining the real lock. Only the contender thread
+                            # accesses its own connection; no policy bypass or
+                            # lock/SQL mock is involved.
+                            with ThreadPoolExecutor(max_workers=1) as pool:
+                                concurrent.append(pool.submit(contender_worker,winner).result(timeout=30))
                         on_get.append(contend)
                         applied=process('hub1_direct_execute',second)
                         assert not on_get and len(concurrent)==1,concurrent
