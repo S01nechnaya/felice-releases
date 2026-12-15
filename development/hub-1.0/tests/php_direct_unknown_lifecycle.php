@@ -31,7 +31,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
 }
 if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);exit;}
 $jobId=(int)($_GET['job']??0);
-if(!in_array($jobId,[910001,910002],true)){http_response_code(404);exit;}
+if(!in_array($jobId,[910001,910002,910003],true)){http_response_code(404);exit;}
 $history=new FeliceHub09661QuestionHistory();
 $questions=$history->byIds(3,[$jobId]);
 $access=new FeliceHubAccessV086();
