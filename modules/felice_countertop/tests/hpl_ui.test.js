@@ -400,15 +400,24 @@ async function alternativesRegression(browser,address) {
     assert.equal(await promo.count(),1,'regular cross-brand alternative should remain available after the promotion ends');
     assert.equal(await promo.locator('.hpl-promotion-badge').count(),0,'an expired promotion must not retain its sale badge');
     assert.equal(await page.locator('#hpl-op-hobCutouts').inputValue(),'1');
-    await page.evaluate(() => {
-      const key = 'felice_hpl_inputs_v2_' + location.hostname + '_0';
-      const saved = JSON.parse(localStorage.getItem(key));
-      saved.shape = 'custom'; saved.grainMode = 'free'; saved.selectedGroup = '';
-      saved.customParts = [1,2,3].map(n => ({id:'T'+n,length:'2400',width:'600',angle:0}));
-      localStorage.setItem(key,JSON.stringify(saved));
-    });
+    // Use real inputs: the editor correctly saves its current in-memory state
+    // during pagehide, so writing a different state just before reload is not
+    // a valid way to exercise a customer's new dimensions.
+    await page.locator('#hpl-step-list [data-goto="1"]').click();
+    await page.locator('[data-shape="custom"]').click();
+    await page.locator('#hpl-part-T1-length').fill('2400');
+    await page.locator('#hpl-part-T1-width').fill('600');
+    await page.locator('[data-copy-part="T1"]').click();
+    await page.locator('[data-copy-part="T1"]').click();
+    await page.locator('#hpl-next-top').click();
+    await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await page.reload({waitUntil:'networkidle'});
     await page.locator('#hpl-step-list [data-goto="5"]').click();
+    assert.equal(await page.locator('#hpl-entered-dimensions tbody tr').count(),3,'stock test must actually contain three customer parts after reload');
+    for (const id of ['T1','T2','T3']) {
+      assert.equal(await page.locator('#hpl-part-' + id + '-length').inputValue(),'2400');
+      assert.equal(await page.locator('#hpl-part-' + id + '-width').inputValue(),'600');
+    }
     assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'three-part estimate should remain feasible on stocked Arcobaleno sheets');
     assert.equal(await page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'}).count(),0,'one sheet fits only two parts: insufficient quantity must exclude the recommendation');
     await page.setViewportSize({width:390,height:844});
@@ -431,12 +440,14 @@ function verifyBrandedPdf(pdfPath) {
     const header = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.subarray(0,100).toString('ascii'));
     assert(header,'cannot decode the rasterized PDF header');
     const width=Number(header[1]),height=Number(header[2]),offset=header[0].length;
-    let logoRed=0;
+    let logoRed=0,navyPad=0;
     for (let y=5;y<Math.min(43,height);y++) for (let x=10;x<Math.min(120,width);x++) {
       const at=offset+(y*width+x)*3, red=ppm[at],green=ppm[at+1],blue=ppm[at+2];
       if (red>180 && red<240 && green>20 && green<90 && blue>30 && blue<110) logoRed++;
+      if (red>=40 && red<=50 && green>=55 && green<=70 && blue>=70 && blue<=90) navyPad++;
     }
     assert(logoRed>25,'loaded fixture logo image is missing from the header of PDF page ' + (index+1));
+    assert(navyPad>200,'dark pad behind the white logo must print with background graphics disabled on page ' + (index+1));
   }
   const bbox = cp.execFileSync('pdftotext',['-bbox',pdfPath,'-'],{encoding:'utf8'});
   const pages = Array.from(bbox.matchAll(/<page\b[^>]*>([\s\S]*?)<\/page>/g));
@@ -470,12 +481,16 @@ async function printRegression(browser,address,dir) {
     assert(await page.locator('#felice-hpl-printout .hpl-print-logo').evaluate(img=>img.complete&&img.naturalWidth>0),'print must wait for the real logo image');
     assert.equal(await page.locator('#felice-hpl-printout #hpl-alternatives-print').count(),0);
     const pdfPath=path.join(dir,'branded-multipage-estimate.pdf');
-    await page.pdf({path:pdfPath,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:false});
+    await page.pdf({path:pdfPath,format:'A4',printBackground:false,preferCSSPageSize:true,displayHeaderFooter:false});
     const pages=verifyBrandedPdf(pdfPath);
     await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
     assert.equal(await page.locator('#felice-hpl-printout').count(),0,'PDF/cancel must clear the print copy');
     assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'print cleanup must preserve the screen estimate');
     console.log('PASS branded PDF: '+pages+' pages, loaded logo pixels and phone on every page, reserved header margin without overlap, one body estimate and no recommendation prices');
+    if (process.env.HPL_PRINT_SCREENSHOTS === '1') {
+      console.log('HPL_SCREENSHOT_PRINT_FIRST_PAGE_BASE64='+fs.readFileSync(path.join(dir,'print-first-page.png')).toString('base64'));
+      console.log('HPL_SCREENSHOT_PRINT_LAST_PAGE_BASE64='+fs.readFileSync(path.join(dir,'print-last-page.png')).toString('base64'));
+    }
   } finally { await context.close(); }
 }
 
