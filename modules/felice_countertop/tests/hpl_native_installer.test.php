@@ -121,8 +121,8 @@ function nativeDestination($relative) {
 
 $dist=getenv('HPL_PACKAGE_DIR');
 if(!$dist) $dist=__DIR__.'/../dist';
-nativeAssert(is_file($dist.'/latest-countertop.json'),'Build the actual release ZIP before running native installer regression');
-$feed=json_decode(file_get_contents($dist.'/latest-countertop.json'),true);
+nativeAssert(is_file($dist.'/latest-countertop-v2.json'),'Build the actual release ZIP before running native installer regression');
+$feed=json_decode(file_get_contents($dist.'/latest-countertop-v2.json'),true);
 nativeAssert(is_array($feed) && isset($feed['package_url'],$feed['sha256']),'Invalid release feed');
 $archive=$dist.'/'.basename(parse_url($feed['package_url'],PHP_URL_PATH));
 nativeAssert(is_file($archive) && hash_file('sha256',$archive)===$feed['sha256'],'Actual release ZIP digest mismatch');

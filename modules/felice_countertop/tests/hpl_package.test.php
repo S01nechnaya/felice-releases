@@ -5,7 +5,7 @@ $dist = getenv('HPL_PACKAGE_DIR');
 if (!$dist) {
     $dist = __DIR__.'/../dist';
 }
-$feedPath = $dist.'/latest-countertop.json';
+$feedPath = $dist.'/latest-countertop-v2.json';
 if (!is_file($feedPath)) {
     throw new RuntimeException('Build the real release ZIP before running the package integration test.');
 }

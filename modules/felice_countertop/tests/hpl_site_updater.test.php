@@ -101,7 +101,7 @@ siteTest('Fixed source, schema, compatibility, component uniqueness and per-comp
 
 siteTest('Native or old updater HPL installation is discovered without calculator settings or database access', function() use ($temp) {
     $base = $temp.'/versions'; $roots = siteRoots($base); $updater = new FeliceSiteUpdater($roots, $base.'/storage', '3.0.3.8', '7.3.33');
-    siteEqual($updater->versions(), array('felice_site_updater' => '1.0.0'));
+    siteEqual($updater->versions(), array('felice_site_updater' => '1.0.1'));
     siteWrite($roots['system'].'/library/felice_countertop/config.php', "<?php const VERSION = '0.2.5';");
     siteEqual($updater->currentVersion('felice_countertop'), '0.2.5'); siteEqual($updater->currentVersion('felice_theme'), '0.0.0');
     siteAssert(!is_dir($base.'/storage/felice_site_updates'), 'Read-only version lookup created storage');
@@ -250,7 +250,7 @@ if (class_exists('ZipArchive')) {
     });
     siteTest('The actual built calculator release is accepted by the independent site channel unchanged', function() {
         $dist = getenv('HPL_PACKAGE_DIR'); if (!$dist) $dist = __DIR__.'/../dist';
-        $old = json_decode(file_get_contents($dist.'/latest-countertop.json'), true);
+        $old = json_decode(file_get_contents($dist.'/latest-countertop-v2.json'), true);
         $release = $old; unset($release['module'], $release['schema']); $release['component'] = 'felice_countertop';
         $release['name'] = 'Калькулятор столешниц'; $release['package_schema'] = FeliceSiteUpdater::LEGACY_SCHEMA;
         $release = FeliceSiteUpdater::validateRelease($release, '0.2.4', '3.0.3.8-ce.1.1', PHP_VERSION, true);

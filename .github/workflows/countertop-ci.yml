@@ -36,7 +36,9 @@ jobs:
           node tests/hpl_core.test.js
           node tests/hpl_invariants.test.js
       - name: Validate release archive
-        run: python3 tools/build_release.py --output /tmp/felice-hpl-package
+        run: |
+          python3 tools/build_release.py --output /tmp/felice-hpl-package
+          python3 tools/build_recovery.py --output /tmp/felice-hpl-package
 
   php:
     runs-on: ubuntu-latest
@@ -57,7 +59,9 @@ jobs:
       - name: PHP syntax
         run: find upload tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Build actual update package
-        run: python3 tools/build_release.py
+        run: |
+          python3 tools/build_release.py
+          python3 tools/build_recovery.py
       - name: Backend and updater checks
         run: |
           for test in tests/hpl_*.test.php; do

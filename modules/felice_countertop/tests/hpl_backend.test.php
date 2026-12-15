@@ -54,7 +54,7 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual($cfg['rates']['sinkCutout'] + $cfg['rates']['sinkGlue'], 6900);
     hplEqual($cfg['rates']['hobGroove'], 2900);
     hplEqual($cfg['rates']['hobCutout'], 2900);
-    hplEqual(FeliceCountertopConfig::VERSION, '0.2.5');
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.6');
 });
 hplTest('Saved tariffs merge without being reset', function() {
     $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250)));

@@ -6,8 +6,8 @@
  * This legacy directory is retained so the 0.2.4 updater can deliver the bridge.
  */
 class FeliceSiteUpdater {
-    const VERSION = '1.0.0';
-    const FEED = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-site.json';
+    const VERSION = '1.0.1';
+    const FEED = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-site-v2.json';
     const FEED_SCHEMA = 'felice.site.feed.v1';
     const PACKAGE_SCHEMA = 'felice.site.package.v1';
     const LEGACY_SCHEMA = 'felice.countertop.package.v1';
@@ -257,8 +257,11 @@ class FeliceSiteUpdater {
                     || isset($manifestSeen[strtolower($entry['path'])]) || !isset($entries['upload/'.$entry['path']])) throw new RuntimeException('Неверный список файлов в паспорте пакета.');
                 if ($legacy && !self::legacyPath($entry['path'])) throw new RuntimeException('Пакет калькулятора содержит посторонние файлы.');
                 $manifestSeen[strtolower($entry['path'])] = true;
-                $data = $zip->getFromName('upload/'.$entry['path'], self::MAX_FILE + 1);
-                if ($data === false || strlen($data) !== $entries['upload/'.$entry['path']]['size'] || !hash_equals($entry['sha256'], hash('sha256', $data))) throw new RuntimeException('Повреждён файл пакета: '.$entry['path']);
+                $size = $entries['upload/'.$entry['path']]['size'];
+                // PHP reserves the requested length even for a shorter entry. Keep each
+                // retained buffer near its validated size, with one byte to detect excess.
+                $data = $zip->getFromName('upload/'.$entry['path'], $size + 1);
+                if ($data === false || strlen($data) !== $size || !hash_equals($entry['sha256'], hash('sha256', $data))) throw new RuntimeException('Повреждён файл пакета: '.$entry['path']);
                 $files[$entry['path']] = $data;
             }
             foreach ($entries as $name => $unused) {

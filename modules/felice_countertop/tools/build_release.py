@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.5'
+VERSION = '0.2.6'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -111,13 +111,13 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Общий центр обновлений сайта через GitHub находится прямо в Установке дополнений. Обновления из настроек калькулятора убраны. На первых двух шагах цены скрыты; материал появляется после выбора декора, обработка и общий итог — после Рассчитать. Добавлены загрузка PDF-прайса обработки, предварительная проверка и отдельное применение тарифов. Убрана надпись FELICE с толщиной из квиза и печати; фирменный логотип и телефон сохраняются. Настройки и введённые размеры сохраняются.',
+        'notes': 'Исправлено переполнение памяти при проверке ZIP: память выделяется по фактическому размеру каждого файла. Исправление действует в общем центре обновлений и переходном обновляторе. Сохранены общий центр GitHub в Установке дополнений, загрузка PDF-прайса обработки, согласованный показ цен и фирменная печать. Настройки и тарифы сохраняются.',
     }
-    (args.output / 'latest-countertop.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    (args.output / 'latest-countertop-v2.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     site_release = {k: v for k, v in feed.items() if k not in ('schema', 'module')}
     site_release.update({'component': MODULE, 'name': 'Калькулятор столешниц', 'package_schema': 'felice.countertop.package.v1'})
     site_feed = {'schema': 'felice.site.feed.v1', 'releases': [site_release]}
-    (args.output / 'latest-site.json').write_text(json.dumps(site_feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    (args.output / 'latest-site-v2.json').write_text(json.dumps(site_feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (args.output / 'SHA256SUMS.txt').write_text(digest + '  ' + name + '\n', encoding='utf-8')
     report = {'version': VERSION, 'payload_files': len(payload), 'zip_bytes': archive.stat().st_size, 'sha256': digest, 'archive_structure': 'PASS', 'file_hashes': 'PASS', 'native_install_paths': 'PASS'}
     (args.output / 'PACKAGE_CHECKS.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

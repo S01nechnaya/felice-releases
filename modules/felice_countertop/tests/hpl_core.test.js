@@ -10,7 +10,7 @@ function product(overrides = {}) {
     thickness: 12, quantity: 10, price: 10000, directional: true}, overrides);
 }
 function catalog(products, extra = {}) {
-  return Object.assign({version: '0.2.5', currency: 'RUB', products,
+  return Object.assign({version: '0.2.6', currency: 'RUB', products,
     settings: {kerf: 2, allowance: 2, maxParts: 20}}, extra);
 }
 function project(parts, extra = {}) {
@@ -95,7 +95,7 @@ function checkLayouts(report, stock) {
 }
 
 test('UMD API and version; finished dimensions get 2 mm on every side', () => {
-  assert.equal(core.VERSION, '0.2.5');
+  assert.equal(core.VERSION, '0.2.6');
   const data = catalog([product({length: 2004, width: 604, quantity: 1})]);
   const r = core.calculate(project([{length: 2000, width: 600}]), data);
   assert.equal(r.parts[0].blankLength, 2004);

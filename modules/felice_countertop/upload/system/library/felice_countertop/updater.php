@@ -7,7 +7,7 @@ require_once __DIR__.'/config.php';
  */
 class FeliceCountertopUpdater {
     const MODULE = 'felice_countertop';
-    const FEED = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-countertop.json';
+    const FEED = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-countertop-v2.json';
     const FEED_SCHEMA = 'felice.countertop.feed.v1';
     const PACKAGE_SCHEMA = 'felice.countertop.package.v1';
     const MAX_ZIP = 16777216;
@@ -246,8 +246,11 @@ class FeliceCountertopUpdater {
                     || isset($files[$entry['path']]) || !isset($entries['upload/'.$entry['path']])) {
                     throw new RuntimeException('Неверный список файлов в паспорте пакета.');
                 }
-                $data = $zip->getFromName('upload/'.$entry['path'], self::MAX_FILE + 1);
-                if ($data === false || strlen($data) !== $entries['upload/'.$entry['path']]['size']
+                $size = $entries['upload/'.$entry['path']]['size'];
+                // PHP reserves the requested length even for a shorter entry. Keep each
+                // retained buffer near its validated size, with one byte to detect excess.
+                $data = $zip->getFromName('upload/'.$entry['path'], $size + 1);
+                if ($data === false || strlen($data) !== $size
                     || !hash_equals($entry['sha256'], hash('sha256', $data))) {
                     throw new RuntimeException('Повреждён файл пакета: '.$entry['path']);
                 }
