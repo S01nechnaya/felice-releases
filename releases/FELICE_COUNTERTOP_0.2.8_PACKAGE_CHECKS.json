@@ -1,0 +1,36 @@
+{
+  "version": "0.2.8",
+  "payload_files": 71,
+  "zip_bytes": 266783,
+  "sha256": "028aa64a4a2d8fa394de3ddcd597a43a188c6dce741d7b198bf15b1b42d8c187",
+  "archive_structure": "PASS",
+  "file_hashes": "PASS",
+  "native_install_paths": "PASS",
+  "source_commit": "f3eefcf2f2bce3c8476d9085111fa5b1ac72f34f",
+  "source_tree": "cb28637852f126c48bd01850a53f816db9743d7a",
+  "source_ci_run": 49510573671,
+  "source_ci_result": "success",
+  "source_ci_url": "https://github.com/S01nechnaya/felice-releases/actions/runs/49510573671",
+  "git_blob": "2bd492caf3ef06423fd25c969fa3ed57ecce370a",
+  "payload_bytes": 897124,
+  "checks": {
+    "calculation_tests": 43,
+    "independent_layout_invariants": 283,
+    "php_versions": [
+      "7.3",
+      "8.3"
+    ],
+    "backend_tests_each_php": 61,
+    "real_http_fragment": "PASS: native Twig and Response, valid outer and inner JSON, 4 catalog products, zero resize and image-model loads",
+    "http_memory_limit": "64M",
+    "gzip_fragment": "PASS",
+    "broken_image_browser": "PASS",
+    "native_install": "PASS",
+    "site_installer_entry": "PASS",
+    "updater_install_and_rollback": "PASS",
+    "updater_memory_limit": "64M",
+    "updater_peak_bytes": 4194304
+  },
+  "legacy_bridges_unchanged": true,
+  "live_installation_performed": false
+}
