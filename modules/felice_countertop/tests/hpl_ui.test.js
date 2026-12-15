@@ -158,6 +158,28 @@ async function assertNoOverflow(page, label) {
   const size = await page.evaluate(() => ({scroll:document.documentElement.scrollWidth, viewport:window.innerWidth}));
   assert(size.scroll <= size.viewport + 2, label + ': page width ' + size.scroll + ' exceeds viewport ' + size.viewport);
 }
+async function assertNoPrices(page, label) {
+  assert(!/₽|\d\s*(?:руб\.|рублей)/i.test(await page.locator('#felice-hpl').innerText()), label + ': a price is visible before the permitted step');
+}
+async function assertUnconfirmed(page, label) {
+  assert.equal(await page.locator('#hpl-result .hpl-result-totals').count(), 0, label + ': stale final totals remain in the document');
+  assert.equal(await page.locator('#hpl-result [data-action="print"]').count(), 0, label + ': an unconfirmed estimate can be printed');
+  assert(await page.locator('#hpl-step-list [data-goto="5"]').isDisabled(), label + ': result navigation is unlocked');
+  assert.equal(await page.locator('#hpl-summary [data-goto="5"]').count(), 0, label + ': sidebar bypasses Calculate');
+}
+async function chooseDecor(page, name) {
+  let cards = page.locator('#hpl-material-list [data-option-id]');
+  if (name) cards = cards.filter({hasText:name});
+  await cards.first().click();
+  assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').count(), 1, 'one decor must be explicitly selected');
+}
+async function calculateQuote(page, button = '#hpl-next-top') {
+  assert(await page.locator('[data-step-panel="4"]').isVisible(), 'Calculate belongs to the processing step');
+  assert.equal(await page.locator(button).innerText(), 'Рассчитать');
+  await page.locator(button).click();
+  await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
+  await page.waitForFunction(() => !document.querySelector('#hpl-step-list [data-goto="5"]').disabled);
+}
 async function assertCategoryPreserved(page) {
   assert.equal(await page.locator('#test-category-products [data-test-product]').count(), 3, 'category product cards disappeared');
   assert(await page.locator('#test-category-filter').isVisible(), 'category filter was hidden');
@@ -231,9 +253,10 @@ async function categoryRegression(browser, address, dir) {
     const opened = await page.locator('#felice-hpl-category').screenshot({path:path.join(dir,'category-open.jpg'), type:'jpeg', quality:70});
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
+    await chooseDecor(page);
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="4"] [data-finish="clean"]').click();
-    await page.locator('#hpl-next').click();
+    await calculateQuote(page, '#hpl-next');
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     const before = {
       length:await page.locator('#hpl-dim-a').inputValue(), depth:await page.locator('#hpl-dim-depthA').inputValue(),
@@ -290,7 +313,9 @@ async function categoryRegression(browser, address, dir) {
     await page.waitForFunction(() => /2\s*175/.test(document.getElementById('hpl-dimension-plan').textContent) && !document.getElementById('hpl-summary-status').textContent.includes('Пересчитываем'));
     await page.locator('.hpl-steps').evaluate(node => node.scrollIntoView({block:'start',behavior:'instant'}));
     const mobile = await page.screenshot({path:path.join(dir,'category-mobile.jpg'), type:'jpeg', quality:60});
-    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    await assertUnconfirmed(page, 'inline dimension edit');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    await calculateQuote(page);
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     await assertNoOverflow(page, 'inline estimate at 390px');
     assert.equal(fragmentCount(), 1, 'mobile reopening fetched the catalog again');
@@ -334,10 +359,11 @@ async function separateDepthRegression(browser, address) {
       bottom:document.getElementById('hpl-next').getBoundingClientRect().top
     }));
     assert(navigationPositions.top < navigationPositions.materials && navigationPositions.bottom >= navigationPositions.materialEnd,'navigation must appear above and below the material list');
+    await chooseDecor(page);
     await page.locator('#hpl-next-top').click();
     await page.locator('#hpl-op-hobCutouts').fill('1');
     assert.equal(await page.locator('#hpl-op-hobGrooves').inputValue(),'0','a hob cutout must not silently add a groove');
-    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
     assert(await page.locator('#hpl-next-top').isHidden() && await page.locator('#hpl-next').isHidden(),'both next buttons must be hidden on the result');
     const entered = (await page.locator('#hpl-entered-dimensions').innerText()).replace(/\s/g,'');
     for (const expected of ['СторонаA3300600','СторонаB1900450','СторонаC1800700']) assert(entered.includes(expected),'entered dimensions missing: ' + expected);
@@ -349,7 +375,10 @@ async function separateDepthRegression(browser, address) {
     await page.locator('[data-shape="l"]').click();
     for (const [field,value] of [['a','2700'],['b','1800'],['depthA','650'],['depthB','450']]) await page.locator('#hpl-dim-' + field).fill(value);
     await page.locator('#hpl-next-top').click();
-    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    await assertUnconfirmed(page, 'changed L geometry');
+    await chooseDecor(page);
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
     assert((await page.locator('#hpl-result').innerText()).replace(/\s/g,'').includes('1150×450'),'L arm must subtract only depth A');
     await page.reload({waitUntil:'networkidle'});
     await page.locator('#hpl-next-top').click();
@@ -370,9 +399,10 @@ async function alternativesRegression(browser,address) {
     await page.goto(address + '/alternatives',{waitUntil:'networkidle'});
     await page.locator('#hpl-step-list [data-goto="3"]').click();
     await page.locator('#hpl-manufacturer').selectOption('Arcobaleno');
+    await chooseDecor(page, 'Тестовый дуб');
     await page.locator('#hpl-next-top').click();
     await page.locator('#hpl-op-hobCutouts').fill('1');
-    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
     let promo = page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'});
     assert.equal(await promo.count(),1,'another manufacturer and its sale must be offered despite the Arcobaleno filter');
     assert.equal(await promo.locator('.hpl-promotion-badge').count(),1);
@@ -390,6 +420,8 @@ async function alternativesRegression(browser,address) {
         page.locator('[data-action="refresh"]').click()
       ]);
       await page.waitForFunction(() => !document.querySelector('[data-action="refresh"]').disabled);
+      await assertUnconfirmed(page, 'manual catalog refresh');
+      await calculateQuote(page);
     };
     alternativeFixture = {...alternativeFixture, products:alternativeFixture.products.map(product => product.id === 301 ? {...product,quantity:0} : product)};
     await refresh();
@@ -412,7 +444,11 @@ async function alternativesRegression(browser,address) {
     await page.locator('#hpl-next-top').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await page.reload({waitUntil:'networkidle'});
-    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    await assertUnconfirmed(page, 'restored three-part dimensions');
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await chooseDecor(page, 'Тестовый дуб');
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
     assert.equal(await page.locator('#hpl-entered-dimensions tbody tr').count(),3,'stock test must actually contain three customer parts after reload');
     for (const id of ['T1','T2','T3']) {
       assert.equal(await page.locator('#hpl-part-' + id + '-length').inputValue(),'2400');
@@ -425,6 +461,153 @@ async function alternativesRegression(browser,address) {
     assert.deepEqual(errors,[]);
     console.log('PASS alternatives across manufacturer filter, genuine sale badge, choice preserves inputs, zero/insufficient stock and wrong size excluded, refreshed stock and expired sale removed');
   } finally { await context.close(); }
+}
+
+async function priceVisibilityRegression(browser, address) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'});
+  const page = await context.newPage();
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  let requests = 0, mode = 'fresh', releasePending = null, pendingSeen = null;
+  const freshCatalog = {
+    ...fixture, rates:{...fixture.rates,clean:620},
+    products:fixture.products.map(product => product.id === 102 ? {...product,price:10500} : product)
+  };
+  const quoteAmount = async kind => Number((await page.locator('#hpl-result .hpl-result-totals [data-price-kind="' + kind + '"] strong').innerText()).replace(/[^\d,.-]/g,'').replace(',','.'));
+  await page.route('**/hpl-test-catalog', async route => {
+    requests++;
+    const responseMode = mode;
+    if (responseMode === 'pending') {
+      await new Promise(resolve => { releasePending = resolve; if (pendingSeen) pendingSeen(); });
+    }
+    if (responseMode === 'failure') { await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Temporarily unavailable'})}); return; }
+    const data = responseMode === 'sold-out' ? {...freshCatalog,products:freshCatalog.products.map(product => ({...product,quantity:0}))} : freshCatalog;
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+  });
+  try {
+    await page.goto(address,{waitUntil:'networkidle'});
+    await page.locator('#hpl-next-top').waitFor({state:'visible'});
+    await assertNoPrices(page, 'new step one');
+    await assertUnconfirmed(page, 'new quote');
+    assert(!/FELICE\s*·\s*(?:КОМПАКТ-ПЛИТА\s*)?HPL\s*12\s*ММ/i.test(await page.locator('#felice-hpl').textContent()), 'removed eyebrow remains in the editor');
+    // The disabled result button is not the only guard: an old/restored DOM
+    // control must also fail to navigate without explicit calculation.
+    await page.locator('#hpl-step-list [data-goto="5"]').evaluate(button => { button.disabled = false; button.click(); });
+    assert(await page.locator('[data-step-panel="1"]').isVisible(), 'result shortcut bypassed Calculate');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    assert(await page.locator('[data-step-panel="3"]').isVisible(), 'processing without a decor must lead to material selection');
+    assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').count(), 0, 'first feasible decor was silently selected');
+    assert(await page.locator('#hpl-next-top').isDisabled() && await page.locator('#hpl-next').isDisabled(), 'both material-step next controls must wait for a selection');
+    await assertNoPrices(page, 'unselected material cards');
+    await page.locator('#hpl-step-list [data-goto="2"]').click();
+    await assertNoPrices(page, 'new dimensions step');
+    await page.locator('#hpl-next-top').click();
+    await chooseDecor(page, 'Тестовый дуб');
+    assert((await page.locator('#hpl-material-list [aria-pressed="true"]').innerText()).includes('₽'), 'chosen material price is missing');
+    for (const card of await page.locator('#hpl-material-list [aria-pressed="false"]').all()) {
+      assert(!(await card.innerText()).includes('₽'), 'another decor reveals its price before selection');
+    }
+    assert.equal(await page.locator('#hpl-summary [data-price-kind="material"]').count(), 1);
+    assert.equal(await page.locator('#hpl-summary [data-price-kind="processing"],#hpl-summary [data-price-kind="total"]').count(), 0);
+    await assertUnconfirmed(page, 'chosen decor before Calculate');
+    const legacyChoice = await page.evaluate(() => JSON.parse(localStorage.getItem('felice_hpl_inputs_v2_' + location.hostname + '_0')));
+    assert.equal(legacyChoice.materialChosen,true,'an explicit decor click must be marked for future restores');
+    delete legacyChoice.materialChosen;
+    // Install the legacy snapshot in the next document: pagehide correctly
+    // saves the live current state, so overwriting storage before reload alone
+    // would not actually test migration from an old automatically chosen decor.
+    await page.addInitScript(saved => {
+      if (!sessionStorage.getItem('hpl_legacy_choice_migration_tested')) {
+        sessionStorage.setItem('hpl_legacy_choice_migration_tested','1');
+        localStorage.setItem('felice_hpl_inputs_v2_' + location.hostname + '_0',JSON.stringify(saved));
+      }
+    }, legacyChoice);
+    await page.reload({waitUntil:'networkidle'});
+    await assertNoPrices(page, 'legacy saved automatic decor');
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').count(),0,'0.2.4 automatic selection was restored as an explicit customer choice');
+    await assertNoPrices(page, 'legacy automatic decor requires a click');
+    await chooseDecor(page, 'Тестовый дуб');
+    // Prices must also disappear when returning to the earlier steps with a
+    // selected decor; hiding only the initial default state is insufficient.
+    await page.locator('#hpl-step-list [data-goto="1"]').click();
+    await assertNoPrices(page, 'step one with a chosen decor');
+    await page.locator('#hpl-next-top').click();
+    await assertNoPrices(page, 'step two with a chosen decor');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    await page.locator('.hpl-extra-works summary').click();
+    assert(!(await page.locator('[data-step-panel="4"]').innerText()).includes('₽'), 'processing controls or expanded extras reveal rates');
+    assert.equal(await page.locator('#hpl-next-top').innerText(), 'Рассчитать');
+    assert.equal(await page.locator('#hpl-next').innerText(), 'Рассчитать');
+    await page.locator('#hpl-op-hobCutouts').fill('1');
+    await assertUnconfirmed(page, 'processing selection');
+    assert.equal(requests, 0, 'editing previews must not fetch or approve a final quote');
+    await calculateQuote(page);
+    assert.equal(requests, 1, 'Calculate must refresh the catalog and processing rates');
+    assert.equal(await quoteAmount('material'),10500,'Calculate used an old material price');
+    assert.equal(await quoteAmount('processing'),9637.92,'Calculate used an old processing rate');
+    assert.equal(await quoteAmount('total'),20137.92,'the final material/work split does not sum to the total');
+    assert.equal(await page.locator('#hpl-result [data-action="print"]').count(), 1);
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    assert.equal(await page.locator('#hpl-summary [data-price-kind="processing"],#hpl-summary [data-price-kind="total"]').count(), 0, 'work totals leaked back onto the editing step');
+    await page.locator('#hpl-op-hobCutouts').fill('2');
+    await assertUnconfirmed(page, 'operation edit');
+    await calculateQuote(page, '#hpl-next');
+    await page.locator('#hpl-step-list [data-goto="2"]').click();
+    await page.locator('#hpl-dim-a').fill('2480');
+    await assertUnconfirmed(page, 'geometry edit');
+    await assertNoPrices(page, 'edited dimensions step');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    await calculateQuote(page);
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
+    await assertUnconfirmed(page, 'grain direction edit');
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await chooseDecor(page, 'Тестовый камень');
+    await assertUnconfirmed(page, 'material edit');
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
+    const beforeReload = requests;
+    await page.reload({waitUntil:'networkidle'});
+    await assertUnconfirmed(page, 'restored inputs');
+    await assertNoPrices(page, 'restored selected decor on step one');
+    assert.equal(requests,beforeReload,'reload must not silently approve a quote');
+    await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('#hpl-dim-a').inputValue(),'2480');
+    await assertNoPrices(page, 'restored selected decor on step two');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    assert.equal(await page.locator('#hpl-op-hobCutouts').inputValue(),'2');
+    await calculateQuote(page);
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    mode = 'failure';
+    await page.locator('#hpl-next-top').click();
+    await page.locator('#hpl-catalog-notice').filter({hasText:'Не удалось проверить актуальные цены и наличие'}).waitFor({state:'visible'});
+    await page.waitForFunction(() => !document.getElementById('hpl-next-top').disabled);
+    await assertUnconfirmed(page, 'catalog fetch failure');
+    assert(await page.locator('[data-step-panel="4"]').isVisible(), 'failed refresh opened the final result');
+    // A response for inputs that changed in flight must not approve the new
+    // values. Retrying explicitly after the response is safe and succeeds.
+    mode = 'pending';
+    const seen = new Promise(resolve => { pendingSeen = resolve; });
+    await page.locator('#hpl-next-top').click();
+    await seen;
+    await page.locator('#hpl-op-hobCutouts').fill('3');
+    releasePending(); releasePending = null;
+    await page.locator('#hpl-catalog-notice').filter({hasText:'Параметры изменились'}).waitFor({state:'visible'});
+    await page.waitForFunction(() => !document.getElementById('hpl-next-top').disabled);
+    await assertUnconfirmed(page, 'input changed during catalog request');
+    mode = 'fresh';
+    await calculateQuote(page);
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    mode = 'sold-out';
+    await page.locator('#hpl-next-top').click();
+    await page.locator('[data-step-panel="3"]').waitFor({state:'visible'});
+    await assertUnconfirmed(page, 'freshly sold-out material');
+    assert.equal(await page.locator('#hpl-material-list [aria-pressed="true"]').count(),0,'sold-out material was kept as a purchasable quote');
+    assert.deepEqual(errors,[]);
+    console.log('PASS price visibility: no early totals/rates, explicit decor, guarded result/print, fresh rates and stock on Calculate, all input edits invalidate, reload does not restore approval, failed/late fetches cannot retain or create a final quote');
+  } finally { if (releasePending) releasePending(); await context.close(); }
 }
 
 function verifyBrandedPdf(pdfPath) {
@@ -443,6 +626,7 @@ function verifyBrandedPdf(pdfPath) {
   for (const [index,text] of textPages.entries()) {
     assert.equal((text.match(/292-78-80/g) || []).length,1,'company phone must appear once on page ' + (index + 1));
     assert(!text.includes('Другие варианты для ваших размеров'),'recommendations must not contaminate the printed selected estimate');
+    assert(!/FELICE\s*·\s*(?:КОМПАКТ-ПЛИТА\s*)?HPL\s*12\s*ММ/i.test(text), 'removed strapline remains on printed page ' + (index + 1));
     const ppm = cp.execFileSync('pdftoppm',['-f',String(index+1),'-l',String(index+1),'-r','36','-singlefile',pdfPath]);
     const header = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.subarray(0,100).toString('ascii'));
     assert(header,'cannot decode the rasterized PDF header');
@@ -492,7 +676,10 @@ async function printRegression(browser,address,dir) {
       localStorage.setItem('felice_hpl_inputs_v2_'+location.hostname+'_0',JSON.stringify({schema:2,shape:'custom',grainMode:'free',customParts:Array.from({length:20},(_,i)=>({id:'T'+(i+1),length:'1000',width:'600',angle:0}))}));
     });
     await page.goto(address,{waitUntil:'networkidle'});
-    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await chooseDecor(page);
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
     assert.equal(await page.locator('#hpl-entered-dimensions tbody tr').count(),20);
     await page.evaluate(() => {window.hplTestPrintCalls=0;window.print=()=>{window.hplTestPrintCalls++;};});
     await page.locator('#hpl-result [data-action="print"]').click();
@@ -551,9 +738,10 @@ async function main() {
     await page.locator('#hpl-dim-depthA').blur();
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
+    await chooseDecor(page);
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="4"] [data-finish="clean"]').click();
-    await page.locator('#hpl-next').click();
+    await calculateQuote(page, '#hpl-next');
     await page.locator('[data-step-panel="5"]').waitFor({state:'visible'});
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     const resultText = (await page.locator('[data-step-panel="5"]').innerText()).replace(/\s/g, '');
@@ -569,7 +757,7 @@ async function main() {
     assert(await page.locator('[data-step-panel="4"]').isVisible(), 'unsupported hole tariff must stop full quote');
     assert((await page.locator('#hpl-work-errors').innerText()).includes('нет тарифа'));
     await page.locator('#hpl-hole-H1-diameter').fill('35');
-    await page.locator('#hpl-next').click();
+    await calculateQuote(page, '#hpl-next');
     const serviceText = (await page.locator('#hpl-result').innerText()).replace(/\s/g, '');
     assert(serviceText.includes('18980,32') || serviceText.includes('18980.32'), 'sink + glue + hob cutout + hob groove + two holes must be billed separately once');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2), false, 'desktop horizontal overflow');
@@ -577,7 +765,10 @@ async function main() {
     const desktop = await page.screenshot({path:path.join(dir,'desktop.jpg'), type:'jpeg', quality:55});
     await page.setViewportSize({width:390,height:844});
     await page.reload({waitUntil:'networkidle'});
-    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    await assertUnconfirmed(page, 'mobile reload');
+    await assertNoPrices(page, 'restored dimensions on step one');
+    await page.locator('#hpl-step-list [data-goto="4"]').click();
+    await calculateQuote(page);
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2), false, 'mobile horizontal overflow');
     const mobile = await page.screenshot({path:path.join(dir,'mobile.jpg'), type:'jpeg', quality:55});
@@ -586,7 +777,8 @@ async function main() {
     const emptyText = await page.locator('#felice-hpl').innerText();
     assert(emptyText.includes('Нет доступных материалов для расчёта'), 'empty catalog explanation must be visible from the first step');
     assert(!/Итого\s*0[,.]00/.test(emptyText), 'empty catalog must not quote free countertop');
-    assert.equal((await page.locator('#hpl-summary .hpl-summary-total strong').innerText()).trim(), '—', 'empty catalogue total must be unavailable');
+    assert.equal(await page.locator('#hpl-summary .hpl-summary-total').count(), 0, 'empty catalogue must not display a total');
+    await assertUnconfirmed(page, 'empty catalogue');
     await page.locator('#hpl-step-list [data-goto="3"]').click();
     assert.equal(await page.locator('#hpl-material-list [data-option-id]').count(), 0, 'empty catalogue must not show purchasable fixtures');
     assert((await page.locator('#hpl-material-list').innerText()).includes('Нет доступных материалов'));
@@ -597,9 +789,11 @@ async function main() {
     await page.locator('#hpl-catalog-notice').filter({hasText:'Цены и наличие обновлены'}).waitFor({state:'visible'});
     assert(await page.locator('#hpl-catalog-availability').isVisible(), 'empty reason must remain visible after a successful empty refresh');
     assert.equal(await page.locator('#hpl-material-list [data-option-id]').count(), 0, 'empty refresh must not inject full-catalog products');
-    assert.equal((await page.locator('#hpl-summary .hpl-summary-total strong').innerText()).trim(), '—');
+    assert.equal(await page.locator('#hpl-summary .hpl-summary-total').count(), 0);
+    await assertNoPrices(page, 'empty catalogue after refresh');
     assert.deepEqual(errors, [], 'browser JavaScript errors');
     console.log('PASS desktop/mobile quiz, blank perimeter price, sink/hob/tap/dispenser wiring, unsupported hole tariff, SVG, persistence, no contact gate, visible empty-catalog reason, empty catalogue refresh, no overflow, no JS errors');
+    await priceVisibilityRegression(browser,address);
     await separateDepthRegression(browser,address);
     await alternativesRegression(browser,address);
     await printRegression(browser,address,dir);

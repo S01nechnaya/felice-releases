@@ -3,7 +3,6 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
     private function libraries() {
         require_once DIR_SYSTEM.'library/felice_countertop/config.php';
         require_once DIR_SYSTEM.'library/felice_countertop/catalog.php';
-        require_once DIR_SYSTEM.'library/felice_countertop/updater.php';
         require_once DIR_SYSTEM.'library/felice_countertop/placement.php';
     }
 
@@ -32,14 +31,29 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             'user_token='.$this->session->data['user_token'], true), ENT_QUOTES, 'UTF-8');
     }
 
-    private function updater() {
-        $this->libraries();
-        $storage = defined('DIR_STORAGE') ? DIR_STORAGE : DIR_SYSTEM.'storage/';
-        return new FeliceCountertopUpdater(array(
-            'admin' => DIR_APPLICATION,
-            'catalog' => defined('DIR_CATALOG') ? DIR_CATALOG : dirname(rtrim(DIR_APPLICATION, '/\\')).'/catalog/',
-            'system' => DIR_SYSTEM
-        ), $storage);
+    private function installerUrl() {
+        return html_entity_decode($this->url->link('marketplace/installer',
+            'user_token='.$this->session->data['user_token'], true), ENT_QUOTES, 'UTF-8').'#felice-site-updates';
+    }
+
+    /** Old bookmarks and the one-time 0.2.4 installation return to the site update centre. */
+    private function redirectUpdates() {
+        try {
+            $this->token();
+            if (!$this->user->hasPermission('access', 'marketplace/installer')) {
+                throw new RuntimeException('Недостаточно прав для установки дополнений.');
+            }
+            $this->session->data['felice_site_flash'] = array(
+                'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : '',
+                'error' => isset($this->session->data['felice_hpl_error']) ? $this->session->data['felice_hpl_error'] : ''
+            );
+            unset($this->session->data['felice_hpl_success'], $this->session->data['felice_hpl_error'],
+                $this->session->data['felice_hpl_update_feedback'], $this->session->data['felice_hpl_update']);
+            $this->response->redirect($this->installerUrl());
+        } catch (Throwable $e) {
+            $this->response->addHeader('HTTP/1.1 403 Forbidden');
+            $this->response->setOutput(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
+        }
     }
 
     private function savedSettings() {
@@ -99,6 +113,10 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
 
     public function index() {
         $this->libraries();
+        if (!empty($this->session->data['felice_hpl_update_feedback'])) {
+            $this->redirectUpdates();
+            return;
+        }
         try {
             $this->authorize('access', false);
         } catch (Throwable $e) {
@@ -159,8 +177,13 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         $data = array(
             'heading_title' => $this->language->get('heading_title'), 'version' => FeliceCountertopConfig::VERSION,
             'status' => $status, 'rates' => array(), 'override_rows' => array(), 'error_warning' => $error,
-            'action' => $this->url(), 'check_url' => $this->url('checkUpdate'),
-            'install_url' => $this->url('installUpdate'), 'rollback_url' => $this->url('rollbackUpdate'),
+            'action' => $this->url(), 'can_modify' => $this->user->hasPermission('modify', 'extension/module/felice_countertop'),
+            'price_preview_url' => $this->url('previewPriceList'),
+            'price_apply_url' => $this->url('applyPriceList'),
+            'price_cancel_url' => $this->url('cancelPriceList'),
+            'price_template_url' => $this->url('priceTemplate'),
+            'price_preview' => isset($this->session->data['felice_hpl_price_preview']) ? $this->session->data['felice_hpl_price_preview'] : null,
+            'price_last_import' => isset($all['module_felice_countertop_price_import']) ? $all['module_felice_countertop_price_import'] : null,
             'search_url' => html_entity_decode($this->url('search'), ENT_QUOTES, 'UTF-8'),
             'cancel' => html_entity_decode($this->url->link('marketplace/extension', 'user_token='.$this->session->data['user_token'].'&type=module', true), ENT_QUOTES, 'UTF-8'),
             'editor_url' => (defined('HTTPS_CATALOG') ? HTTPS_CATALOG : HTTP_CATALOG).'index.php?route=extension/module/felice_countertop',
@@ -168,18 +191,12 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             'placement_message' => $placement['message'], 'placement_valid' => !empty($placement['id']),
             'category_url' => !empty($placement['id']) ? (defined('HTTPS_CATALOG') ? HTTPS_CATALOG : HTTP_CATALOG)
                 .'index.php?route=product/category&path='.(int)$placement['id'] : '',
-            'feed_url' => FeliceCountertopUpdater::FEED, 'backup' => $this->updater()->status(),
-            'update' => isset($this->session->data['felice_hpl_update']) ? $this->session->data['felice_hpl_update'] : null,
-            'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : '',
-            'update_feedback' => !empty($this->session->data['felice_hpl_update_feedback'])
+            'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : ''
         );
         if (isset($this->session->data['felice_hpl_error'])) {
             $data['error_warning'] = $this->session->data['felice_hpl_error'];
         }
         unset($this->session->data['felice_hpl_error'], $this->session->data['felice_hpl_success'], $this->session->data['felice_hpl_update_feedback']);
-        if (is_array($data['update'])) {
-            $data['update']['available'] = isset($data['update']['version']) && version_compare($data['update']['version'], FeliceCountertopConfig::VERSION, '>');
-        }
         foreach (FeliceCountertopConfig::rateDefinitions() as $key => $definition) {
             $data['rates'][] = array('key' => $key, 'label' => $definition[0], 'unit' => $definition[1], 'value' => $cfg['rates'][$key]);
         }
@@ -187,7 +204,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             $data['override_rows'][] = array_merge(array('product_id' => $id, 'length' => '', 'width' => '', 'decorKey' => '',
                 'decorName' => '', 'finish' => '', 'directional' => '', 'enabled' => ''), $row);
         }
-        $data['bootstrap_json'] = json_encode(array('searchUrl' => $data['search_url']),
+        $data['bootstrap_json'] = json_encode(array('searchUrl' => $data['search_url'], 'installerUrl' => $this->installerUrl()),
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
         $data['breadcrumbs'] = array(
             array('text' => 'Главная', 'href' => html_entity_decode($this->url->link('common/dashboard', 'user_token='.$this->session->data['user_token'], true), ENT_QUOTES, 'UTF-8')),
@@ -230,52 +247,115 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         }
     }
 
-    public function checkUpdate() {
-        try {
-            $this->authorize();
-            $feed = $this->updater()->check();
-            $this->session->data['felice_hpl_update'] = $feed;
-            $this->session->data['felice_hpl_success'] = $feed['available'] ? 'Найден выпуск '.$feed['version'].'.' : 'Установлена актуальная или более новая версия.';
-        } catch (Throwable $e) {
-            $this->session->data['felice_hpl_error'] = $e->getMessage();
+    /** Compatibility routes never update from the calculator settings. */
+    public function checkUpdate() { $this->redirectUpdates(); }
+    public function installUpdate() { $this->redirectUpdates(); }
+    public function rollbackUpdate() { $this->redirectUpdates(); }
+
+    private function ratesHash($rates) {
+        ksort($rates);
+        foreach ($rates as $key => $value) {
+            $rates[$key] = number_format((float)$value, 2, '.', '');
         }
-        $this->session->data['felice_hpl_update_feedback'] = true;
-        $this->response->redirect($this->url().'#felice-hpl-updates');
+        return hash('sha256', json_encode($rates));
     }
 
-    public function installUpdate() {
+    public function priceTemplate() {
         try {
-            $this->authorize();
-            $version = isset($this->request->post['expected_version']) ? $this->request->post['expected_version'] : null;
-            $sha = isset($this->request->post['expected_sha256']) ? $this->request->post['expected_sha256'] : null;
-            $result = $this->updater()->install($version, $sha);
-            $this->session->data['felice_hpl_success'] = 'Установлена версия '.$result['to'].'. Тарифы и настройки сохранены.';
-            unset($this->session->data['felice_hpl_update']);
+            $this->libraries();
+            $this->authorize('access', false);
+            require_once DIR_SYSTEM.'library/felice_countertop/price_import.php';
+            $all = $this->savedSettings();
+            $cfg = FeliceCountertopConfig::load(isset($all[FeliceCountertopConfig::SETTINGS_KEY]) ? $all[FeliceCountertopConfig::SETTINGS_KEY] : null);
+            $this->response->addHeader('Content-Type: text/csv; charset=utf-8');
+            $this->response->addHeader('Content-Disposition: attachment; filename="felice_hpl_processing_prices.csv"');
+            $this->response->addHeader('Cache-Control: private, no-store');
+            $this->response->setOutput(FeliceCountertopPriceImport::templateCsv($cfg['rates']));
         } catch (Throwable $e) {
-            $this->session->data['felice_hpl_error'] = $e->getMessage();
+            $this->response->addHeader('HTTP/1.1 403 Forbidden');
+            $this->response->setOutput(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
         }
-        $this->session->data['felice_hpl_update_feedback'] = true;
-        $this->response->redirect($this->url().'#felice-hpl-updates');
     }
 
-    public function rollbackUpdate() {
+    public function previewPriceList() {
         try {
+            $this->libraries();
             $this->authorize();
-            $id = isset($this->request->post['backup_id']) ? $this->request->post['backup_id'] : null;
-            $result = $this->updater()->rollback($id);
-            if (isset($result['from']) && version_compare($result['from'], '0.2.1', '<')) {
-                // The old controller has no category hooks. Remove them only after a successful file rollback.
-                $this->removeEvents();
-            } elseif (isset($result['from']) && version_compare($result['from'], '0.2.3', '<')) {
-                // Versions 0.2.1/0.2.2 retain their category hooks but have no admin entry handler.
-                $this->removeEvents(FeliceCountertopPlacement::adminEvents());
+            unset($this->session->data['felice_hpl_price_preview']);
+            $file = isset($this->request->files['price_file']) ? $this->request->files['price_file'] : null;
+            if (!is_array($file) || !isset($file['error'], $file['tmp_name'], $file['name'])
+                || (int)$file['error'] !== UPLOAD_ERR_OK || !is_string($file['tmp_name'])
+                || !is_string($file['name']) || !is_uploaded_file($file['tmp_name'])) {
+                throw new RuntimeException('Не удалось получить прайс. Выберите PDF и проверьте допустимый размер загрузки на сервере.');
             }
-            $this->session->data['felice_hpl_success'] = 'Восстановлены файлы версии '.$result['from'].'. Тарифы и настройки сохранены.';
+            if (filesize($file['tmp_name']) < 1 || filesize($file['tmp_name']) > 2097152) {
+                throw new RuntimeException('Размер прайса должен быть не больше 2 МБ.');
+            }
+            require_once DIR_SYSTEM.'library/felice_countertop/price_import.php';
+            $all = $this->savedSettings();
+            $cfg = FeliceCountertopConfig::load(isset($all[FeliceCountertopConfig::SETTINGS_KEY]) ? $all[FeliceCountertopConfig::SETTINGS_KEY] : null);
+            $filename = basename(str_replace('\\', '/', $file['name']));
+            $filename = preg_replace('/[\x00-\x1f\x7f]/', '', $filename);
+            $filename = preg_match('//u', $filename) ? (function_exists('mb_strcut') ? mb_strcut($filename, 0, 240, 'UTF-8') : $filename) : 'price.pdf';
+            $preview = FeliceCountertopPriceImport::preview($file['tmp_name'], $filename, $cfg['rates']);
+            $this->session->data['felice_hpl_price_preview'] = array(
+                'token' => bin2hex(random_bytes(24)), 'created' => time(), 'filename' => $filename,
+                'base_hash' => $this->ratesHash($cfg['rates']), 'result' => $preview
+            );
         } catch (Throwable $e) {
             $this->session->data['felice_hpl_error'] = $e->getMessage();
         }
-        $this->session->data['felice_hpl_update_feedback'] = true;
-        $this->response->redirect($this->url().'#felice-hpl-updates');
+        $this->response->redirect($this->url().'#felice-hpl-price-import');
+    }
+
+    public function applyPriceList() {
+        try {
+            $this->libraries();
+            $this->authorize();
+            $preview = isset($this->session->data['felice_hpl_price_preview']) ? $this->session->data['felice_hpl_price_preview'] : null;
+            $token = isset($this->request->post['preview_token']) ? $this->request->post['preview_token'] : null;
+            if (!is_array($preview) || !isset($preview['token'], $preview['created'], $preview['base_hash'], $preview['result'])
+                || !is_string($token) || !hash_equals($preview['token'], $token)
+                || $preview['created'] < time() - 1800 || $preview['created'] > time()
+                || empty($preview['result']['ok']) || empty($preview['result']['rates'])
+                || !is_array($preview['result']['rates'])) {
+                throw new RuntimeException('Предварительный просмотр недействителен или устарел. Загрузите прайс заново.');
+            }
+            $all = $this->savedSettings();
+            $cfg = FeliceCountertopConfig::load(isset($all[FeliceCountertopConfig::SETTINGS_KEY]) ? $all[FeliceCountertopConfig::SETTINGS_KEY] : null);
+            if (!hash_equals($preview['base_hash'], $this->ratesHash($cfg['rates']))) {
+                throw new RuntimeException('После загрузки прайса тарифы были изменены. Загрузите файл заново, чтобы сравнить с актуальными ценами.');
+            }
+            foreach ($preview['result']['rates'] as $key => $value) {
+                if (!array_key_exists($key, $cfg['rates'])) {
+                    throw new RuntimeException('В прайсе есть неизвестная услуга. Загрузите файл заново.');
+                }
+                $cfg['rates'][$key] = $value;
+            }
+            $all[FeliceCountertopConfig::SETTINGS_KEY] = FeliceCountertopConfig::normalize($cfg);
+            $all['module_felice_countertop_price_import'] = array(
+                'filename' => $preview['filename'], 'date' => date('d.m.Y H:i'),
+                'operations' => count($preview['result']['rates'])
+            );
+            // Only confirmed tariff changes are merged into freshly read settings.
+            $this->model_setting_setting->editSetting('module_felice_countertop', $all, 0);
+            unset($this->session->data['felice_hpl_price_preview']);
+            $this->session->data['felice_hpl_success'] = 'Прайс применён: '.count($preview['result']['rates']).' услуг. Новые расчёты используют эти тарифы.';
+        } catch (Throwable $e) {
+            $this->session->data['felice_hpl_error'] = $e->getMessage();
+        }
+        $this->response->redirect($this->url().'#felice-hpl-price-import');
+    }
+
+    public function cancelPriceList() {
+        try {
+            $this->authorize();
+            unset($this->session->data['felice_hpl_price_preview']);
+            $this->session->data['felice_hpl_success'] = 'Загрузка прайса отменена. Тарифы сохранены без изменений.';
+        } catch (Throwable $e) {
+            $this->session->data['felice_hpl_error'] = $e->getMessage();
+        }
+        $this->response->redirect($this->url().'#felice-hpl-price-import');
     }
 
     /** Called by OpenCart's native extension installation lifecycle. */
@@ -310,7 +390,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             && !$this->user->hasPermission('modify', 'extension/module/felice_countertop')) {
             throw new RuntimeException('Недостаточно прав для удаления модуля.');
         }
-        $this->removeEvents();
+        $this->removeEvents(FeliceCountertopPlacement::categoryEvents());
+        // The shared site update centre remains available in the native installer.
         // Keep module data for reinstallation; no product or order data is touched.
     }
 }

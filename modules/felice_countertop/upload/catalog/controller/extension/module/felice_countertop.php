@@ -14,7 +14,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
 
     private function busy() {
         $storage = defined('DIR_STORAGE') ? DIR_STORAGE : DIR_SYSTEM.'storage/';
-        return is_file(rtrim($storage, '/\\').'/felice_countertop_updates/busy.json');
+        return is_file(rtrim($storage, '/\\').'/felice_countertop_updates/busy.json')
+            || is_file(rtrim($storage, '/\\').'/felice_site_updates/busy.json');
     }
 
     private function placement() {

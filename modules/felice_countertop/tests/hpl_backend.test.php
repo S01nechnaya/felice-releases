@@ -54,7 +54,7 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual($cfg['rates']['sinkCutout'] + $cfg['rates']['sinkGlue'], 6900);
     hplEqual($cfg['rates']['hobGroove'], 2900);
     hplEqual($cfg['rates']['hobCutout'], 2900);
-    hplEqual(FeliceCountertopConfig::VERSION, '0.2.4');
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.5');
 });
 hplTest('Saved tariffs merge without being reset', function() {
     $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250)));
@@ -574,16 +574,19 @@ hplTest('Native save retains old data and saves only module settings',function()
     hplEqual($after['module_felice_countertop_extra'],'keep');
     hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],499.5);
 });
-hplTest('Update HTTP actions require POST, correct token and modify permission',function() {
-    foreach(array('method','token','permission') as $case) {
-        list($controller,$r)=hplAdmin();
-        if($case==='method')$r->data['request']->server['REQUEST_METHOD']='GET';
-        if($case==='token')$r->data['request']->get['user_token']='wrong';
-        if($case==='permission')$r->data['user']->modify=false;
-        $controller->installUpdate();
-        hplAssert(!empty($r->data['session']->data['felice_hpl_error']));
-        hplEqual($r->data['model_setting_setting']->saved,array());
+hplTest('Calculator update bookmarks redirect to the shared installer without mutations',function() {
+    foreach(array('checkUpdate','installUpdate','rollbackUpdate') as $action) {
+        list($controller,$r)=hplAdmin(array('module_felice_countertop_extra'=>'keep'));
+        $r->data['request']->server['REQUEST_METHOD']='GET';
+        $r->data['user']->modify=false;
+        $controller->$action();
+        hplAssert(strpos($r->data['response']->location,'marketplace/installer')!==false);
+        hplAssert(strpos($r->data['response']->location,'#felice-site-updates')!==false);
+        hplEqual($r->data['model_setting_setting']->saved,array('module_felice_countertop_extra'=>'keep'));
+        hplEqual($r->data['model_setting_event']->mutations,array());
     }
+    list($controller,$r)=hplAdmin();$r->data['request']->get['user_token']='wrong';$controller->installUpdate();
+    hplEqual($r->data['response']->location,'');hplAssert($r->data['response']->output!=='');
 });
 hplTest('Native install registers the two category hooks and the native installer entry',function() {
     list($controller,$r)=hplAdmin();$controller->install();
@@ -622,14 +625,83 @@ hplTest('Read-only or expired admin session cannot mutate module events',functio
         $controller->index();hplEqual($r->data['model_setting_event']->mutations,array());
     }
 });
-hplTest('Native uninstall removes module hooks and preserves saved tariffs and other events',function() {
+hplTest('Calculator uninstall keeps the shared installer hook and saved tariffs',function() {
     $saved=array('module_felice_countertop_status'=>1,'module_felice_countertop_hpl'=>array('rates'=>array('rough'=>477)), 'module_felice_countertop_category_id'=>87);
     list($controller,$r)=hplAdmin($saved);$controller->install();
     $events=$r->data['model_setting_event'];
     $other=array('code'=>'unrelated','trigger'=>'catalog/view/*/before','action'=>'other','status'=>1,'sort_order'=>0);
     $events->events[]=$other;$before=$r->data['model_setting_setting']->saved;
-    $controller->uninstall();hplEqual($events->events,array($other));
+    $installer=array_values(array_filter($events->events,function($event) { return $event['code']==='felice_hpl_installer_entry'; }));
+    $controller->uninstall();hplEqual($events->events,array_merge($installer,array($other)));
     hplEqual($r->data['model_setting_setting']->saved,$before);
+});
+
+function hplPricePreview($cfg, $rates) {
+    $old=$cfg['rates'];ksort($old);
+    foreach($old as $key=>$value) $old[$key]=number_format((float)$value,2,'.','');
+    return array('token'=>'preview-secret','created'=>time(),'filename'=>'prices.pdf',
+        'base_hash'=>hash('sha256',json_encode($old)),
+        'result'=>array('ok'=>true,'rates'=>$rates,'rows'=>array()));
+}
+hplTest('Confirmed PDF tariffs update only matched rates and preserve all other module settings',function() {
+    $cfg=FeliceCountertopConfig::load(array('rates'=>array('rough'=>477,'sinkGlue'=>4250),
+        'overrides'=>array(101=>array('length'=>3050,'width'=>650))));
+    $saved=array('module_felice_countertop_hpl'=>$cfg,'module_felice_countertop_status'=>0,
+        'module_felice_countertop_category_id'=>87,'module_felice_countertop_data'=>array('legacy'=>'keep'));
+    list($controller,$r)=hplAdmin($saved);
+    $r->data['session']->data['felice_hpl_price_preview']=hplPricePreview($cfg,array('rough'=>510,'chamfer'=>275));
+    $r->data['request']->post=array('preview_token'=>'preview-secret','rates'=>array('rough'=>'1'));
+    $controller->applyPriceList();$after=$r->data['model_setting_setting']->saved;
+    hplEqual($after['module_felice_countertop_hpl']['rates']['rough'],510.0);
+    hplEqual($after['module_felice_countertop_hpl']['rates']['chamfer'],275.0);
+    hplEqual($after['module_felice_countertop_hpl']['rates']['sinkGlue'],4250.0);
+    hplEqual($after['module_felice_countertop_hpl']['overrides'],$cfg['overrides']);
+    foreach(array('module_felice_countertop_status','module_felice_countertop_category_id','module_felice_countertop_data') as $key) hplEqual($after[$key],$saved[$key]);
+    hplEqual($after['module_felice_countertop_price_import']['operations'],2);
+    hplAssert(!isset($r->data['session']->data['felice_hpl_price_preview']));
+    $controller->applyPriceList();hplEqual($r->data['model_setting_setting']->saved,$after,'Preview cannot be applied twice');
+});
+hplTest('Price import refuses expired preview, CSRF, read-only, GET, malformed or changed rates',function() {
+    foreach(array('expired','token','previewtoken','readonly','get','invalid','unknown','ambiguous','changed') as $case) {
+        $cfg=FeliceCountertopConfig::defaults();$saved=array('module_felice_countertop_hpl'=>$cfg);
+        list($controller,$r)=hplAdmin($saved);
+        $r->data['session']->data['felice_hpl_price_preview']=hplPricePreview($cfg,array('rough'=>510));
+        $preview=&$r->data['session']->data['felice_hpl_price_preview'];
+        $r->data['request']->post=array('preview_token'=>'preview-secret');
+        if($case==='expired') $preview['created']=time()-1801;
+        if($case==='token') $r->data['request']->get['user_token']='wrong';
+        if($case==='previewtoken') $r->data['request']->post['preview_token']='wrong';
+        if($case==='readonly') $r->data['user']->modify=false;
+        if($case==='get') $r->data['request']->server['REQUEST_METHOD']='GET';
+        if($case==='invalid') $preview['result']['rates']['rough']=-100;
+        if($case==='unknown') $preview['result']['rates']['other']=100;
+        if($case==='ambiguous') $preview['result']['ok']=false;
+        if($case==='changed') $r->data['model_setting_setting']->saved['module_felice_countertop_hpl']['rates']['rough']=999;
+        $before=$r->data['model_setting_setting']->saved;
+        $controller->applyPriceList();hplEqual($r->data['model_setting_setting']->saved,$before,$case);
+        hplAssert(!empty($r->data['session']->data['felice_hpl_error']),$case.' must report an error');
+        unset($preview);
+    }
+});
+hplTest('Cancelling an import and rejecting a forged upload preserve tariffs',function() {
+    $cfg=FeliceCountertopConfig::defaults();$saved=array('module_felice_countertop_hpl'=>$cfg);
+    list($controller,$r)=hplAdmin($saved);
+    $r->data['session']->data['felice_hpl_price_preview']=hplPricePreview($cfg,array('rough'=>510));
+    $controller->cancelPriceList();hplEqual($r->data['model_setting_setting']->saved,$saved);
+    hplAssert(!isset($r->data['session']->data['felice_hpl_price_preview']));
+    $r->data['request']->files=array('price_file'=>array('error'=>0,'name'=>'prices.pdf','tmp_name'=>__FILE__));
+    $controller->previewPriceList();hplEqual($r->data['model_setting_setting']->saved,$saved);
+    hplAssert(!isset($r->data['session']->data['felice_hpl_price_preview']));
+    hplAssert(!empty($r->data['session']->data['felice_hpl_error']));
+});
+hplTest('Module settings contain PDF upload but no software update controls',function() {
+    list($controller,$r)=hplAdmin();$r->data['request']->server['REQUEST_METHOD']='GET';$controller->index();
+    $data=json_decode($r->data['response']->output,true);
+    hplAssert(isset($data['price_preview_url'],$data['price_apply_url'],$data['price_cancel_url']));
+    foreach(array('check_url','install_url','rollback_url','feed_url','backup','update') as $key) hplAssert(!array_key_exists($key,$data));
+    $twig=file_get_contents(dirname(__DIR__).'/upload/admin/view/template/extension/module/felice_countertop.twig');
+    hplAssert(strpos($twig,'id="felice-hpl-updates"')===false);
+    hplAssert(strpos($twig,'application/pdf')!==false);
 });
 
 function hplRemoveTree($path) {

@@ -1,4 +1,4 @@
-/* FELICE HPL admin 0.2.0 */
+/* FELICE HPL admin 0.2.5 */
 (function () {
   'use strict';
   function ready() {
@@ -7,6 +7,10 @@
     if (!root || !node) return;
     var boot;
     try { boot = JSON.parse(node.textContent); } catch (e) { return; }
+    if (window.location.hash === '#felice-hpl-updates' && boot.installerUrl) {
+      window.location.replace(boot.installerUrl);
+      return;
+    }
     var body = document.querySelector('#hpl-overrides tbody');
     var rows = Array.prototype.slice.call(body.querySelectorAll('tr[data-row]'));
     var next = rows.reduce(function (n, row) { return Math.max(n, Number(row.getAttribute('data-row')) + 1); }, 0);

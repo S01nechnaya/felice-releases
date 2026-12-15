@@ -11,10 +11,49 @@
     <ul class="breadcrumb">{% for breadcrumb in breadcrumbs %}<li><a href="{{ breadcrumb.href|e }}">{{ breadcrumb.text|e }}</a></li>{% endfor %}</ul>
   </div></div>
   <div class="container-fluid" id="felice-hpl-admin">
-    {% if not update_feedback %}
-      {% if error_warning %}<div class="alert alert-danger" role="alert">{{ error_warning|e }}</div>{% endif %}
-      {% if success %}<div class="alert alert-success" role="status">{{ success|e }}</div>{% endif %}
-    {% endif %}
+    {% if error_warning %}<div class="alert alert-danger" role="alert">{{ error_warning|e }}</div>{% endif %}
+    {% if success %}<div class="alert alert-success" role="status">{{ success|e }}</div>{% endif %}
+    <div class="panel panel-default" id="felice-hpl-price-import">
+      <div class="panel-heading"><h3 class="panel-title">Прайс обработки</h3></div>
+      <div class="panel-body">
+        <p>Загрузите PDF с ценами на обработку компакт-плит. Сначала проверьте распознанные услуги и тарифы, затем нажмите «Применить прайс». До этого действующие цены сохраняются.</p>
+        <p class="help-block">Для расчёта используются тарифы на толщину 12 мм. Цена фаски указывается за одну сторону — калькулятор начисляет её с двух сторон. Стоимость материала и наличие берутся из каталога магазина.</p>
+        {% if price_last_import %}<p>Последняя загрузка: <strong>{{ price_last_import.filename|e }}</strong>, {{ price_last_import.date|e }} · услуг: {{ price_last_import.operations|e }}.</p>{% endif %}
+        <form action="{{ price_preview_url|e }}" method="post" enctype="multipart/form-data" id="hpl-price-upload">
+          <div class="form-group">
+            <label for="hpl-price-file">Файл прайса</label>
+            <input id="hpl-price-file" name="price_file" type="file" accept=".pdf,.csv,application/pdf" required{% if not can_modify %} disabled{% endif %}>
+            <p class="help-block">PDF с текстом, до 2 МБ. Также поддерживается CSV. Для PDF-скана без текста потребуется текстовая версия прайса.</p>
+          </div>
+          <button type="submit" class="btn btn-default"{% if not can_modify %} disabled{% endif %}><i class="fa fa-upload"></i> Загрузить и проверить</button>
+          <a href="{{ price_template_url|e }}" class="btn btn-link">Скачать CSV с текущими тарифами</a>
+        </form>
+        {% if price_preview %}
+          <hr>
+          <h4>Проверка прайса: {{ price_preview.filename|e }}</h4>
+          {% for message in price_preview.result.errors %}<div class="alert alert-danger" role="alert">{{ message|e }}</div>{% endfor %}
+          {% for message in price_preview.result.warnings %}<div class="alert alert-warning">{{ message|e }}</div>{% endfor %}
+          {% if price_preview.result.rows %}
+            <div class="table-responsive"><table class="table table-bordered table-condensed" id="hpl-price-preview">
+              <thead><tr><th>Услуга</th><th>Единица</th><th>Сейчас</th><th>В прайсе</th></tr></thead>
+              <tbody>{% for row in price_preview.result.rows %}
+                <tr{% if row.changed %} class="info"{% endif %}><td>{{ row.label|e }}{% if row.source %}<div class="help-block" style="font-size:12px;margin:4px 0 0">{{ row.source|e }}</div>{% endif %}</td><td>{{ row.unit|e }}</td><td>{{ row.old|e }}</td><td><strong>{{ row.new|e }}</strong></td></tr>
+              {% endfor %}</tbody>
+            </table></div>
+            <p class="help-block">Отсутствующие в файле услуги сохранят текущую цену. Предварительный просмотр действует 30 минут. При неоднозначных строках применение блокируется.</p>
+          {% endif %}
+          {% if price_preview.result.ok %}
+            <form action="{{ price_apply_url|e }}" method="post" style="display:inline-block;margin-right:8px">
+              <input type="hidden" name="preview_token" value="{{ price_preview.token|e }}">
+              <button type="submit" class="btn btn-primary"{% if not can_modify %} disabled{% endif %}><i class="fa fa-check"></i> Применить прайс</button>
+            </form>
+          {% endif %}
+          <form action="{{ price_cancel_url|e }}" method="post" style="display:inline-block">
+            <button type="submit" class="btn btn-default"{% if not can_modify %} disabled{% endif %}>Отменить загрузку</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
     <form action="{{ action|e }}" method="post" id="felice-hpl-settings">
       <div class="panel panel-default">
         <div class="panel-heading"><h3 class="panel-title">Размещение в категории</h3></div>
@@ -39,7 +78,7 @@
         </div>
       </div>
       <div class="panel panel-default">
-        <div class="panel-heading"><h3 class="panel-title">Стоимость работ</h3></div>
+        <div class="panel-heading"><h3 class="panel-title">Стоимость работ · ручное редактирование</h3></div>
         <div class="panel-body">
           <p>Чистовая обработка складывается из её тарифа и двух фасок. Черновая и чистовая обработка одного периметра одновременно не начисляются. Вырез и приклейка мойки — отдельные работы. Вырез и паз под варочную панель выбираются и оплачиваются отдельно.</p>
           <div class="row">{% for rate in rates %}
@@ -90,41 +129,7 @@
       </div>
       <input type="hidden" name="hpl_form_complete" value="1">
     </form>
-    <div class="panel panel-default" id="felice-hpl-updates">
-      <div class="panel-heading"><h3 class="panel-title">Обновления через GitHub</h3></div>
-      <div class="panel-body">
-        {% if update_feedback %}
-          {% if error_warning %}<div class="alert alert-danger" role="alert">{{ error_warning|e }}</div>{% endif %}
-          {% if success %}<div class="alert alert-success" role="status">{{ success|e }}</div>{% endif %}
-        {% endif %}
-        <p>Установлена версия <strong>{{ version|e }}</strong>. Выпуски загружаются из <a href="https://github.com/S01nechnaya/felice-releases" target="_blank" rel="noopener">FELICE releases</a>.</p>
-        <form action="{{ check_url|e }}" method="post">
-          <button type="submit" class="btn btn-default"><i class="fa fa-refresh"></i> Проверить обновления</button>
-        </form>
-        {% if update %}
-          <hr>
-          <p>Версия в каталоге: <strong>{{ update.version|e }}</strong>.</p>
-          {% if update.notes %}<pre style="white-space:pre-wrap">{{ update.notes|e }}</pre>{% endif %}
-          {% if update.available %}
-            <form action="{{ install_url|e }}" method="post" data-hpl-confirm="Установить выбранное обновление модуля? Сначала будет создана резервная копия файлов.">
-              <input type="hidden" name="expected_version" value="{{ update.version|e }}">
-              <input type="hidden" name="expected_sha256" value="{{ update.sha256|e }}">
-              <button type="submit" class="btn btn-primary"><i class="fa fa-download"></i> Скачать и установить {{ update.version|e }}</button>
-            </form>
-          {% endif %}
-        {% endif %}
-        {% if backup and (backup.state == 'installed' or backup.state == 'installing' or backup.state == 'failed') %}
-          <hr>
-          <p>Последняя копия: версия {{ backup.from|e }}, перед установкой {{ backup.to|e }}.</p>
-          {% if backup.state != 'installed' %}<div class="alert alert-warning">Предыдущее обновление не завершено. Восстановите последнюю копию файлов.</div>{% endif %}
-          <form action="{{ rollback_url|e }}" method="post" data-hpl-confirm="Восстановить файлы из последней копии? Тарифы и настройки сохранятся.">
-            <input type="hidden" name="backup_id" value="{{ backup.id|e }}">
-            <button type="submit" class="btn btn-warning"><i class="fa fa-undo"></i> Восстановить предыдущую версию</button>
-          </form>
-        {% endif %}
-        <p class="help-block" style="margin-top:16px">Перед установкой проверяются совместимость, состав пакета и SHA-256. Обновляются только файлы калькулятора, тарифы и настройки сохраняются. SHA-256 проверяет соответствие пакета доверенному каталогу GitHub и не является цифровой подписью.</p>
-      </div>
-    </div>
+
   </div>
 </div>
 <script id="felice-hpl-admin-bootstrap" type="application/json">{{ bootstrap_json|raw }}</script>

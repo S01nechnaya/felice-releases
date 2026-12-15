@@ -46,7 +46,7 @@ function entryPrepare() {
     foreach (array(DIR_APPLICATION, DIR_CATALOG, DIR_SYSTEM, DIR_STORAGE, DIR_LOGS, DIR_MODIFICATION) as $directory) {
         if (!is_dir($directory)) mkdir($directory, 0700, true);
     }
-    foreach (array('admin_entry.php', 'placement.php', 'config.php', 'catalog.php', 'updater.php') as $file) {
+    foreach (array('admin_entry.php', 'site_admin.php', 'site_updater.php', 'placement.php', 'config.php', 'catalog.php', 'updater.php') as $file) {
         entryWrite(DIR_SYSTEM.'library/felice_countertop/'.$file, file_get_contents($root.'/upload/system/library/felice_countertop/'.$file));
     }
     foreach (array('controller/extension/module/felice_countertop.php', 'view/template/extension/module/felice_countertop.twig') as $file) {
@@ -78,6 +78,7 @@ class HplEntryUser {
     public function __construct() {
         $this->permissions = array(
             'access:marketplace/installer' => true,
+            'modify:marketplace/installer' => true,
             'access:extension/module/felice_countertop' => true,
             'modify:marketplace/modification' => true
         );
@@ -207,6 +208,7 @@ function entryRegistry($options = array()) {
     if (array_key_exists('installed', $options) && !$options['installed']) $r->data['model_setting_extension']->installed = array('other_module');
     if (array_key_exists('moduleAccess', $options)) $r->data['user']->permissions['access:extension/module/felice_countertop'] = $options['moduleAccess'];
     if (array_key_exists('installerAccess', $options)) $r->data['user']->permissions['access:marketplace/installer'] = $options['installerAccess'];
+    if (array_key_exists('installerModify', $options)) $r->data['user']->permissions['modify:marketplace/installer'] = $options['installerModify'];
     return $r;
 }
 function entryAssertReadOnly($r, $beforeSession, $beforeSettings, $beforePermissions) {

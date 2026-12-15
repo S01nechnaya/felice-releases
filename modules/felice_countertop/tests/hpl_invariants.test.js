@@ -54,7 +54,7 @@ function verify(result, catalog) {
   }
 }
 
-const catalog = {version: '0.2.4', currency: 'RUB', products: [
+const catalog = {version: '0.2.5', currency: 'RUB', products: [
   {id: 101, name: 'TEST wide', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 3050, width: 1320, thickness: 12, quantity: 3, price: 20000, directional: true},
   {id: 102, name: 'TEST narrow', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 3050, width: 650, thickness: 12, quantity: 3, price: 10200, directional: true},
   {id: 103, name: 'TEST long', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 4200, width: 650, thickness: 12, quantity: 2, price: 13500, directional: true},
