@@ -21,10 +21,10 @@ function categoryTest($name,$callback) {
     catch(Throwable $e) { $failed[]=array('test'=>$name,'error'=>$e->getMessage());echo 'FAIL '.$name.': '.$e->getMessage()."\n"; }
 }
 class HplCategoryDb {
-    public $responses=array();public $queries=array();public $productReads=0;
+    public $responses=array();public $queries=array();public $productReads=0;public $failProductReads=false;
     public function query($sql) {
         $this->queries[]=$sql;
-        if(strpos($sql,'FROM oc_product p ')!==false) { $this->productReads++;return (object)array('rows'=>array()); }
+        if(strpos($sql,'FROM oc_product p ')!==false) { $this->productReads++;if($this->failProductReads) throw new RuntimeException('Product source unavailable');return (object)array('rows'=>array()); }
         return (object)array('rows'=>$this->responses ? array_shift($this->responses) : array());
     }
 }
@@ -127,6 +127,34 @@ categoryTest('Standalone editor shares the exact stylesheet URL and enables prin
     categoryEqual($r->data['document']->styles,array(array('href'=>'catalog/view/javascript/felice_countertop/style.css?v='.FeliceCountertopConfig::VERSION,'rel'=>'stylesheet','media'=>'all')));
     categoryEqual(count($r->data['document']->scripts),2);
     categoryEqual($r->data['db']->productReads,1);
+});
+categoryTest('Standalone, embedded and refreshed catalogs share current branding',function() {
+    $expected=array('name'=>'ФЕЛИЧЕ ПРО', 'logo'=>'https://felice.test/image/catalog/Logo/felice.svg',
+        'telephone'=>'+7 (347) 292-78-80', 'website'=>'https://felice.test/');
+    foreach(array('index','fragment','catalog') as $method) {
+        list($controller,$r)=categoryController();
+        $r->data['config']->data+=array('config_name'=>'ФЕЛИЧЕ ПРО', 'config_ssl'=>'https://felice.test/',
+            'config_logo'=>'catalog/Logo/felice.svg', 'config_telephone'=>'+7 (347) 292-78-80');
+        $controller->$method();
+        if($method==='catalog') {
+            $catalog=json_decode($r->data['response']->output,true);
+        } else {
+            $boot=json_decode($r->data['load']->views[0]['data']['bootstrap_json'],true);
+            $catalog=$boot['catalog'];
+            categoryEqual($boot['branding'],$expected);
+        }
+        categoryEqual($catalog['branding'],$expected);
+        categoryEqual($r->data['db']->productReads,1,'Branding must not fetch a second catalog');
+        categoryEqual($r->data['log']->messages,array());
+    }
+});
+categoryTest('Catalog failure keeps printable store branding without presenting stale stock',function() {
+    list($controller,$r)=categoryController();$r->data['db']->failProductReads=true;
+    $controller->catalog();$catalog=json_decode($r->data['response']->output,true);
+    categoryEqual($catalog['products'],array());
+    categoryEqual($catalog['branding']['telephone'],'+7 (347) 292-78-80');
+    categoryEqual($catalog['branding']['logo'],'https://felice.ru/image/catalog/Logo/logo_felice_pro_white_site.svg');
+    categoryEqual(count($catalog['warnings']),1);categoryEqual(count($r->data['log']->messages),1);
 });
 categoryTest('View event preserves native template, products, filter and existing modules',function() {
     list($controller,$r)=categoryController();$route='prostore/template/product/category';$code='native template source';

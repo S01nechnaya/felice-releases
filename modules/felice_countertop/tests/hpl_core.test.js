@@ -10,7 +10,7 @@ function product(overrides = {}) {
     thickness: 12, quantity: 10, price: 10000, directional: true}, overrides);
 }
 function catalog(products, extra = {}) {
-  return Object.assign({version: '0.2.0', currency: 'RUB', products,
+  return Object.assign({version: '0.2.4', currency: 'RUB', products,
     settings: {kerf: 2, allowance: 2, maxParts: 20}}, extra);
 }
 function project(parts, extra = {}) {
@@ -95,7 +95,7 @@ function checkLayouts(report, stock) {
 }
 
 test('UMD API and version; finished dimensions get 2 mm on every side', () => {
-  assert.equal(core.VERSION, '0.2.0');
+  assert.equal(core.VERSION, '0.2.4');
   const data = catalog([product({length: 2004, width: 604, quantity: 1})]);
   const r = core.calculate(project([{length: 2000, width: 600}]), data);
   assert.equal(r.parts[0].blankLength, 2004);
@@ -252,11 +252,33 @@ test('clean and rough are alternatives; mixed finishing uses each correct perime
   assert.equal(r.works.lines.find(l => l.code === 'chamfer_top').quantity, 3.216);
 });
 
-test('sink glue and cutout are separate; hob charges only the specified groove', () => {
+test('sink glue and cutout are separate; legacy hob groove does not add a cutout', () => {
   const p = project([{}], {operations: {sinkCutouts: 1, sinkGlue: 1, hobGrooves: 1}});
   const r = core.calculate(p, catalog([product()]));
   equalMoney(r.works.total, 3.216 * 1020 + 2900 + 4000 + 2900);
   assert.deepEqual(r.works.lines.filter(l => /hob/.test(l.code)).map(l => [l.code, l.amount]), [['hob_groove', 2900]]);
+});
+
+test('hob cutout and groove are independent services with independent quantities and rates', () => {
+  const data = catalog([product()]);
+  const base = core.calculate(project([{}]), data);
+  const onlyCut = core.calculate(project([{}], {operations: {hobCutouts: 2}}), data);
+  equalMoney(onlyCut.works.total - base.works.total, 5800);
+  assert.deepEqual(onlyCut.works.lines.filter(l => /hob/.test(l.code)).map(l => [l.code, l.quantity, l.amount]),
+    [['hob_cutout', 2, 5800]]);
+  const both = core.calculate(project([{}], {operations: {hobCutouts: 2, hobGrooves: 1}}),
+    catalog([product()], {rates: {hobCutout: 3100.25, hobGroove: 2800.50}}));
+  equalMoney(both.works.total - base.works.total, 9001);
+  assert.deepEqual(both.works.lines.filter(l => /hob/.test(l.code)).map(l => [l.code, l.quantity, l.amount]),
+    [['hob_cutout', 2, 6200.50], ['hob_groove', 1, 2800.50]]);
+  assert.deepEqual(both.parts, base.parts, 'Services do not change purchased material geometry');
+  assert.deepEqual(option(both).purchases, option(base).purchases);
+  for (const hobCutouts of [-1, 0.5, 1001, '', null, 'invalid']) {
+    const invalid = core.calculate(project([{}], {operations: {hobCutouts}}), data);
+    assert.equal(invalid.ok, false, 'Invalid cutout quantity ' + hobCutouts);
+    assert.ok(invalid.errors.some(e => /Вырезы под варочную панель/.test(e)));
+    assert.equal(invalid.options.length, 0);
+  }
 });
 
 test('joints add a finished-joint fee, never parts or sheets', () => {
@@ -304,6 +326,76 @@ test('L/U wall dimensions remove corner overlap and generate correct joint count
   assert.equal(core.validateProject(u).ok, true);
   const area = u.parts.reduce((n, p) => n + p.length * p.width, 0);
   assert.equal(area, 3000 * 600 + (2000 - 600) * 600 + (1800 - 600) * 600);
+});
+
+test('different L depths change both sheet feasibility and processing perimeter', () => {
+  const p = core.preset('l', {a: 2400, b: 1800, depthA: 650, depthB: 450});
+  assert.deepEqual(p.parts.map(v => [v.length, v.width, v.x, v.y, v.angle]),
+    [[2400, 650, 0, 0, 0], [1150, 450, 0, 650, 90]]);
+  const data = catalog([
+    product({id: 1, length: 2404, width: 654, quantity: 1, price: 20000, directional: false}),
+    product({id: 2, length: 1154, width: 454, quantity: 1, price: 8000, directional: false})
+  ]);
+  const r = core.calculate(p, data);
+  assert.equal(r.works.perimeterM, 9.332);
+  equalMoney(r.works.total, 9.332 * 1020 + 2800);
+  assert.deepEqual(r.parts.map(v => [v.blankLength, v.blankWidth]), [[2404, 654], [1154, 454]]);
+  assert.equal(option(r).sheetCount, 2);
+  equalMoney(option(r).materialTotal, 28000);
+  checkLayouts(r, data);
+});
+
+test('different U depths preserve external dimensions and avoid repeated corner areas', () => {
+  const p = core.preset('u', {a: 2800, b: 2100, c: 1750, depthA: 700, depthB: 500, depthC: 650});
+  assert.deepEqual(p.parts.map(v => [v.length, v.width, v.x, v.y, v.angle]),
+    [[2800, 700, 0, 0, 0], [1400, 500, 0, 700, 90], [1050, 650, 2150, 700, 90]]);
+  assert.equal(p.parts[1].y + p.parts[1].length, 2100, 'Left outer side stays B');
+  assert.equal(p.parts[2].y + p.parts[2].length, 1750, 'Right outer side stays C');
+  assert.equal(p.parts[2].x + p.parts[2].width, 2800, 'Right edge stays at A');
+  assert.equal(core.validateProject(p).ok, true);
+  assert.equal(p.parts.reduce((n, v) => n + v.length * v.width, 0), 2800 * 700 + 1400 * 500 + 1050 * 650);
+  const data = catalog([product({length: 4000, width: 2000, quantity: 2})]);
+  const r = core.calculate(p, data);
+  assert.equal(r.works.perimeterM, 14.248);
+  equalMoney(r.works.total, 14.248 * 1020 + 2 * 2800);
+  assert.ok(r.options.length);
+  checkLayouts(r, data);
+});
+
+test('per-side depths keep old projects and defaults while never masking invalid inputs', () => {
+  const legacy = {a: 3000, b: 2000, c: 1800, depth: 650};
+  const individual = {a: 3000, b: 2000, c: 1800, depthA: 650, depthB: 650, depthC: 650};
+  for (const shape of ['straight', 'l', 'u', 'island']) {
+    assert.deepEqual(core.preset(shape, legacy), core.preset(shape, individual));
+  }
+  assert.equal(core.preset('straight').parts[0].width, 600);
+  assert.equal(core.preset('island').parts[0].width, 900);
+  assert.equal(core.preset('l').operations.hobCutouts, 0);
+  const mixed = core.preset('u', {a: 3000, b: 2000, c: 1800, depth: 700, depthA: 650, depthC: 500});
+  assert.deepEqual(mixed.parts.map(v => [v.length, v.width]), [[3000, 650], [1350, 700], [1150, 500]]);
+  assert.equal(mixed.parts[2].x, 2500);
+  for (const [shape, key] of [['straight', 'depthA'], ['l', 'depthA'], ['l', 'depthB'],
+    ['u', 'depthA'], ['u', 'depthB'], ['u', 'depthC']]) {
+    for (const value of [0, -1, '', null, undefined, 'invalid', NaN, Infinity]) {
+      assert.equal(core.validateProject(core.preset(shape, Object.assign({}, legacy, {[key]: value}))).ok,
+        false, shape + '.' + key + '=' + value);
+    }
+  }
+});
+
+test('preset depths cannot cross arms, close the U opening, or exceed the external side', () => {
+  const tooWide = core.validateProject(core.preset('l', {a: 700, b: 1800, depthA: 400, depthB: 701}));
+  assert.equal(tooWide.ok, false);
+  assert.ok(tooWide.errors.some(e => /глубина B.*стороны A/.test(e)));
+  assert.equal(core.validateProject(core.preset('l', {a: 700, b: 1800, depthA: 400, depthB: 700})).ok, true);
+  for (const a of [1099, 1100]) {
+    const closed = core.validateProject(core.preset('u', {a, b: 1800, c: 1700, depthA: 600, depthB: 500, depthC: 600}));
+    assert.equal(closed.ok, false);
+    assert.ok(closed.errors.some(e => /суммы глубин B и C/.test(e)));
+  }
+  assert.equal(core.validateProject(core.preset('u', {a: 1101, b: 1800, c: 1700, depthA: 600, depthB: 500, depthC: 600})).ok, true);
+  assert.equal(core.validateProject(core.preset('l', {a: 2400, b: 650, depthA: 650, depthB: 400})).ok, false);
+  assert.equal(core.validateProject(core.preset('u', {a: 2400, b: 1800, c: 649, depthA: 650, depthB: 400, depthC: 500})).ok, false);
 });
 
 test('overlapping assembled details and more than 20 expanded parts are rejected', () => {

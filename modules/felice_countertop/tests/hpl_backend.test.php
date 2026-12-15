@@ -53,12 +53,15 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual($cfg['rates']['clean'] + 2 * $cfg['rates']['chamfer'], 1020);
     hplEqual($cfg['rates']['sinkCutout'] + $cfg['rates']['sinkGlue'], 6900);
     hplEqual($cfg['rates']['hobGroove'], 2900);
+    hplEqual($cfg['rates']['hobCutout'], 2900);
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.4');
 });
 hplTest('Saved tariffs merge without being reset', function() {
     $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250)));
     hplEqual($cfg['rates']['rough'], 450.0);
     hplEqual($cfg['rates']['sinkGlue'], 4250.0);
     hplEqual($cfg['rates']['holeSmall'], 200);
+    hplEqual($cfg['rates']['hobCutout'], 2900, 'New separate hob cutout gets its default when upgrading old saved settings');
 });
 hplTest('Tariff and geometry validation rejects invalid numbers', function() {
     foreach (array(-1, 'NaN', 'Infinity', array(1), 1000001) as $bad) {
@@ -123,7 +126,7 @@ hplTest('Stock and price exclusions do not create free or unavailable sheets', f
         $p = hplProduct($azulFull); $p['price'] = $price;
         hplEqual(FeliceCountertopCatalog::metadata($p), null);
     }
-    foreach (array(0, -2, 0.5) as $stock) {
+    foreach (array(0, -2, 0.5, INF, NAN, 'not a number', null) as $stock) {
         $p = hplProduct($azulFull); $p['quantity'] = $stock;
         hplEqual(FeliceCountertopCatalog::metadata($p), null);
     }
@@ -131,6 +134,24 @@ hplTest('Stock and price exclusions do not create free or unavailable sheets', f
     hplEqual(FeliceCountertopCatalog::metadata($p)['quantity'], 1);
     hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull), array(), array('enabled'=>false)), null);
     hplEqual(FeliceCountertopCatalog::metadata(hplProduct($azulFull, 'Другой производитель')), null);
+});
+hplTest('Promotion metadata requires a native special and a real rounded reduction', function() use ($azulFull) {
+    $p = hplProduct($azulFull);
+    $m = FeliceCountertopCatalog::metadata($p);
+    hplEqual($m['originalPrice'], $m['price']);
+    hplEqual($m['isSpecial'], false);
+    $p['originalPrice'] = 25000;
+    hplEqual(FeliceCountertopCatalog::metadata($p)['isSpecial'], false, 'A low selling price alone is not a promotion');
+    $p['isSpecial'] = true;
+    hplEqual(FeliceCountertopCatalog::metadata($p)['isSpecial'], true);
+    $p['originalPrice'] = 20000.004;
+    hplEqual(FeliceCountertopCatalog::metadata($p)['isSpecial'], false, 'Rounded-equal prices must not claim a discount');
+    foreach (array(0, -1, INF, NAN, null) as $original) {
+        $p['originalPrice'] = $original;
+        $m = FeliceCountertopCatalog::metadata($p);
+        hplEqual($m['originalPrice'], $m['price']);
+        hplEqual($m['isSpecial'], false);
+    }
 });
 hplTest('Attribute dimensions convert declared units, override only selected fields', function() use ($azulFull) {
     $attributes = array(array('attribute'=>array(
@@ -197,14 +218,67 @@ function hplRegistry($product) {
     $r->data['url'] = new HplTestUrl();
     return $r;
 }
+hplTest('Print branding follows current store settings and encodes native image paths', function() {
+    $config = new HplTestConfig();
+    $config->data = array('config_name'=>'<b>ФЕЛИЧЕ ПРО</b>', 'config_ssl'=>'https://shop.example/shop/',
+        'config_url'=>'http://shop.example/shop/', 'config_logo'=>'catalog/Logo/Felice logo.svg',
+        'config_telephone'=>'+7 (347) 292-78-80');
+    hplEqual(FeliceCountertopCatalog::branding($config), array('name'=>'ФЕЛИЧЕ ПРО',
+        'logo'=>'https://shop.example/shop/image/catalog/Logo/Felice%20logo.svg',
+        'telephone'=>'+7 (347) 292-78-80', 'website'=>'https://shop.example/shop/'));
+    $config->data['config_logo'] = 'https://cdn.example/felice.svg?revision=2';
+    hplEqual(FeliceCountertopCatalog::branding($config)['logo'], 'https://cdn.example/felice.svg?revision=2');
+    $config->data['config_ssl'] = 'javascript:alert(1)';
+    hplEqual(FeliceCountertopCatalog::branding($config)['website'], 'http://shop.example/shop/');
+});
+hplTest('Missing branding uses the observed Felice logo and phone, invalid schemes cannot become print images', function() {
+    $config = new HplTestConfig();
+    $fallback = FeliceCountertopCatalog::branding($config);
+    hplEqual($fallback, array('name'=>'ФЕЛИЧЕ ПРО', 'logo'=>'https://felice.ru/image/catalog/Logo/logo_felice_pro_white_site.svg',
+        'telephone'=>'+7 (347) 292-78-80', 'website'=>'https://felice.ru/'));
+    foreach (array('javascript:alert(1)', 'data:image/svg+xml,test', '../logo.svg', 'catalog/../logo.svg',
+        '//evil.example/logo.svg', 'https://user:pass@evil.example/logo.svg', "catalog/\\logo.svg", "catalog/\x00logo.svg", array('logo')) as $bad) {
+        $config->data['config_logo'] = $bad;
+        hplEqual(FeliceCountertopCatalog::branding($config)['logo'], $fallback['logo']);
+    }
+});
 hplTest('Native special price, tax and RUB conversion are used', function() use ($azulFull) {
     $p = hplProduct($azulFull); $p['price'] = 100; $p['special'] = 80;
     $r = hplRegistry($p);
     $out = (new FeliceCountertopCatalog($r))->build(FeliceCountertopConfig::defaults());
     hplEqual(count($out['products']), 1);
     hplEqual($out['products'][0]['price'], 9600.0);
+    hplEqual($out['products'][0]['originalPrice'], 12000.0);
+    hplEqual($out['products'][0]['isSpecial'], true);
+    hplEqual($out['branding']['telephone'], '+7 (347) 292-78-80');
     hplEqual($out['currency'], 'RUB');
     hplAssert(strpos($r->data['db']->lastSql, 'p.quantity>=1') !== false);
+});
+hplTest('Inactive or non-discount specials do not produce promotion labels', function() use ($azulFull) {
+    foreach (array(false, null, 100, 120) as $special) {
+        $p = hplProduct($azulFull); $p['price'] = 100; $p['special'] = $special;
+        $r = hplRegistry($p);
+        $m = (new FeliceCountertopCatalog($r))->build(array())['products'][0];
+        hplEqual($m['price'], $special === 120 ? 14400.0 : 12000.0);
+        hplEqual($m['originalPrice'], 12000.0);
+        hplEqual($m['isSpecial'], false);
+    }
+});
+hplTest('Invalid or free native specials are excluded instead of silently quoting the regular price', function() use ($azulFull) {
+    foreach (array(0, -1, INF, NAN, 'invalid', '') as $special) {
+        $p = hplProduct($azulFull); $p['special'] = $special;
+        hplEqual((new FeliceCountertopCatalog(hplRegistry($p)))->build(array())['products'], array());
+    }
+});
+hplTest('Availability is read again for each calculation catalog and promotions never resurrect stock', function() use ($azulFull) {
+    $p = hplProduct($azulFull); $p['special'] = 10000; $p['quantity'] = 1;
+    $r = hplRegistry($p);
+    $adapter = new FeliceCountertopCatalog($r);
+    hplEqual(count($adapter->build(array())['products']), 1);
+    $r->data['model_catalog_product']->products[101]['quantity'] = 0;
+    hplEqual($adapter->build(array())['products'], array());
+    $r->data['model_catalog_product']->products[101]['quantity'] = 0.9;
+    hplEqual($adapter->build(array())['products'], array());
 });
 hplTest('Guest price restriction and required product options are respected', function() use ($azulFull) {
     $r = hplRegistry(hplProduct($azulFull));

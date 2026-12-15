@@ -284,6 +284,40 @@
 .felice-hpl .hpl-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
 #felice-hpl-printout { display: none; }
 
+/* Both ends of a long step remain actionable without scrolling through the catalog. */
+.felice-hpl .hpl-quiz-nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.felice-hpl .hpl-quiz-nav .hpl-muted { margin: 0 0 0 auto; font-size: 12px; }
+.felice-hpl .hpl-top-nav { margin: 0 0 18px; padding: 14px; border: 1px solid var(--hpl-border); border-radius: 12px; background: var(--hpl-paper); }
+.felice-hpl .hpl-dimension-part { border: 1px solid var(--hpl-border); border-radius: 12px; padding: 16px; background: var(--hpl-paper); margin-bottom: 14px; }
+.felice-hpl .hpl-dimension-part > h3 { font-size: 14px; margin-bottom: 13px; }
+.felice-hpl .hpl-alternative-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.felice-hpl .hpl-alternative-card { display: flex; flex-direction: column; min-width: 0; gap: 11px; border: 1px solid var(--hpl-border); border-radius: 12px; padding: 18px; background: #fff; }
+.felice-hpl .hpl-alternative-card h3, .felice-hpl .hpl-alternative-card h4 { font-size: 15px; line-height: 1.5; margin: 0; color: var(--hpl-ink); overflow-wrap: anywhere; }
+.felice-hpl .hpl-alternative-card p { color: var(--hpl-muted); font-size: 12px; }
+.felice-hpl .hpl-alternative-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.felice-hpl .hpl-alternative-heading > div:last-child { min-width: 0; }
+.felice-hpl .hpl-alternative-heading .hpl-result-image { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 7px; }
+.felice-hpl .hpl-alternative-card .hpl-button { margin-top: auto; width: 100%; }
+.felice-hpl .hpl-alternative-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.felice-hpl .hpl-alternative-badges > span, .felice-hpl .hpl-promotion-badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 4px 7px; border-radius: 5px; color: var(--hpl-navy); background: var(--hpl-navy-soft); }
+.felice-hpl .hpl-alternative-badges .hpl-promotion-badge { color: #b12232; background: var(--hpl-red-soft); }
+.felice-hpl .hpl-alternative-card .hpl-alternative-price { color: var(--hpl-ink); font-size: 15px; font-weight: 700; }
+.felice-hpl .hpl-alternative-card .hpl-alternative-saving { color: #326343; font-size: 12px; font-weight: 600; }
+.felice-hpl .hpl-alternative-card .hpl-alternative-saving.is-more-expensive { color: var(--hpl-muted); }
+.felice-hpl .hpl-alternative-card .hpl-alternative-stock { font-size: 11px; color: var(--hpl-muted); }
+@media (max-width: 575px) {
+  .felice-hpl .hpl-top-nav { padding: 11px; gap: 8px; }
+  .felice-hpl .hpl-quiz-nav .hpl-button { padding: 10px 12px; min-height: 42px; font-size: 11px; }
+  .felice-hpl .hpl-quiz-nav .hpl-muted { font-size: 10px; }
+  .felice-hpl .hpl-alternative-grid { grid-template-columns: minmax(0, 1fr); }
+  .felice-hpl .hpl-dimension-part { padding: 13px; }
+}
+@container felice-hpl (max-width: 520px) {
+  .felice-hpl .hpl-quiz-nav .hpl-button { padding: 10px 12px; min-height: 42px; font-size: 11px; }
+  .felice-hpl .hpl-quiz-nav .hpl-muted { font-size: 10px; }
+  .felice-hpl .hpl-alternative-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Navy typography and actions, red selection accents and large, calm cards. */
 .felice-hpl .hpl-hero { background: #f7f8fb; border-color: var(--hpl-border); border-radius: 18px; padding: 30px 32px; }
 .felice-hpl .hpl-hero #hpl-main-title { margin-top: 10px; font-size: clamp(27px, 3vw, 39px); line-height: 1.18; letter-spacing: -.035em; color: var(--hpl-ink); }
@@ -553,12 +587,19 @@
 }
 
 @media print {
-  @page { margin: 13mm; size: A4; }
+  @page felice-hpl-estimate { margin: 32mm 13mm 14mm; size: A4; }
   body.felice-hpl-print { margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; }
   body.felice-hpl-print > *:not(#felice-hpl-printout) { display: none !important; }
   body.felice-hpl-print #felice-hpl-printout { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; color: #233753 !important; font-size: 11px; }
-  #felice-hpl-printout { container-type: normal; }
+  #felice-hpl-printout { container-type: normal; page: felice-hpl-estimate; }
   #felice-hpl-printout * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #felice-hpl-printout .hpl-print-header { position: fixed; top: -23mm; left: 0; right: 0; height: 19mm; display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-bottom: .3mm solid #dfe4ed; padding: 0 0 3mm; background: #fff; z-index: 1; }
+  #felice-hpl-printout .hpl-print-logo { display: block; width: 48mm; height: 16mm; max-width: 48mm; object-fit: contain; padding: 2mm 3mm; background: #2c3e50; border-radius: 1mm; }
+  #felice-hpl-printout .hpl-print-contacts { min-width: 0; text-align: right; color: #233753; font-size: 11px; line-height: 1.5; }
+  #felice-hpl-printout .hpl-print-contacts strong { display: block; font-size: 13px; }
+  #felice-hpl-printout .hpl-print-contacts > span { display: block; }
+  #felice-hpl-printout .hpl-print-contacts a { color: inherit; text-decoration: none; }
+  #felice-hpl-printout .hpl-print-contacts a::after { content: none !important; }
   #felice-hpl-printout h1 { font-size: 28px; margin: 8px 0; }
   #felice-hpl-printout .hpl-print-hide { display: none !important; }
   #felice-hpl-printout .hpl-result-material { margin-top: 20px; }

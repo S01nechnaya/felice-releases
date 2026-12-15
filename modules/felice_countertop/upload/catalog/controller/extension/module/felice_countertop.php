@@ -86,8 +86,15 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             $this->log->write('FELICE HPL catalog: '.$e->getMessage());
             return array('version' => FeliceCountertopConfig::VERSION, 'currency' => 'RUB', 'products' => array(),
                 'rates' => $configuration['rates'], 'settings' => $configuration['settings'],
+                'branding' => FeliceCountertopCatalog::branding($this->config),
                 'warnings' => array('Не удалось получить каталог столешниц. Повторите загрузку страницы.'));
         }
+    }
+
+    private function bootstrapJson($catalogUrl) {
+        $catalog = $this->catalogData();
+        return json_encode(array('catalog' => $catalog, 'catalog_url' => $catalogUrl, 'branding' => $catalog['branding']),
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
     }
 
     public function index() {
@@ -126,8 +133,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         $this->document->addScript('catalog/view/javascript/felice_countertop/core.js?v='.$version);
         $this->document->addScript('catalog/view/javascript/felice_countertop/editor.js?v='.$version);
         $data['catalog_url'] = html_entity_decode($this->url->link('extension/module/felice_countertop/catalog', '', true), ENT_QUOTES, 'UTF-8');
-        $data['bootstrap_json'] = json_encode(array('catalog' => $this->catalogData(), 'catalog_url' => $data['catalog_url']),
-            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
+        $data['bootstrap_json'] = $this->bootstrapJson($data['catalog_url']);
         $data['column_left'] = $this->load->controller('common/column_left');
         $data['column_right'] = $this->load->controller('common/column_right');
         $data['content_top'] = $this->load->controller('common/content_top');
@@ -174,8 +180,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         $catalogUrl = html_entity_decode($this->url->link('extension/module/felice_countertop/catalog', '', true), ENT_QUOTES, 'UTF-8');
         $data = array('category_entry' => false, 'embedded' => true, 'version' => $version,
             'heading_title' => 'Расчёт столешницы HPL 12 мм', 'catalog_url' => $catalogUrl,
-            'bootstrap_json' => json_encode(array('catalog' => $this->catalogData(), 'catalog_url' => $catalogUrl),
-                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE));
+            'bootstrap_json' => $this->bootstrapJson($catalogUrl));
         $result = array('html' => $this->load->view('extension/module/felice_countertop', $data),
             'assets' => array('styles' => array('catalog/view/javascript/felice_countertop/style.css?v='.$version),
                 'scripts' => array('catalog/view/javascript/felice_countertop/core.js?v='.$version,

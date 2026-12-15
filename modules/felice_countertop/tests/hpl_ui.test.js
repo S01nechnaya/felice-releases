@@ -9,7 +9,14 @@ const cp = require('node:child_process');
 let chromium;
 const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'frontend_fixture.json'), 'utf8'));
+fixture.branding = {name:'FELICE TEST',logo:'/hpl-test-logo.svg',telephone:'+7 (347) 292-78-80',website:'https://felice.ru'};
+fixture.rates = {rough:310,clean:520,chamfer:250,sinkCutout:2900,sinkGlue:4000,hobCutout:2900,hobGroove:2900,euroJoint:2800,rightJoint:1800,holeSmall:200,holeMedium:284,holeLarge:480,groove:380,bevel:612,milling:1004,water:2240};
 const emptyFixture = {...fixture, products: [], warnings: ['Тестовый каталог: подходящих материалов в наличии нет.']};
+let alternativeFixture = {...fixture, products:fixture.products.concat([
+  {id:301,name:'ТЕСТ Акционный лист',manufacturer:'Этерно',decorKey:'test-promo',decorName:'Тестовая акция',length:3050,width:1320,thickness:12,quantity:1,price:9000,originalPrice:15000,isSpecial:true,directional:false},
+  {id:302,name:'ТЕСТ Нет в наличии',manufacturer:'Этерно',decorKey:'test-empty',decorName:'Нулевой остаток',length:4200,width:1320,thickness:12,quantity:0,price:1,originalPrice:9000,isSpecial:true,directional:false},
+  {id:303,name:'ТЕСТ Слишком короткий',manufacturer:'Этерно',decorKey:'test-short',decorName:'Короткая акция',length:1800,width:600,thickness:12,quantity:9,price:1,originalPrice:9000,isSpecial:true,directional:false}
+])};
 const jsBase = '/catalog/view/javascript/felice_countertop/';
 const versionMatch = /const VERSION = '([0-9.]+)'/.exec(fs.readFileSync(path.join(root, 'upload/system/library/felice_countertop/config.php'), 'utf8'));
 assert(versionMatch, 'cannot read the packaged module version');
@@ -130,13 +137,20 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/hpl-test-catalog') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(fixture)); return; }
   if (url.pathname === '/hpl-test-catalog-empty') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(emptyFixture)); return; }
+  if (url.pathname === '/hpl-test-alternatives') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(alternativeFixture)); return; }
+  if (url.pathname === '/hpl-test-logo.svg') {
+    res.writeHead(200, {'Content-Type':'image/svg+xml'});
+    // Test artwork, not the production brand. Its distinctive red square lets
+    // PDF raster checks prove that the loaded image repeats on every page.
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="64" viewBox="0 0 240 64"><rect x="4" y="8" width="48" height="48" fill="#d72d3d"/><text x="60" y="38" fill="#ffffff" font-family="Arial" font-size="15">FELICE-TEST-LOGO</text></svg>'); return;
+  }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   try {
     if (url.pathname === '/index.php' && url.searchParams.get('route') === 'extension/module/felice_countertop/fragment') {
       res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(fragmentJson())); return;
     }
     res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : html(fixture));
+    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : url.pathname === '/alternatives' ? html(alternativeFixture, '/hpl-test-alternatives') : html(fixture));
   } catch (error) { pageErrors.push(error.message); res.end('Fixture failed: ' + error.message); }
 });
 
@@ -210,8 +224,8 @@ async function categoryRegression(browser, address, dir) {
 
     await page.locator('#hpl-next').click();
     await page.locator('#hpl-dim-a').fill('2000');
-    await page.locator('#hpl-dim-depth').fill('600');
-    await page.locator('#hpl-dim-depth').blur();
+    await page.locator('#hpl-dim-depthA').fill('600');
+    await page.locator('#hpl-dim-depthA').blur();
     await page.waitForFunction(() => /2\s*000/.test(document.getElementById('hpl-dimension-plan').textContent) && !document.getElementById('hpl-summary-status').textContent.includes('Пересчитываем'));
     await assertNoOverflow(page, 'expanded category desktop');
     const opened = await page.locator('#felice-hpl-category').screenshot({path:path.join(dir,'category-open.jpg'), type:'jpeg', quality:70});
@@ -222,7 +236,7 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('#hpl-next').click();
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     const before = {
-      length:await page.locator('#hpl-dim-a').inputValue(), depth:await page.locator('#hpl-dim-depth').inputValue(),
+      length:await page.locator('#hpl-dim-a').inputValue(), depth:await page.locator('#hpl-dim-depthA').inputValue(),
       step:await page.locator('#hpl-step-progress').innerText(), total:await page.locator('#hpl-summary .hpl-summary-total strong').innerText(),
       result:await page.locator('#hpl-result').innerText()
     };
@@ -232,6 +246,7 @@ async function categoryRegression(browser, address, dir) {
     // Only the native dialog is replaced; clone creation, print CSS and cleanup run unchanged.
     await page.evaluate(() => { window.hplTestPrintCalls = 0; window.print = () => { window.hplTestPrintCalls++; }; });
     await page.locator('#hpl-result [data-action="print"]').click();
+    await page.waitForFunction(() => window.hplTestPrintCalls === 1);
     assert.equal(await page.evaluate(() => window.hplTestPrintCalls), 1, 'print action did not reach the native dialog boundary');
     assert(await page.evaluate(() => document.getElementById('felice-hpl-printout').parentNode === document.body), 'print result remains trapped inside category ancestors');
     assert(await page.evaluate(() => {
@@ -255,7 +270,7 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('#felice-hpl-open').click();
     await page.locator('[data-step-panel="5"]').waitFor({state:'visible'});
     assert.equal(await page.locator('#hpl-dim-a').inputValue(), before.length, 'collapse lost length');
-    assert.equal(await page.locator('#hpl-dim-depth').inputValue(), before.depth, 'collapse lost depth');
+    assert.equal(await page.locator('#hpl-dim-depthA').inputValue(), before.depth, 'collapse lost depth');
     assert.equal(await page.locator('#hpl-step-progress').innerText(), before.step, 'collapse reset current step');
     assert.equal(await page.locator('#hpl-summary .hpl-summary-total strong').innerText(), before.total, 'collapse changed quote total');
     assert.equal(await page.locator('#hpl-result').innerText(), before.result, 'collapse changed detailed estimate');
@@ -292,6 +307,178 @@ async function categoryRegression(browser, address, dir) {
   } finally { await context.close(); }
 }
 
+async function separateDepthRegression(browser, address) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'});
+  const page = await context.newPage();
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.addInitScript(saved => {
+      const key = 'felice_hpl_inputs_v2_' + location.hostname + '_0';
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(saved));
+    }, {schema:2,shape:'u',grainMode:'free',dimensions:{u:{a:'3300',b:'1900',c:'1800',depth:'520'}}});
+    await page.goto(address,{waitUntil:'networkidle'});
+    await page.locator('#hpl-next-top').click();
+    for (const side of ['A','B','C']) assert.equal(await page.locator('#hpl-dim-depth' + side).inputValue(),'520','legacy common depth must migrate into side ' + side);
+    for (const [side,value] of [['A','600'],['B','450'],['C','700']]) await page.locator('#hpl-dim-depth' + side).fill(value);
+    await page.locator('#hpl-dim-a').fill('1100');
+    await page.locator('#hpl-next-top').click();
+    assert(await page.locator('[data-step-panel="2"]').isVisible(),'overlapping U arms must block both navigation routes');
+    assert((await page.locator('#hpl-dim-errors').innerText()).includes('суммы глубин B и C'));
+    await page.locator('#hpl-dim-a').fill('3300');
+    await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('#hpl-next-top').innerText(),await page.locator('#hpl-next').innerText(),'both next labels must reflect the current step');
+    const navigationPositions = await page.evaluate(() => ({
+      top:document.getElementById('hpl-next-top').getBoundingClientRect().top,
+      materials:document.getElementById('hpl-material-list').getBoundingClientRect().top,
+      materialEnd:document.getElementById('hpl-material-list').getBoundingClientRect().bottom,
+      bottom:document.getElementById('hpl-next').getBoundingClientRect().top
+    }));
+    assert(navigationPositions.top < navigationPositions.materials && navigationPositions.bottom >= navigationPositions.materialEnd,'navigation must appear above and below the material list');
+    await page.locator('#hpl-next-top').click();
+    await page.locator('#hpl-op-hobCutouts').fill('1');
+    assert.equal(await page.locator('#hpl-op-hobGrooves').inputValue(),'0','a hob cutout must not silently add a groove');
+    await page.locator('#hpl-next-top').click();
+    assert(await page.locator('#hpl-next-top').isHidden() && await page.locator('#hpl-next').isHidden(),'both next buttons must be hidden on the result');
+    const entered = (await page.locator('#hpl-entered-dimensions').innerText()).replace(/\s/g,'');
+    for (const expected of ['СторонаA3300600','СторонаB1900450','СторонаC1800700']) assert(entered.includes(expected),'entered dimensions missing: ' + expected);
+    const finished = (await page.locator('#hpl-result').innerText()).replace(/\s/g,'');
+    for (const expected of ['3300×600','1300×450','1200×700','1304×454','1204×704']) assert(finished.includes(expected),'actual finished/blank part size is wrong: ' + expected);
+    assert.equal(await page.locator('#hpl-result tr').filter({hasText:'Вырез под варочную панель'}).count(),1,'cutout must have its own bill row');
+    assert.equal(await page.locator('#hpl-result tr').filter({hasText:'Паз под варочную панель'}).count(),0,'unselected groove must not be billed');
+    await page.locator('#hpl-step-list [data-goto="1"]').click();
+    await page.locator('[data-shape="l"]').click();
+    for (const [field,value] of [['a','2700'],['b','1800'],['depthA','650'],['depthB','450']]) await page.locator('#hpl-dim-' + field).fill(value);
+    await page.locator('#hpl-next-top').click();
+    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    assert((await page.locator('#hpl-result').innerText()).replace(/\s/g,'').includes('1150×450'),'L arm must subtract only depth A');
+    await page.reload({waitUntil:'networkidle'});
+    await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('#hpl-dim-depthA').inputValue(),'650');
+    assert.equal(await page.locator('#hpl-dim-depthB').inputValue(),'450','independent depths must survive reload');
+    await page.setViewportSize({width:390,height:844});
+    await assertNoOverflow(page,'separate depths and duplicated navigation at 390px');
+    assert.deepEqual(errors,[]);
+    console.log('PASS independent L/U depths, legacy depth migration, outer and finished dimensions, overlap validation, top/bottom navigation, independent hob cutout, persistence and mobile width');
+  } finally { await context.close(); }
+}
+
+async function alternativesRegression(browser,address) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'});
+  const page = await context.newPage();
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(address + '/alternatives',{waitUntil:'networkidle'});
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await page.locator('#hpl-manufacturer').selectOption('Arcobaleno');
+    await page.locator('#hpl-next-top').click();
+    await page.locator('#hpl-op-hobCutouts').fill('1');
+    await page.locator('#hpl-next-top').click();
+    let promo = page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'});
+    assert.equal(await promo.count(),1,'another manufacturer and its sale must be offered despite the Arcobaleno filter');
+    assert.equal(await promo.locator('.hpl-promotion-badge').count(),1);
+    assert((await promo.innerText()).replace(/\s/g,'').includes('вналичии1шт.'),'stock quantity must be visible');
+    assert(!/Нулевой остаток|Короткая акция/.test(await page.locator('#hpl-alternatives').innerText()),'zero-stock or geometrically unsuitable promotions were recommended');
+    await promo.locator('[data-alternative]').click();
+    assert((await page.locator('#hpl-selected-material').innerText()).includes('Тестовая акция'));
+    assert.equal(await page.locator('#hpl-manufacturer').inputValue(),'Этерно','chosen cross-brand alternative must synchronize the filter');
+    assert.equal(await page.locator('#hpl-dim-a').inputValue(),'2400');
+    assert.equal(await page.locator('#hpl-op-hobCutouts').inputValue(),'1','changing material lost processing');
+    await page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовый дуб'}).locator('[data-alternative]').click();
+    const refresh = async () => {
+      await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/hpl-test-alternatives') && response.status() === 200),
+        page.locator('[data-action="refresh"]').click()
+      ]);
+      await page.waitForFunction(() => !document.querySelector('[data-action="refresh"]').disabled);
+    };
+    alternativeFixture = {...alternativeFixture, products:alternativeFixture.products.map(product => product.id === 301 ? {...product,quantity:0} : product)};
+    await refresh();
+    assert.equal(await page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'}).count(),0,'sold-out promotion must disappear after catalog refresh');
+    alternativeFixture = {...alternativeFixture, products:alternativeFixture.products.map(product => product.id === 301 ? {...product,quantity:1,price:15000,isSpecial:false} : product)};
+    await refresh();
+    promo = page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'});
+    assert.equal(await promo.count(),1,'regular cross-brand alternative should remain available after the promotion ends');
+    assert.equal(await promo.locator('.hpl-promotion-badge').count(),0,'an expired promotion must not retain its sale badge');
+    assert.equal(await page.locator('#hpl-op-hobCutouts').inputValue(),'1');
+    await page.evaluate(() => {
+      const key = 'felice_hpl_inputs_v2_' + location.hostname + '_0';
+      const saved = JSON.parse(localStorage.getItem(key));
+      saved.shape = 'custom'; saved.grainMode = 'free'; saved.selectedGroup = '';
+      saved.customParts = [1,2,3].map(n => ({id:'T'+n,length:'2400',width:'600',angle:0}));
+      localStorage.setItem(key,JSON.stringify(saved));
+    });
+    await page.reload({waitUntil:'networkidle'});
+    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'three-part estimate should remain feasible on stocked Arcobaleno sheets');
+    assert.equal(await page.locator('#hpl-alternatives .hpl-alternative-card').filter({hasText:'Тестовая акция'}).count(),0,'one sheet fits only two parts: insufficient quantity must exclude the recommendation');
+    await page.setViewportSize({width:390,height:844});
+    await assertNoOverflow(page,'stock-aware alternatives at 390px');
+    assert.deepEqual(errors,[]);
+    console.log('PASS alternatives across manufacturer filter, genuine sale badge, choice preserves inputs, zero/insufficient stock and wrong size excluded, refreshed stock and expired sale removed');
+  } finally { await context.close(); }
+}
+
+function verifyBrandedPdf(pdfPath) {
+  const info = cp.execFileSync('pdfinfo',[pdfPath],{encoding:'utf8'});
+  const pageCount = Number(/^Pages:\s+(\d+)/m.exec(info)[1]);
+  assert(pageCount >= 3,'multipage regression must produce at least three real estimate pages');
+  const textPages = cp.execFileSync('pdftotext',['-layout',pdfPath,'-'],{encoding:'utf8'}).split('\f').filter(text => text.trim());
+  assert.equal(textPages.length,pageCount);
+  for (const [index,text] of textPages.entries()) {
+    assert.equal((text.match(/292-78-80/g) || []).length,1,'company phone must appear once on page ' + (index + 1));
+    assert(!text.includes('Другие варианты для ваших размеров'),'recommendations must not contaminate the printed selected estimate');
+    const ppm = cp.execFileSync('pdftoppm',['-f',String(index+1),'-l',String(index+1),'-r','36','-singlefile',pdfPath]);
+    const header = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.subarray(0,100).toString('ascii'));
+    assert(header,'cannot decode the rasterized PDF header');
+    const width=Number(header[1]),height=Number(header[2]),offset=header[0].length;
+    let logoRed=0;
+    for (let y=5;y<Math.min(43,height);y++) for (let x=10;x<Math.min(120,width);x++) {
+      const at=offset+(y*width+x)*3, red=ppm[at],green=ppm[at+1],blue=ppm[at+2];
+      if (red>180 && red<240 && green>20 && green<90 && blue>30 && blue<110) logoRed++;
+    }
+    assert(logoRed>25,'loaded fixture logo image is missing from the header of PDF page ' + (index+1));
+  }
+  const bbox = cp.execFileSync('pdftotext',['-bbox',pdfPath,'-'],{encoding:'utf8'});
+  const pages = Array.from(bbox.matchAll(/<page\b[^>]*>([\s\S]*?)<\/page>/g));
+  assert.equal(pages.length,pageCount);
+  for (const [index,page] of pages.entries()) {
+    const words=Array.from(page[1].matchAll(/<word\b[^>]*yMin="([\d.]+)"[^>]*yMax="([\d.]+)"[^>]*>([\s\S]*?)<\/word>/g));
+    const phone=words.find(word=>word[3].includes('292-78-80'));
+    assert(phone && Number(phone[2])<85,'phone must remain in the reserved header margin on page ' + (index+1));
+    const body=words.filter(word=>!/^FELICE-TEST-LOGO$|^\+7$|^\(347\)$|^292-78-80$|^felice\.ru$/.test(word[3]));
+    assert(body.length && body.every(word=>Number(word[1])>=85),'body text overlaps the repeating header on page ' + (index+1));
+  }
+  assert.equal(textPages.join('\n').split('Ваши размеры').length-1,1,'body dimensions must be printed once, not repeated with the header');
+  cp.execFileSync('pdftoppm',['-f','1','-l','1','-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-first-page')]);
+  cp.execFileSync('pdftoppm',['-f',String(pageCount),'-l',String(pageCount),'-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-last-page')]);
+  return pageCount;
+}
+
+async function printRegression(browser,address,dir) {
+  const context=await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'});
+  const page=await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      localStorage.setItem('felice_hpl_inputs_v2_'+location.hostname+'_0',JSON.stringify({schema:2,shape:'custom',grainMode:'free',customParts:Array.from({length:20},(_,i)=>({id:'T'+(i+1),length:'1000',width:'600',angle:0}))}));
+    });
+    await page.goto(address,{waitUntil:'networkidle'});
+    await page.locator('#hpl-step-list [data-goto="5"]').click();
+    assert.equal(await page.locator('#hpl-entered-dimensions tbody tr').count(),20);
+    await page.evaluate(() => {window.hplTestPrintCalls=0;window.print=()=>{window.hplTestPrintCalls++;};});
+    await page.locator('#hpl-result [data-action="print"]').click();
+    await page.waitForFunction(()=>window.hplTestPrintCalls===1);
+    assert(await page.locator('#felice-hpl-printout .hpl-print-logo').evaluate(img=>img.complete&&img.naturalWidth>0),'print must wait for the real logo image');
+    assert.equal(await page.locator('#felice-hpl-printout #hpl-alternatives-print').count(),0);
+    const pdfPath=path.join(dir,'branded-multipage-estimate.pdf');
+    await page.pdf({path:pdfPath,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:false});
+    const pages=verifyBrandedPdf(pdfPath);
+    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#felice-hpl-printout').count(),0,'PDF/cancel must clear the print copy');
+    assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'print cleanup must preserve the screen estimate');
+    console.log('PASS branded PDF: '+pages+' pages, loaded logo pixels and phone on every page, reserved header margin without overlap, one body estimate and no recommendation prices');
+  } finally { await context.close(); }
+}
+
 async function main() {
   validateRenderedBranches();
   if (process.env.HPL_UI_RENDER_ONLY === '1') { console.log('PASS actual Twig standalone/category/embedded render contract (browser checks not run)'); return; }
@@ -316,8 +503,8 @@ async function main() {
     await page.locator('#hpl-next').waitFor({state:'visible'});
     await page.locator('#hpl-next').click();
     await page.locator('#hpl-dim-a').fill('2000');
-    await page.locator('#hpl-dim-depth').fill('600');
-    await page.locator('#hpl-dim-depth').blur();
+    await page.locator('#hpl-dim-depthA').fill('600');
+    await page.locator('#hpl-dim-depthA').blur();
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="3"] [data-grain="free"]').click();
     await page.locator('#hpl-next').click();
@@ -330,7 +517,7 @@ async function main() {
     assert(await page.locator('[data-step-panel="5"] svg').count() > 0, 'no rendered layout');
     assert.equal(await page.locator('[data-step-panel="5"] input[type="tel"]').count(), 0, 'unexpected contact gate');
     await page.locator('#hpl-step-list [data-goto="4"]').click();
-    for (const id of ['sinkCutouts', 'sinkGlue', 'hobGrooves']) await page.locator('#hpl-op-' + id).fill('1');
+    for (const id of ['sinkCutouts', 'sinkGlue', 'hobCutouts', 'hobGrooves']) await page.locator('#hpl-op-' + id).fill('1');
     await page.locator('[data-add-hole="tap"]').click();
     await page.locator('[data-add-hole="dispenser"]').click();
     await page.locator('#hpl-hole-H1-diameter').fill('11');
@@ -340,7 +527,7 @@ async function main() {
     await page.locator('#hpl-hole-H1-diameter').fill('35');
     await page.locator('#hpl-next').click();
     const serviceText = (await page.locator('#hpl-result').innerText()).replace(/\s/g, '');
-    assert(serviceText.includes('16080,32') || serviceText.includes('16080.32'), 'sink + glue + hob groove + two holes must be billed separately once');
+    assert(serviceText.includes('18980,32') || serviceText.includes('18980.32'), 'sink + glue + hob cutout + hob groove + two holes must be billed separately once');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2), false, 'desktop horizontal overflow');
     await page.locator('[data-step-panel="5"]').scrollIntoViewIfNeeded();
     const desktop = await page.screenshot({path:path.join(dir,'desktop.jpg'), type:'jpeg', quality:55});
@@ -369,6 +556,9 @@ async function main() {
     assert.equal((await page.locator('#hpl-summary .hpl-summary-total strong').innerText()).trim(), '—');
     assert.deepEqual(errors, [], 'browser JavaScript errors');
     console.log('PASS desktop/mobile quiz, blank perimeter price, sink/hob/tap/dispenser wiring, unsupported hole tariff, SVG, persistence, no contact gate, visible empty-catalog reason, empty catalogue refresh, no overflow, no JS errors');
+    await separateDepthRegression(browser,address);
+    await alternativesRegression(browser,address);
+    await printRegression(browser,address,dir);
     const category = await categoryRegression(browser, address, dir);
     assert.deepEqual(pageErrors, [], 'real Twig fixture render errors');
     if (process.env.HPL_PRINT_SCREENSHOTS === '1') {

@@ -1,5 +1,5 @@
 /*
- * FELICE HPL calculator 0.2.0.
+ * FELICE HPL calculator 0.2.4.
  * Millimetres; prices are compared and summed in kopecks.
  * Deterministic bounded guillotine search, without a global-optimum claim.
  */
@@ -10,10 +10,10 @@
   else root.FeliceHplCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var VERSION = '0.2.0', EPS = 0.0000001, MAX_PARTS = 20;
+  var VERSION = '0.2.4', EPS = 0.0000001, MAX_PARTS = 20;
   var DEFAULT_RATES = {
     rough: 310, clean: 520, chamfer: 250, sinkCutout: 2900, sinkGlue: 4000,
-    hobGroove: 2900, euroJoint: 2800, rightJoint: 1800,
+    hobCutout: 2900, hobGroove: 2900, euroJoint: 2800, rightJoint: 1800,
     holeSmall: 200, holeMedium: 284, holeLarge: 480,
     groove: 380, bevel: 612, milling: 1004, water: 2240
   };
@@ -39,26 +39,31 @@
   function axis(value) { return ((value % 180) + 180) % 180; }
   function compareText(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
   function emptyOperations() {
-    return {sinkCutouts: 0, sinkGlue: 0, hobGrooves: 0, holes: [],
+    return {sinkCutouts: 0, sinkGlue: 0, hobCutouts: 0, hobGrooves: 0, holes: [],
       grooveMeters: 0, bevelMeters: 0, millingMeters: 0, waterSections: 0};
   }
 
   function preset(shape, dimensions) {
     var d = dimensions && typeof dimensions === 'object' ? dimensions : {};
     var type = String(shape || 'straight').toLowerCase();
-    var depth = number(given(d, 'depth', type === 'island' ? 900 : 600));
+    // Older saved projects have one shared depth. Explicit per-side values,
+    // including invalid/empty ones, must never be replaced by that fallback.
+    var legacyDepth = given(d, 'depth', type === 'island' ? 900 : 600);
+    var depthA = number(given(d, 'depthA', legacyDepth));
+    var depthB = number(given(d, 'depthB', legacyDepth));
+    var depthC = number(given(d, 'depthC', legacyDepth));
     var a = number(given(d, 'a', type === 'island' ? 1800 : 2400));
     var b = number(given(d, 'b', 1800)), c = number(given(d, 'c', 1800));
     var finish = given(d, 'finish', 'clean');
-    var parts = [{id: 'T1', length: a, width: depth, x: 0, y: 0,
+    var parts = [{id: 'T1', length: a, width: depthA, x: 0, y: 0,
       angle: 0, quantity: 1, finish: finish}];
     if (type === 'l' || type === 'u') {
-      parts.push({id: 'T2', length: b - depth, width: depth,
-        x: 0, y: depth, angle: 90, quantity: 1, finish: finish});
+      parts.push({id: 'T2', length: b - depthA, width: depthB,
+        x: 0, y: depthA, angle: 90, quantity: 1, finish: finish});
     }
     if (type === 'u') {
-      parts.push({id: 'T3', length: c - depth, width: depth,
-        x: a - depth, y: depth, angle: 90, quantity: 1, finish: finish});
+      parts.push({id: 'T3', length: c - depthA, width: depthC,
+        x: a - depthC, y: depthA, angle: 90, quantity: 1, finish: finish});
     }
     return {shape: type, parts: parts, jointType: 'euro',
       jointCount: type === 'u' ? 2 : type === 'l' ? 1 : 0,
@@ -125,6 +130,16 @@
       }
     });
     if (totalCount > maxParts && input.length <= maxParts) errors.push('Допустимо не более ' + maxParts + ' деталей, включая повторения.');
+    // In L/U presets the first side spans both corner areas. Side depths must
+    // stay within that outside length; a U also needs an opening between arms.
+    if (shape === 'l' && baseParts.length === 2 && baseParts[0].angle === 0 && baseParts[1].angle === 90 &&
+        baseParts[1].width > baseParts[0].length + EPS) {
+      errors.push('Для Г-образной формы глубина B не может быть больше длины стороны A.');
+    }
+    if (shape === 'u' && baseParts.length === 3 && baseParts[0].angle === 0 && baseParts[1].angle === 90 && baseParts[2].angle === 90 &&
+        baseParts[0].length <= baseParts[1].width + baseParts[2].width + EPS) {
+      errors.push('Для П-образной формы сторона A должна быть больше суммы глубин B и C, чтобы между деталями оставался проём.');
+    }
     // x/y are the upper-left corner of the assembled bounding rectangle.
     // Quantities represent copies, not new overlapping assembled geometry.
     for (var i = 0; i < baseParts.length; i++) {
@@ -157,6 +172,7 @@
     var operations = {
       sinkCutouts: count(given(raw, 'sinkCutouts', 0), 'Вырезы под мойку'),
       sinkGlue: count(given(raw, 'sinkGlue', 0), 'Приклейка мойки'),
+      hobCutouts: count(given(raw, 'hobCutouts', 0), 'Вырезы под варочную панель'),
       hobGrooves: count(given(raw, 'hobGrooves', 0), 'Пазы под варочную панель'),
       holes: [],
       grooveMeters: meters(given(raw, 'grooveMeters', 0), 'Паз / четверть'),
@@ -235,6 +251,7 @@
     var op = project.operations;
     add('sink_cutout', 'Вырез под мойку', op.sinkCutouts, 'шт.', rates.sinkCutout);
     add('sink_glue', 'Приклейка мойки', op.sinkGlue, 'шт.', rates.sinkGlue);
+    add('hob_cutout', 'Вырез под варочную панель', op.hobCutouts, 'шт.', rates.hobCutout);
     add('hob_groove', 'Паз под варочную панель', op.hobGrooves, 'шт.', rates.hobGroove);
     if (project.jointType === 'right') add('joint_right', 'Готовый угловой стык 90°', project.jointCount, 'стык', rates.rightJoint);
     else add('joint_euro', 'Готовый стык — еврозапил', project.jointCount, 'стык', rates.euroJoint);

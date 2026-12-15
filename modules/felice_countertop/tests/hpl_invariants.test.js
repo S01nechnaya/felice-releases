@@ -54,7 +54,7 @@ function verify(result, catalog) {
   }
 }
 
-const catalog = {version: '0.2.0', currency: 'RUB', products: [
+const catalog = {version: '0.2.4', currency: 'RUB', products: [
   {id: 101, name: 'TEST wide', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 3050, width: 1320, thickness: 12, quantity: 3, price: 20000, directional: true},
   {id: 102, name: 'TEST narrow', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 3050, width: 650, thickness: 12, quantity: 3, price: 10200, directional: true},
   {id: 103, name: 'TEST long', manufacturer: 'Arcobaleno', decorKey: 'fixture-oak', decorName: 'TEST OAK', length: 4200, width: 650, thickness: 12, quantity: 2, price: 13500, directional: true},
@@ -63,6 +63,15 @@ const catalog = {version: '0.2.0', currency: 'RUB', products: [
 for (const shape of ['straight', 'l', 'u', 'island']) {
   const p = core.preset(shape, {a: 2400, b: 1700, c: 1600, depth: 600, finish: 'clean'});
   verify(core.calculate(p, catalog), catalog);
+}
+for (const shape of ['l', 'u']) {
+  for (const depths of [[450, 550, 750], [800, 450, 650], [600, 800, 400]]) {
+    const p = core.preset(shape, {a: 2600, b: 1700, c: 1600,
+      depthA: depths[0], depthB: depths[1], depthC: depths[2], finish: 'clean'});
+    const r = core.calculate(p, catalog);
+    assert(r.options.length > 0, 'different-depth preset has no feasible fixture layout');
+    verify(r, catalog);
+  }
 }
 let seed = 891233;
 function random() { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; }

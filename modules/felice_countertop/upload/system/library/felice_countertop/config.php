@@ -4,14 +4,14 @@
  * The old module_felice_countertop_data setting is never overwritten.
  */
 class FeliceCountertopConfig {
-    const VERSION = '0.2.3';
+    const VERSION = '0.2.4';
     const SETTINGS_KEY = 'module_felice_countertop_hpl';
 
     public static function defaults() {
         return array(
             'rates' => array(
                 'rough' => 310, 'clean' => 520, 'chamfer' => 250,
-                'sinkCutout' => 2900, 'sinkGlue' => 4000, 'hobGroove' => 2900,
+                'sinkCutout' => 2900, 'sinkGlue' => 4000, 'hobCutout' => 2900, 'hobGroove' => 2900,
                 'euroJoint' => 2800, 'rightJoint' => 1800,
                 'holeSmall' => 200, 'holeMedium' => 284, 'holeLarge' => 480,
                 'groove' => 380, 'bevel' => 612, 'milling' => 1004, 'water' => 2240
@@ -28,6 +28,7 @@ class FeliceCountertopConfig {
             'chamfer' => array('Одна фаска (в расчёте всегда две)', '₽/м'),
             'sinkCutout' => array('Вырез под мойку', '₽/шт.'),
             'sinkGlue' => array('Приклейка мойки', '₽/шт.'),
+            'hobCutout' => array('Вырез под варочную панель', '₽/шт.'),
             'hobGroove' => array('Паз под варочную панель', '₽/шт.'),
             'euroJoint' => array('Готовый евростык', '₽/соединение'),
             'rightJoint' => array('Готовый стык 90°', '₽/соединение'),

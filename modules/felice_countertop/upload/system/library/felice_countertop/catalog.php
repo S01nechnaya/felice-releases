@@ -198,7 +198,7 @@ class FeliceCountertopCatalog {
     public static function metadata($product, $attributes = array(), $override = array()) {
         if (!is_array($product) || empty($product['product_id']) || !isset($product['name'])
             || (array_key_exists('enabled', $override) && !$override['enabled'])
-            || !isset($product['quantity']) || !is_numeric($product['quantity']) || (float)$product['quantity'] < 1
+            || !isset($product['quantity']) || !is_numeric($product['quantity']) || !is_finite((float)$product['quantity']) || (float)$product['quantity'] < 1
             || !isset($product['price']) || !is_numeric($product['price']) || !is_finite((float)$product['price'])
             || round((float)$product['price'], 2) <= 0
             || (isset($product['status']) && !$product['status'])) {
@@ -225,20 +225,82 @@ class FeliceCountertopCatalog {
             return null;
         }
         $decor = self::decor($product, $attributes, $override, $manufacturer);
+        $price = round((float)$product['price'], 2);
+        $originalPrice = isset($product['originalPrice']) && is_numeric($product['originalPrice'])
+            && is_finite((float)$product['originalPrice']) && round((float)$product['originalPrice'], 2) > 0
+            ? round((float)$product['originalPrice'], 2) : $price;
         return array(
             'id' => (int)$product['product_id'], 'name' => self::text($product['name']),
             'manufacturer' => $manufacturer, 'decorKey' => $decor['decorKey'], 'decorName' => $decor['decorName'],
             'length' => (int)$d['length'], 'width' => (int)$d['width'], 'thickness' => 12,
-            'quantity' => (int)floor((float)$product['quantity']), 'price' => round((float)$product['price'], 2),
+            'quantity' => (int)floor((float)$product['quantity']), 'price' => $price,
+            'originalPrice' => $originalPrice,
+            // build() supplies the native model's current customer/date special. A cheap price alone is not a promotion.
+            'isSpecial' => !empty($product['isSpecial']) && $originalPrice > $price,
             'image' => '', 'url' => '', 'directional' => isset($override['directional']) ? (bool)$override['directional'] : true
+        );
+    }
+
+    private static function httpUrl($value) {
+        if (!is_string($value)) {
+            return '';
+        }
+        $value = html_entity_decode(trim($value), ENT_QUOTES, 'UTF-8');
+        if (preg_match('/[\\\\\x00-\x20\x7f]/', $value) || filter_var($value, FILTER_VALIDATE_URL) === false) {
+            return '';
+        }
+        $parts = parse_url($value);
+        if (!$parts || empty($parts['host']) || empty($parts['scheme'])
+            || !in_array(strtolower($parts['scheme']), array('http', 'https'), true)
+            || isset($parts['user']) || isset($parts['pass'])) {
+            return '';
+        }
+        return $value;
+    }
+
+    /** Read the store's existing branding; never fetch URLs or alter theme settings. */
+    public static function branding($config) {
+        $website = '';
+        foreach (array($config->get('config_ssl'), $config->get('config_url'),
+            defined('HTTPS_SERVER') ? HTTPS_SERVER : '', defined('HTTP_SERVER') ? HTTP_SERVER : '') as $candidate) {
+            $candidate = self::httpUrl($candidate);
+            if ($candidate !== '') {
+                // Store URLs may contain a subdirectory, but not a page query or fragment.
+                $website = rtrim(preg_replace('/[?#].*$/', '', $candidate), '/').'/';
+                break;
+            }
+        }
+        if ($website === '') {
+            $website = 'https://felice.ru/';
+        }
+        $name = $config->get('config_name');
+        $name = is_scalar($name) ? self::text($name) : '';
+        $telephone = $config->get('config_telephone');
+        $telephone = is_scalar($telephone) ? self::text($telephone) : '';
+        $logo = $config->get('config_logo');
+        $logo = is_string($logo) ? trim($logo) : '';
+        $logoUrl = self::httpUrl($logo);
+        if ($logoUrl === '' && $logo !== '' && !preg_match('~(?:^|/)(?:\.|\.\.)(?:/|$)|[\\\\\x00-\x1f\x7f?#:]~', $logo)
+            && substr($logo, 0, 1) !== '/') {
+            // Native config_logo is relative to image/. Encode each filename component, preserving directory separators.
+            if (!defined('DIR_IMAGE') || is_file(DIR_IMAGE.$logo)) {
+                $logoUrl = $website.'image/'.implode('/', array_map('rawurlencode', explode('/', $logo)));
+            }
+        }
+        return array(
+            'name' => $name !== '' ? $name : 'ФЕЛИЧЕ ПРО',
+            'logo' => $logoUrl !== '' ? $logoUrl : 'https://felice.ru/image/catalog/Logo/logo_felice_pro_white_site.svg',
+            'telephone' => $telephone !== '' ? $telephone : '+7 (347) 292-78-80',
+            'website' => $website
         );
     }
 
     public function build($configuration) {
         $configuration = FeliceCountertopConfig::load($configuration);
-        $out = array('version' => FeliceCountertopConfig::VERSION, 'currency' => 'RUB', 'products' => array(),
-            'rates' => $configuration['rates'], 'settings' => $configuration['settings'], 'warnings' => array());
         $config = $this->registry->get('config');
+        $out = array('version' => FeliceCountertopConfig::VERSION, 'currency' => 'RUB', 'products' => array(),
+            'rates' => $configuration['rates'], 'settings' => $configuration['settings'],
+            'branding' => self::branding($config), 'warnings' => array());
         $customer = $this->registry->get('customer');
         if ($config->get('config_customer_price') && (!$customer || !$customer->isLogged())) {
             $out['warnings'][] = 'Цены каталога доступны после входа в аккаунт магазина.';
@@ -280,13 +342,24 @@ class FeliceCountertopCatalog {
             if (isset($product['minimum']) && (int)$product['minimum'] > 1) {
                 continue;
             }
-            $price = isset($product['special']) && $product['special'] !== false && $product['special'] !== null
-                ? (float)$product['special'] : (float)$product['price'];
-            $price = $tax->calculate($price, $product['tax_class_id'], $config->get('config_tax'));
+            // getProduct() already applies the current customer group and active date range to special.
+            $hasNativeSpecial = isset($product['special']) && $product['special'] !== false && $product['special'] !== null;
+            $nativePrice = $hasNativeSpecial ? $product['special'] : (isset($product['price']) ? $product['price'] : null);
+            if (!is_numeric($nativePrice) || !is_finite((float)$nativePrice) || (float)$nativePrice <= 0) {
+                continue;
+            }
+            $nativeOriginalPrice = isset($product['price']) && is_numeric($product['price']) && is_finite((float)$product['price'])
+                && (float)$product['price'] > 0 ? (float)$product['price'] : (float)$nativePrice;
+            $price = $tax->calculate((float)$nativePrice, $product['tax_class_id'], $config->get('config_tax'));
+            $originalPrice = $nativeOriginalPrice === (float)$nativePrice ? $price
+                : $tax->calculate($nativeOriginalPrice, $product['tax_class_id'], $config->get('config_tax'));
             if ($baseCurrency !== 'RUB') {
                 $price = $currency->convert($price, $baseCurrency, 'RUB');
+                $originalPrice = $currency->convert($originalPrice, $baseCurrency, 'RUB');
             }
             $product['price'] = $price;
+            $product['originalPrice'] = $originalPrice;
+            $product['isSpecial'] = $hasNativeSpecial;
             $attributes = $productModel->getProductAttributes((int)$product['product_id']);
             $override = isset($configuration['overrides'][(string)$product['product_id']])
                 ? $configuration['overrides'][(string)$product['product_id']] : array();

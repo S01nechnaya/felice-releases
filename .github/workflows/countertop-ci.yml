@@ -87,6 +87,8 @@ jobs:
           coverage: none
       - name: Install isolated browser test dependency
         run: npm install --prefix /tmp/felice-hpl-ui playwright-core@1.50.1
+      - name: Install PDF print verification tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Standalone quiz and inline category regression
         env:
           NODE_PATH: /tmp/felice-hpl-ui/node_modules
@@ -96,11 +98,14 @@ jobs:
         env:
           NODE_PATH: /tmp/felice-hpl-ui/node_modules
         run: node tests/hpl_admin_entry_ui.test.js
-      - name: Save actual browser screenshots
+      - name: Save browser screenshots and print estimate
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: countertop-browser-screenshots
-          path: modules/felice_countertop/tests/tmp/ui/*.jpg
+          path: |
+            modules/felice_countertop/tests/tmp/ui/*.jpg
+            modules/felice_countertop/tests/tmp/ui/*.png
+            modules/felice_countertop/tests/tmp/ui/*.pdf
           retention-days: 7
           if-no-files-found: warn
