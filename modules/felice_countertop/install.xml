@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <modification>
   <name>Феличе — калькулятор столешниц HPL</name>
-  <code>felice_countertop_0_2_2</code>
-  <version>0.2.2</version>
+  <code>felice_countertop_installer_entry</code>
+  <version>0.2.3</version>
   <author>Felice</author>
   <link>https://felice.ru/</link>
+  <file path="admin/controller/marketplace/installer.php">
+    <operation error="skip">
+      <search><![CDATA[$this->response->setOutput($this->load->view('marketplace/installer', $data));]]></search>
+      <add position="replace"><![CDATA[
+        $felice_hpl_installer_output = $this->load->view('marketplace/installer', $data);
+        if (is_file(DIR_SYSTEM . 'library/felice_countertop/admin_entry.php')) {
+            try {
+                require_once DIR_SYSTEM . 'library/felice_countertop/admin_entry.php';
+                $felice_hpl_installer_output = FeliceCountertopAdminEntry::inject($this->registry, $felice_hpl_installer_output);
+            } catch (Throwable $e) {
+                // Preserve the native installer if the optional module helper is unavailable.
+            }
+        }
+        $this->response->setOutput($felice_hpl_installer_output);
+      ]]></add>
+    </operation>
+  </file>
 </modification>

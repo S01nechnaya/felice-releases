@@ -36,6 +36,7 @@ try {
     $payload=array(
         'system/library/felice_countertop/config.php'=>$newConfig,
         'system/library/felice_countertop/placement.php'=>file_get_contents($root.'/upload/system/library/felice_countertop/placement.php'),
+        'system/library/felice_countertop/admin_entry.php'=>file_get_contents($root.'/upload/system/library/felice_countertop/admin_entry.php'),
         'admin/controller/extension/module/felice_countertop.php'=>file_get_contents($root.'/upload/admin/controller/extension/module/felice_countertop.php')
     );
     $manifest=array('schema'=>FeliceCountertopUpdater::PACKAGE_SCHEMA,'module'=>'felice_countertop','version'=>FeliceCountertopConfig::VERSION,'files'=>array());
@@ -45,7 +46,7 @@ try {
     foreach($payload as $path=>$bytes) $zip->addFromString('upload/'.$path,$bytes);
     $zip->addFromString('felice-countertop-package.json',json_encode($manifest));$zip->close();
     $feed=array('schema'=>FeliceCountertopUpdater::FEED_SCHEMA,'module'=>'felice_countertop','version'=>FeliceCountertopConfig::VERSION,
-        'package_url'=>'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_1.ocmod.zip',
+        'package_url'=>'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v'.str_replace('.','_',FeliceCountertopConfig::VERSION).'.ocmod.zip',
         'sha256'=>hash_file('sha256',$archive),'min_opencart'=>'3.0.0.0','max_opencart_exclusive'=>'4.0.0.0','min_php'=>'7.3.0');
     $updater=new FeliceCountertopUpdater(array('admin'=>DIR_APPLICATION,'catalog'=>DIR_CATALOG,'system'=>DIR_SYSTEM),DIR_STORAGE,'0.2.0',VERSION,PHP_VERSION);
     $record=$updater->installArchive($archive,$feed);
@@ -69,33 +70,69 @@ try {
     $r->data['load']=new HplRollbackLoad();$r->data['user']=new HplRollbackUser();$r->data['url']=new HplRollbackUrl();$r->data['response']=new HplRollbackResponse();
     $events=new HplRollbackEvents();$r->data['model_setting_event']=$events;
     foreach(FeliceCountertopPlacement::events() as $event) $events->events[$event['code']]=$event;
+    $moduleCodes=array_column(FeliceCountertopPlacement::events(),'code');
+    rollbackAssert(count($moduleCodes)===3&&in_array('felice_hpl_installer_entry',$moduleCodes,true),'Rollback setup must include both category events and the admin entry event');
     $events->events['other_extension']=array('code'=>'other_extension');
     $beforeEvents=$events->events;
     $settings=array('module_felice_countertop_hpl'=>array('rates'=>array('rough'=>477)),'module_felice_countertop_category_id'=>87,'module_felice_countertop_data'=>array('legacy'=>'keep'));
     $r->data['model_setting_setting']=(object)array('saved'=>$settings);
     $controller=new ControllerExtensionModuleFeliceCountertop($r);
     $controller->rollbackUpdate();
-    rollbackAssert($events->events===$beforeEvents&&$events->deleted===array(),'Failed rollback deleted active category events');
+    rollbackAssert($events->events===$beforeEvents&&$events->deleted===array(),'Failed rollback deleted active category or admin events');
     rollbackAssert(!empty($r->data['session']->data['felice_hpl_error']),'Wrong backup ID was not reported');
-    echo "PASS failed admin rollback keeps active category hooks\n";
+    rollbackAssert($r->data['model_setting_setting']->saved===$settings,'Failed rollback changed saved settings');
+    echo "PASS failed admin rollback keeps all three active hooks and settings\n";
 
     // A changed file must block rollback before any event removal.
     $r->data['request']->post['backup_id']=$record['id'];
     $newAdmin=file_get_contents($adminPath);file_put_contents($adminPath,$newAdmin."\n// Independent later edit.\n");
     unset($r->data['session']->data['felice_hpl_error']);$controller->rollbackUpdate();
     rollbackAssert(!empty($r->data['session']->data['felice_hpl_error']),'Modified module file did not block rollback');
-    rollbackAssert($events->events===$beforeEvents&&$events->deleted===array(),'Rejected file rollback removed category hooks');
-    echo "PASS conflicting file edit prevents rollback and retains category hooks\n";
+    rollbackAssert($events->events===$beforeEvents&&$events->deleted===array(),'Rejected file rollback removed category or admin hooks');
+    rollbackAssert($r->data['model_setting_setting']->saved===$settings,'Conflicting file rollback changed saved settings');
+    echo "PASS conflicting file edit prevents rollback and retains all three hooks and settings\n";
 
     file_put_contents($adminPath,$newAdmin);unset($r->data['session']->data['felice_hpl_error']);
     $controller->rollbackUpdate();
     rollbackAssert(empty($r->data['session']->data['felice_hpl_error']),'Successful legacy rollback returned an error');
     rollbackAssert(file_get_contents($adminPath)===$oldAdmin&&file_get_contents($configPath)===$oldConfig,'Legacy module files were not restored');
     rollbackAssert(!is_file(DIR_SYSTEM.'library/felice_countertop/placement.php'),'New placement helper was not removed on rollback');
-    rollbackAssert(array_keys($events->events)===array('other_extension'),'Legacy rollback did not remove exactly module-owned category hooks');
-    rollbackAssert(count($events->deleted)===2,'Legacy rollback did not delete both event codes');
+    rollbackAssert(!is_file(DIR_SYSTEM.'library/felice_countertop/admin_entry.php'),'New admin entry helper was not removed on rollback');
+    rollbackAssert($events->events===array('other_extension'=>$beforeEvents['other_extension']),'Legacy rollback did not remove exactly module-owned hooks or changed an unrelated event');
+    rollbackAssert($events->deleted===$moduleCodes,'Legacy rollback did not delete exactly all three event codes');
     rollbackAssert($r->data['model_setting_setting']->saved===$settings,'Rollback changed saved tariffs or category settings');
     rollbackAssert(!is_file(DIR_STORAGE.'felice_countertop_updates/busy.json'),'Successful rollback left calculator unavailable');
     rollbackAssert($updater->status()['state']==='rolled_back','Rollback journal not completed');
-    echo "PASS real ZIP/admin rollback to 0.2.0 restores files, removes category hooks and preserves tariffs/settings/unrelated events\n";
+    echo "PASS real ZIP/admin rollback to 0.2.0 restores files, removes all three hooks and preserves tariffs/settings/unrelated events\n";
+
+    // Both releases already support category hooks, but have no admin entry handler.
+    // Reuse the same isolated site and real archive; loaded PHP classes stay current
+    // while each backup records the previous release's exact files and version.
+    foreach(array('0.2.1','0.2.2') as $fromVersion) {
+        $categoryConfig=preg_replace("/const VERSION = '[0-9.]+';/","const VERSION = '".$fromVersion."';",$newConfig,1);
+        $categoryAdmin="<?php // Isolated ".$fromVersion." controller with category hooks and no admin entry hook.\n";
+        $categoryPlacement="<?php // Existing category placement helper for ".$fromVersion.".\n";
+        rollbackWrite($configPath,$categoryConfig);
+        rollbackWrite($adminPath,$categoryAdmin);
+        rollbackWrite(DIR_SYSTEM.'library/felice_countertop/placement.php',$categoryPlacement);
+        rollbackAssert(!is_file(DIR_SYSTEM.'library/felice_countertop/admin_entry.php'),'Previous rollback left the new admin helper behind');
+        $updater=new FeliceCountertopUpdater(array('admin'=>DIR_APPLICATION,'catalog'=>DIR_CATALOG,'system'=>DIR_SYSTEM),DIR_STORAGE,$fromVersion,VERSION,PHP_VERSION);
+        $record=$updater->installArchive($archive,$feed);
+        rollbackAssert($record['state']==='installed'&&$record['from']===$fromVersion,'Real updater did not create the expected '.$fromVersion.' backup');
+        $events->events=$beforeEvents;$events->deleted=array();
+        $r->data['request']->post['backup_id']=$record['id'];
+        unset($r->data['session']->data['felice_hpl_error']);
+        $controller->rollbackUpdate();
+        rollbackAssert(empty($r->data['session']->data['felice_hpl_error']),'Rollback to '.$fromVersion.' returned an error');
+        $expectedEvents=$beforeEvents;unset($expectedEvents['felice_hpl_installer_entry']);
+        rollbackAssert($events->events===$expectedEvents,'Rollback to '.$fromVersion.' changed category hooks or unrelated events');
+        rollbackAssert($events->deleted===array('felice_hpl_installer_entry'),'Rollback to '.$fromVersion.' did not delete only the admin event');
+        rollbackAssert(file_get_contents($adminPath)===$categoryAdmin&&file_get_contents($configPath)===$categoryConfig,'Rollback to '.$fromVersion.' did not restore the previous module files');
+        rollbackAssert(file_get_contents(DIR_SYSTEM.'library/felice_countertop/placement.php')===$categoryPlacement,'Rollback to '.$fromVersion.' did not restore its category helper');
+        rollbackAssert(!is_file(DIR_SYSTEM.'library/felice_countertop/admin_entry.php'),'Rollback to '.$fromVersion.' left the new admin helper behind');
+        rollbackAssert($r->data['model_setting_setting']->saved===$settings,'Rollback to '.$fromVersion.' changed tariffs or saved settings');
+        rollbackAssert(!is_file(DIR_STORAGE.'felice_countertop_updates/busy.json'),'Rollback to '.$fromVersion.' left the calculator unavailable');
+        rollbackAssert($updater->status()['state']==='rolled_back','Rollback to '.$fromVersion.' did not complete its journal');
+        echo 'PASS real ZIP/admin rollback to '.$fromVersion.": only admin hook removed; category hooks, tariffs/settings and unrelated events preserved\n";
+    }
 } finally { rollbackRemove($base); }

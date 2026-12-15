@@ -511,10 +511,10 @@ hplTest('Update HTTP actions require POST, correct token and modify permission',
         hplEqual($r->data['model_setting_setting']->saved,array());
     }
 });
-hplTest('Native install registers only the two exact enabled category hooks',function() {
+hplTest('Native install registers the two category hooks and the native installer entry',function() {
     list($controller,$r)=hplAdmin();$controller->install();
     $events=$r->data['model_setting_event']->events;
-    hplEqual(count($events),2);
+    hplEqual(count($events),3);
     foreach(FeliceCountertopPlacement::events() as $index=>$definition) {
         foreach(array('code','trigger','action') as $key) hplEqual($events[$index][$key],$definition[$key]);
         hplEqual($events[$index]['status'],1);hplEqual($events[$index]['sort_order'],100);
@@ -530,17 +530,17 @@ hplTest('Event repair is idempotent and preserves unrelated extension events',fu
     hplEqual($events->events,$expected);hplEqual($events->mutations,array());
     $events->events[]=array('code'=>'felice_hpl_category_entry','trigger'=>'obsolete','action'=>'obsolete','status'=>0,'sort_order'=>0);
     $controller->install();
-    hplEqual(count($events->events),3);
+    hplEqual(count($events->events),4);
     hplEqual($events->events[0],$unrelated);
     hplEqual(count(array_filter($events->events,function($event) { return $event['code']==='felice_hpl_category_entry'; })),1);
 });
 hplTest('Authorised admin visit repairs hooks after a file-only upgrade',function() {
     list($controller,$r)=hplAdmin(array('module_felice_countertop_status'=>0));
     $r->data['request']->server['REQUEST_METHOD']='GET';$controller->index();
-    hplEqual(count($r->data['model_setting_event']->events),2);
+    hplEqual(count($r->data['model_setting_event']->events),3);
     hplEqual($r->data['model_setting_setting']->saved,array('module_felice_countertop_status'=>0));
 });
-hplTest('Read-only or expired admin session cannot mutate category events',function() {
+hplTest('Read-only or expired admin session cannot mutate module events',function() {
     foreach(array('readonly','expired') as $case) {
         list($controller,$r)=hplAdmin();$r->data['request']->server['REQUEST_METHOD']='GET';
         if($case==='readonly') $r->data['user']->modify=false;

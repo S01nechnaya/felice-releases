@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.2'
+VERSION = '0.2.3'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -96,7 +96,7 @@ def main() -> None:
             entries[file] = (ROOT / file).read_bytes()
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path, data in sorted(entries.items()):
-            info = zipfile.ZipInfo(path, date_time=(2026, 12, 15, 5, 0, 0))
+            info = zipfile.ZipInfo(path, date_time=(2026, 12, 15, 5, 45, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
@@ -111,7 +111,7 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Исправлена установка через OpenCart: стили перенесены в разрешённую папку, путь catalog/view/stylesheet исключён из пакета. Сохранены согласованный дизайн и раскрытие калькулятора в категории. Изменение прав папок для этого исправления не требуется.',
+        'notes': 'На странице «Дополнения → Установка дополнений» добавлена кнопка «Обновление через GitHub» рядом с загрузкой ZIP. Кнопка открывает раздел обновлений калькулятора HPL. После загрузки ZIP один раз обновите модификаторы; при обновлении из настроек модуля подключение восстанавливается автоматически.',
     }
     (args.output / 'latest-countertop.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (args.output / 'SHA256SUMS.txt').write_text(digest + '  ' + name + '\n', encoding='utf-8')

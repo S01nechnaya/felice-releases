@@ -1,4 +1,4 @@
-# FELICE HPL calculator 0.2.2 — implementation contract
+# FELICE HPL calculator 0.2.3 — implementation contract
 
 Target: OpenCart 3.0.3.8-ce.1.1 + Prostore. Public route remains extension/module/felice_countertop. Standalone price calculator: no manager, contact gate, CRM, checkout or reservation. Only in-stock Arcobaleno/Eterno compact HPL 12 mm. Existing product cards supply full purchased-unit prices and stock.
 
@@ -30,8 +30,14 @@ Use the light FELICE navy/red design. The entry heading is “Рассчитай
 
 Place the entry only in the resolved HPL category, below its heading/breadcrumbs and before filters/products. Open the quiz inline after the CTA, preserving the category URL and existing filter/product DOM. Load the catalog/calculation assets on first opening; collapse keeps the live editor and inputs for reopening. The module registers native OpenCart events, including when upgrading an existing installation. Remove module events on uninstall and when rolling files back to a version without the category integration. Do not edit the theme's global menu configuration.
 
-Reuse existing Twig filenames so the 0.2.0 updater accepts the release. Helpers stay inside module-owned library/JavaScript directories. All shipped CSS uses the already allowed javascript/felice_countertop/style.css filename: native OpenCart 3 rejects catalog/view/stylesheet even though the old module updater accepted it. Do not delete historical server CSS during upgrades, so rollback can restore old controller references. The unchanged calculation engine may report core API version 0.2.0 while the module, catalog and package release are 0.2.2.
+Reuse existing Twig filenames so the 0.2.0 updater accepts the release. Helpers stay inside module-owned library/JavaScript directories. All shipped CSS uses the already allowed javascript/felice_countertop/style.css filename: native OpenCart 3 rejects catalog/view/stylesheet even though the old module updater accepted it. Do not delete historical server CSS during upgrades, so rollback can restore old controller references. The unchanged calculation engine may report core API version 0.2.0 while the module, catalog and package release are 0.2.3.
 
 Admin must preserve old module configuration on install/update, merge new defaults; no destructive migration. Native product attributes/name dimensions may initialize available stock automatically; optional per-product dimension/decor/direction overrides can live in module settings without changing synced products. No per-product mandatory verification bureaucracy. Save only module-owned settings.
 
 Updater: fixed module feed in S01nechnaya/felice-releases/main/latest-countertop.json. First install via ocmod.zip. Module-scoped updates with SHA256, compatibility/version checks, ZIP path/size protection, backup and rollback of only module files; keep tariffs/settings. Feed is a trusted HTTPS source, checksum is not a digital signature. No executing downloaded scripts. Endpoint uses admin permission and user_token and requires POST for mutations.
+
+## Installer entry (0.2.3)
+
+The requested entry point is the native admin marketplace/installer page, immediately after button-upload. Label it “Обновление через GitHub”, make its HPL module scope clear, and link directly to the existing settings page's felice-hpl-updates anchor. Reuse the current updater and permission checks. An unactivated module must show an unavailable GitHub control plus a clear link to the native module list; rendering the installer never activates modules, grants permissions, changes settings, or downloads updates.
+
+Use a shared module-owned helper for the admin view/after event and a guarded OCMOD hook. Do not ship or replace native marketplace files. Both entry paths are idempotent and preserve the original upload button, history, form and handlers. The OCMOD uses the stable code felice_countertop_installer_entry and safely does nothing if the module helper was removed. Manual ZIP installation needs one native modification refresh; an update through the existing module settings repairs its events on the return visit. Rollback below 0.2.3 removes only the admin entry event; rollback below 0.2.1 also removes the category events. Failed rollback must retain existing hooks.

@@ -1,9 +1,19 @@
 <?php
-/** Category placement is module-owned; no theme or product settings are changed. */
+/** Module-owned category and admin entry events; no theme or product settings are changed. */
 class FeliceCountertopPlacement {
     const CATEGORY_KEY = 'module_felice_countertop_category_id';
 
     public static function events() {
+        return array_merge(self::categoryEvents(), self::adminEvents());
+    }
+
+    public static function adminEvents() {
+        return array(array('code' => 'felice_hpl_installer_entry',
+            'trigger' => 'admin/view/marketplace/installer/after',
+            'action' => 'extension/module/felice_countertop/installerEntry'));
+    }
+
+    public static function categoryEvents() {
         return array(
             array('code' => 'felice_hpl_category_assets',
                 'trigger' => 'catalog/controller/product/category/before',

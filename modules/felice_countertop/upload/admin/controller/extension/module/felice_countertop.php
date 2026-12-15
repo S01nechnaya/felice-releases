@@ -70,10 +70,26 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         }
     }
 
-    private function removeEvents() {
+    private function removeEvents($definitions = null) {
         $this->load->model('setting/event');
-        foreach (FeliceCountertopPlacement::events() as $definition) {
+        foreach ($definitions === null ? FeliceCountertopPlacement::events() : $definitions as $definition) {
             $this->model_setting_event->deleteEventByCode($definition['code']);
+        }
+    }
+
+    /** Same optional bridge as OCMOD, for modules upgraded through their own updater. */
+    public function installerEntry(&$route = null, &$data = null, &$output = null) {
+        if ($route !== 'marketplace/installer' || !is_string($output)) {
+            return;
+        }
+        $helper = DIR_SYSTEM.'library/felice_countertop/admin_entry.php';
+        if (is_file($helper)) {
+            try {
+                require_once $helper;
+                $output = FeliceCountertopAdminEntry::inject($this->registry, $output);
+            } catch (Throwable $e) {
+                // A removed or rolled-back helper must not interrupt the native installer.
+            }
         }
     }
 
@@ -154,12 +170,13 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
                 .'index.php?route=product/category&path='.(int)$placement['id'] : '',
             'feed_url' => FeliceCountertopUpdater::FEED, 'backup' => $this->updater()->status(),
             'update' => isset($this->session->data['felice_hpl_update']) ? $this->session->data['felice_hpl_update'] : null,
-            'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : ''
+            'success' => isset($this->session->data['felice_hpl_success']) ? $this->session->data['felice_hpl_success'] : '',
+            'update_feedback' => !empty($this->session->data['felice_hpl_update_feedback'])
         );
         if (isset($this->session->data['felice_hpl_error'])) {
             $data['error_warning'] = $this->session->data['felice_hpl_error'];
         }
-        unset($this->session->data['felice_hpl_error'], $this->session->data['felice_hpl_success']);
+        unset($this->session->data['felice_hpl_error'], $this->session->data['felice_hpl_success'], $this->session->data['felice_hpl_update_feedback']);
         if (is_array($data['update'])) {
             $data['update']['available'] = isset($data['update']['version']) && version_compare($data['update']['version'], FeliceCountertopConfig::VERSION, '>');
         }
@@ -222,7 +239,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         } catch (Throwable $e) {
             $this->session->data['felice_hpl_error'] = $e->getMessage();
         }
-        $this->response->redirect($this->url());
+        $this->session->data['felice_hpl_update_feedback'] = true;
+        $this->response->redirect($this->url().'#felice-hpl-updates');
     }
 
     public function installUpdate() {
@@ -236,7 +254,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         } catch (Throwable $e) {
             $this->session->data['felice_hpl_error'] = $e->getMessage();
         }
-        $this->response->redirect($this->url());
+        $this->session->data['felice_hpl_update_feedback'] = true;
+        $this->response->redirect($this->url().'#felice-hpl-updates');
     }
 
     public function rollbackUpdate() {
@@ -247,12 +266,16 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             if (isset($result['from']) && version_compare($result['from'], '0.2.1', '<')) {
                 // The old controller has no category hooks. Remove them only after a successful file rollback.
                 $this->removeEvents();
+            } elseif (isset($result['from']) && version_compare($result['from'], '0.2.3', '<')) {
+                // Versions 0.2.1/0.2.2 retain their category hooks but have no admin entry handler.
+                $this->removeEvents(FeliceCountertopPlacement::adminEvents());
             }
             $this->session->data['felice_hpl_success'] = 'Восстановлены файлы версии '.$result['from'].'. Тарифы и настройки сохранены.';
         } catch (Throwable $e) {
             $this->session->data['felice_hpl_error'] = $e->getMessage();
         }
-        $this->response->redirect($this->url());
+        $this->session->data['felice_hpl_update_feedback'] = true;
+        $this->response->redirect($this->url().'#felice-hpl-updates');
     }
 
     /** Called by OpenCart's native extension installation lifecycle. */

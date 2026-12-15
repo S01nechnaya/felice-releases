@@ -31,6 +31,7 @@ jobs:
           node --check upload/catalog/view/javascript/felice_countertop/editor.js
           node --check upload/catalog/view/javascript/felice_countertop/category.js
           node --check tests/hpl_ui.test.js
+          node --check tests/hpl_admin_entry_ui.test.js
           HPL_UI_RENDER_ONLY=1 node tests/hpl_ui.test.js
           node tests/hpl_core.test.js
           node tests/hpl_invariants.test.js
@@ -51,7 +52,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: curl, mbstring, zip
+          extensions: curl, mbstring, zip, dom
           coverage: none
       - name: PHP syntax
         run: find upload tests -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -61,10 +62,13 @@ jobs:
         run: |
           for test in tests/hpl_*.test.php; do
             if [ "$test" = "tests/hpl_native_installer.test.php" ]; then continue; fi
+            if [ "$test" = "tests/hpl_admin_entry.test.php" ]; then continue; fi
             if [ -f "$test" ]; then php "$test"; fi
           done
       - name: Native OpenCart 3.0.3.8 installer on actual release ZIP
         run: php tests/hpl_native_installer.test.php
+      - name: Native Club Edition OCMOD and installer entry
+        run: php tests/hpl_admin_entry.test.php
 
   browser:
     runs-on: ubuntu-latest
@@ -76,6 +80,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom
+          coverage: none
       - name: Install isolated browser test dependency
         run: npm install --prefix /tmp/felice-hpl-ui playwright-core@1.50.1
       - name: Standalone quiz and inline category regression
@@ -83,6 +92,10 @@ jobs:
           NODE_PATH: /tmp/felice-hpl-ui/node_modules
           HPL_PRINT_SCREENSHOTS: '1'
         run: node tests/hpl_ui.test.js
+      - name: Native installer GitHub entry and update feedback
+        env:
+          NODE_PATH: /tmp/felice-hpl-ui/node_modules
+        run: node tests/hpl_admin_entry_ui.test.js
       - name: Save actual browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

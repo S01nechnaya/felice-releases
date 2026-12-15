@@ -1,0 +1,38 @@
+{
+  "source_repository": "mpn2005/ocClub3",
+  "source_commit": "a6c7f713aa7bddd684097dad7c19f1dee74475ab",
+  "files": {
+    "installer.php": {
+      "blob_sha": "33971faac780dca4a4f2f0b75e9752d6d356c510",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/controller/marketplace/installer.php"
+    },
+    "installer.twig": {
+      "blob_sha": "22a4798a0f71c168a75b28029bd4c15ab2672e6f",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/view/template/marketplace/installer.twig"
+    },
+    "modification.php": {
+      "blob_sha": "6de48b48314ae5eb55e307e579b01c455211e2f6",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/controller/marketplace/modification.php"
+    },
+    "license.txt": {
+      "blob_sha": "3e946e616c65d0d05a3b8549029583d8b8faa71a",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/license.txt"
+    },
+    "jquery-2.1.1.min.js": {
+      "blob_sha": "e5ace116b6f53cfec96eb5175ecd36f727ad4047",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/view/javascript/jquery/jquery-2.1.1.min.js"
+    },
+    "bootstrap.css": {
+      "blob_sha": "680e7687862ea56dbd8f7717b23eeacc6e0de78c",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/view/javascript/bootstrap/css/bootstrap.css"
+    },
+    "stylesheet.css": {
+      "blob_sha": "a5dc36af94d507f54417dc546ccc50670d890d78",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/view/stylesheet/stylesheet.css"
+    },
+    "bootstrap.min.js": {
+      "blob_sha": "133aeecb98aa2b05d2dc1fcd623afcb37204828a",
+      "source_url": "https://github.com/mpn2005/ocClub3/blob/a6c7f713aa7bddd684097dad7c19f1dee74475ab/upload/admin/view/javascript/bootstrap/js/bootstrap.min.js"
+    }
+  }
+}
