@@ -93,7 +93,9 @@ def manifests(files: dict[str, bytes]) -> None:
     module.update(version=VERSION, release=VERSION, agent=VERSION,
                   requires_agent_restart=True, verified_worker_restart=False,
                   hotfix='1.0.0: approved C1-C5 integration; final release candidate requires C6 acceptance.')
-    module['architecture'] = str(module.get('architecture') or '') + ' + hub1-approved-c1-c5'
+    # Preserve the native updater's architecture discriminator; version/feature metadata is separate.
+    if module.get('architecture') != 'unified-agent':
+        raise RuntimeError('Unexpected native HUB architecture')
     module['hub1_release_1_0_0'] = {
         'base_release': BASE, 'approval_is_execution': False,
         'direct_executor': 'one_exact_negative_phrase_with_separate_confirmation_and_readback',
@@ -142,6 +144,7 @@ def build(destination: Path) -> dict:
     manifest = {'schema': 'felice.update.v1', 'release': VERSION, 'base_release': BASE,
                 'component': 'hub', 'requires_agent_restart': True,
                 'description': 'FELICE HUB 1.0.0 — C6 isolated test candidate.',
+                'base_files': {name: sha(raw) for name, raw in sorted(base_files.items())},
                 'files': changed}
     members = {'felice-update.json': json_bytes(manifest)}
     members.update({'payload/' + name: files[name] for name in changed})
