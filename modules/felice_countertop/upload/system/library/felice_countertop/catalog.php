@@ -279,6 +279,88 @@ class FeliceCountertopCatalog {
         return $value;
     }
 
+    /**
+     * Reuse existing image files only. Native resize() may decode a large source
+     * image and exhaust PHP memory while an otherwise valid catalog is built.
+     * The optional directory keeps the read-only path rules independently testable.
+     */
+    public static function productImageUrl($filename, $config, $imageDirectory = null) {
+        if (!is_string($filename) || $filename === '' || strlen($filename) > 2048
+            || preg_match('~\A[\p{L}\p{M}\p{N} _().,%+\-/]+\z~u', $filename) !== 1) {
+            return '';
+        }
+        $segments = explode('/', $filename);
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return '';
+            }
+        }
+        $extension = pathinfo($filename, PATHINFO_EXTENSION);
+        if (!in_array(strtolower($extension), array('jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico'), true)) {
+            return '';
+        }
+        if ($imageDirectory === null) {
+            $imageDirectory = defined('DIR_IMAGE') ? DIR_IMAGE : '';
+        }
+        if (!is_string($imageDirectory) || $imageDirectory === '' || strpos($imageDirectory, "\0") !== false) {
+            return '';
+        }
+        $imageRoot = @realpath($imageDirectory);
+        if ($imageRoot === false || !@is_dir($imageRoot)) {
+            return '';
+        }
+        $imageRoot = rtrim(str_replace('\\', '/', $imageRoot), '/').'/';
+        $sizes = array(array(360, 240));
+        $theme = $config->get('config_theme');
+        if (is_string($theme) && preg_match('/\A[a-zA-Z0-9_\-]{1,64}\z/', $theme)) {
+            $width = $config->get('theme_'.$theme.'_image_product_width');
+            $height = $config->get('theme_'.$theme.'_image_product_height');
+            if ((is_int($width) || is_string($width)) && (is_int($height) || is_string($height))
+                && preg_match('/\A[1-9][0-9]{0,3}\z/', (string)$width)
+                && preg_match('/\A[1-9][0-9]{0,3}\z/', (string)$height)
+                && (int)$width <= 2048 && (int)$height <= 2048) {
+                $sizes[] = array((int)$width, (int)$height);
+            }
+        }
+        $sizes[] = array(240, 240);
+        $original = self::imageFilePath($imageRoot, $filename);
+        $originalModified = $original !== '' ? @filemtime($original) : false;
+        $stem = substr($filename, 0, strrpos($filename, '.'));
+        $candidates = array();
+        foreach ($sizes as $size) {
+            $candidates[] = 'cache/'.$stem.'-'.$size[0].'x'.$size[1].'.'.$extension;
+        }
+        $candidates[] = $filename;
+        foreach (array_unique($candidates) as $candidate) {
+            $resolved = self::imageFilePath($imageRoot, $candidate);
+            if ($resolved === '') {
+                continue;
+            }
+            if ($candidate !== $filename && $original !== '') {
+                $cachedModified = @filemtime($resolved);
+                // Never regenerate an obsolete thumbnail. Let the browser use
+                // the updated original when timestamps cannot confirm this cache.
+                if ($originalModified === false || $cachedModified === false || $cachedModified < $originalModified) {
+                    continue;
+                }
+            }
+            $branding = self::branding($config);
+            return $branding['website'].'image/'.implode('/', array_map('rawurlencode', explode('/', $candidate)));
+        }
+        return '';
+    }
+
+    private static function imageFilePath($imageRoot, $filename) {
+        // A missing file, an inaccessible cache or a deletion during this read
+        // must not emit PHP warnings into the catalog JSON.
+        $resolved = @realpath($imageRoot.$filename);
+        if ($resolved === false) {
+            return '';
+        }
+        $resolved = str_replace('\\', '/', $resolved);
+        return strpos($resolved, $imageRoot) === 0 && @is_file($resolved) ? $resolved : '';
+    }
+
     /** Read the store's existing branding; never fetch URLs or alter theme settings. */
     public static function branding($config) {
         $website = '';
@@ -351,7 +433,6 @@ class FeliceCountertopCatalog {
             $candidates = array_slice($candidates, 0, 1000);
         }
         $productModel = $this->registry->get('model_catalog_product');
-        $imageModel = $this->registry->get('model_tool_image');
         $tax = $this->registry->get('tax');
         $url = $this->registry->get('url');
         foreach ($candidates as $candidate) {
@@ -399,7 +480,7 @@ class FeliceCountertopCatalog {
             if ($hasRequiredOption) {
                 continue;
             }
-            $metadata['image'] = !empty($product['image']) ? $imageModel->resize($product['image'], 360, 240) : '';
+            $metadata['image'] = isset($product['image']) ? self::productImageUrl($product['image'], $config) : '';
             $metadata['url'] = html_entity_decode($url->link('product/product', 'product_id='.(int)$product['product_id'], true), ENT_QUOTES, 'UTF-8');
             $out['products'][] = $metadata;
         }

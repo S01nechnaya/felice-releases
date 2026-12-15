@@ -4,7 +4,6 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
         require_once DIR_SYSTEM.'library/felice_countertop/config.php';
         require_once DIR_SYSTEM.'library/felice_countertop/catalog.php';
         $this->load->model('catalog/product');
-        $this->load->model('tool/image');
     }
 
     private function enabled() {

@@ -58,7 +58,7 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual(count(FeliceCountertopConfig::rateDefinitions()), 16);
     hplAssert(!isset(FeliceCountertopConfig::rateDefinitions()['tiePack']), 'Accessories are not processing-PDF operations');
     hplEqual(FeliceCountertopConfig::accessoryDefinitions()['tiePack'], array('Стяжки для соединений', '₽/уп.'));
-    hplEqual(FeliceCountertopConfig::VERSION, '0.2.7');
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.8');
 });
 hplTest('Saved tariffs merge without being reset', function() {
     $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250, 'tiePack'=>715.5)));
@@ -254,7 +254,13 @@ class HplTestCurrency {
     public function convert($value, $from, $to) { hplEqual($from,'EUR'); hplEqual($to,'RUB'); return $value * 100; }
 }
 class HplTestTax { public function calculate($price, $class, $include) { return $include ? $price * 1.2 : $price; } }
-class HplTestImage { public function resize($image, $w, $h) { return 'https://felice.test/image/'.$image; } }
+class HplTestImage {
+    public $calls = 0;
+    public function resize($image, $w, $h) {
+        $this->calls++;
+        throw new RuntimeException('Native image decoding must never run during catalog calculation');
+    }
+}
 class HplTestUrl { public function link($route, $args = '', $secure = false) { return 'https://felice.test/index.php?route='.$route.($args !== '' ? '&'.$args : ''); } }
 if (!defined('DB_PREFIX')) define('DB_PREFIX', 'oc_');
 function hplRegistry($product) {
@@ -295,6 +301,140 @@ hplTest('Missing branding uses the observed Felice logo and phone, invalid schem
         $config->data['config_logo'] = $bad;
         hplEqual(FeliceCountertopCatalog::branding($config)['logo'], $fallback['logo']);
     }
+});
+
+$imageTemp = sys_get_temp_dir().'/felice_hpl_images_'.bin2hex(random_bytes(8));
+mkdir($imageTemp, 0700);
+hplTest('Catalog never calls native image resize and preserves stock and prices when an image is unavailable', function() use ($azulFull) {
+    foreach (array(0, 1, 2) as $quantity) {
+        $p = hplProduct($azulFull);
+        $p['image'] = 'catalog/hpl-test-without-native-resize.jpg';
+        $p['quantity'] = $quantity;
+        $p['stock_status'] = 'Ожидается поступление';
+        $p['price'] = 100;
+        $p['special'] = 80;
+        $r = hplRegistry($p);
+        $out = (new FeliceCountertopCatalog($r))->build(FeliceCountertopConfig::defaults());
+        hplEqual($r->data['model_tool_image']->calls, 0);
+        hplEqual(count($out['products']), 1);
+        hplEqual($out['products'][0]['quantity'], $quantity);
+        hplEqual($out['products'][0]['orderable'], true);
+        hplEqual($out['products'][0]['price'], 9600.0);
+        hplEqual($out['products'][0]['originalPrice'], 12000.0);
+        hplEqual($out['products'][0]['isSpecial'], true);
+        hplEqual($out['products'][0]['length'], 3050);
+        hplEqual($out['products'][0]['width'], 1320);
+        hplEqual($out['products'][0]['image'], '');
+        hplAssert(is_string(json_encode($out, JSON_UNESCAPED_UNICODE)), 'Catalog remains valid JSON without an image');
+        unset($r->data['model_tool_image']);
+        hplEqual((new FeliceCountertopCatalog($r))->build(array())['products'], $out['products'],
+            'Catalog does not depend on the native image model being loaded');
+    }
+});
+hplTest('Original image fallback encodes native UTF-8 filenames without reading or decoding image bytes', function() use ($imageTemp) {
+    $directory = $imageTemp.'/encoded';
+    $filename = 'catalog/Дуб 50% (1).jpg';
+    hplWrite($directory.'/'.$filename, 'Not an image: decoding these bytes would fail.');
+    $config = new HplTestConfig();
+    $config->data = array('config_ssl'=>'https://shop.example/shop/');
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory),
+        'https://shop.example/shop/image/catalog/%D0%94%D1%83%D0%B1%2050%25%20%281%29.jpg');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/missing.jpg', $config, $directory), '');
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory.'/missing-directory'), '');
+});
+hplTest('Existing cache priority is calculator size, configured theme size, category size, then original', function() use ($imageTemp) {
+    $directory = $imageTemp.'/priority';
+    $filename = 'catalog/Дуб (1).jpg';
+    $original = $directory.'/'.$filename;
+    $calculator = $directory.'/cache/catalog/Дуб (1)-360x240.jpg';
+    $theme = $directory.'/cache/catalog/Дуб (1)-320x200.jpg';
+    $category = $directory.'/cache/catalog/Дуб (1)-240x240.jpg';
+    foreach (array($original, $calculator, $theme, $category) as $file) hplWrite($file, 'No GD decoder needed');
+    $config = new HplTestConfig();
+    $config->data = array('config_ssl'=>'https://shop.example/', 'config_theme'=>'prostore',
+        'theme_prostore_image_product_width'=>'320', 'theme_prostore_image_product_height'=>200);
+    $base = 'https://shop.example/image/cache/catalog/%D0%94%D1%83%D0%B1%20%281%29-';
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory), $base.'360x240.jpg');
+    unlink($calculator);
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory), $base.'320x200.jpg');
+    unlink($theme);
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory), $base.'240x240.jpg');
+    unlink($original);
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory), $base.'240x240.jpg',
+        'An existing safe cache can be used without the original');
+    unlink($category);
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory), '');
+    hplWrite($original, 'Original fallback');
+    hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $directory),
+        'https://shop.example/image/catalog/%D0%94%D1%83%D0%B1%20%281%29.jpg');
+});
+hplTest('An outdated cached decor is skipped without regenerating or modifying image files', function() use ($imageTemp) {
+    $directory = $imageTemp.'/freshness';
+    $original = $directory.'/catalog/decor.jpg';
+    $cached = $directory.'/cache/catalog/decor-360x240.jpg';
+    hplWrite($original, 'New decor');
+    hplWrite($cached, 'Old decor');
+    touch($cached, 1000000000);
+    touch($original, 1000000100);
+    clearstatcache(true);
+    $config = new HplTestConfig();
+    $config->data = array('config_ssl'=>'https://shop.example/');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/decor.jpg', $config, $directory),
+        'https://shop.example/image/catalog/decor.jpg');
+    hplEqual(file_get_contents($cached), 'Old decor');
+    hplEqual(filemtime($cached), 1000000000);
+    touch($cached, 1000000200);
+    clearstatcache(true);
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/decor.jpg', $config, $directory),
+        'https://shop.example/image/cache/catalog/decor-360x240.jpg');
+});
+hplTest('Image lookup rejects unsafe paths and invalid UTF-8 without warnings or JSON contamination', function() use ($imageTemp) {
+    $config = new HplTestConfig();
+    $badPaths = array('', null, false, array('catalog/decor.jpg'), '../decor.jpg', 'catalog/../decor.jpg',
+        'catalog/./decor.jpg', '/catalog/decor.jpg', '//evil.example/decor.jpg', 'https://evil.example/decor.jpg',
+        'data:image/svg+xml,test', 'catalog//decor.jpg', 'catalog/decor.jpg?size=1', 'catalog/decor.jpg#x',
+        'catalog/decor.php', 'catalog/decor.svg.php', "catalog\\decor.jpg", "catalog/\0decor.jpg",
+        "catalog/\ndecor.jpg", "catalog/\xD0.jpg", "catalog/\xFF\xFE.jpg", str_repeat('a', 2050).'.jpg');
+    foreach ($badPaths as $filename) {
+        hplEqual(FeliceCountertopCatalog::productImageUrl($filename, $config, $imageTemp), '');
+    }
+});
+hplTest('Invalid theme dimensions cannot form cache paths or replace the safe original fallback', function() use ($imageTemp) {
+    $directory = $imageTemp.'/theme-values';
+    hplWrite($directory.'/catalog/decor.jpg', 'Original');
+    hplWrite($directory.'/cache/catalog/decor-300x200.jpg', 'Theme cache');
+    $config = new HplTestConfig();
+    foreach (array(array(), true, -1, 0, '300.5', '300/../../', 2049, INF, NAN) as $bad) {
+        $config->data = array('config_ssl'=>'https://shop.example/', 'config_theme'=>'prostore',
+            'theme_prostore_image_product_width'=>$bad, 'theme_prostore_image_product_height'=>200);
+        hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/decor.jpg', $config, $directory),
+            'https://shop.example/image/catalog/decor.jpg');
+    }
+    foreach (array(array('prostore'), '../prostore', 'prostore/../', 'prostore?x', str_repeat('x', 65)) as $badTheme) {
+        $config->data = array('config_ssl'=>'https://shop.example/', 'config_theme'=>$badTheme,
+            'theme_prostore_image_product_width'=>300, 'theme_prostore_image_product_height'=>200);
+        hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/decor.jpg', $config, $directory),
+            'https://shop.example/image/catalog/decor.jpg');
+    }
+});
+hplTest('Original and cache symlinks must stay inside the image root', function() use ($imageTemp) {
+    $directory = $imageTemp.'/containment/image';
+    $outside = $imageTemp.'/containment/image-other/decor.jpg';
+    hplWrite($directory.'/catalog/inside.jpg', 'Inside');
+    hplWrite($outside, 'Outside sibling must not match the image prefix');
+    symlink($outside, $directory.'/catalog/escape.jpg');
+    symlink($directory.'/catalog/inside.jpg', $directory.'/catalog/alias.jpg');
+    $config = new HplTestConfig();
+    $config->data = array('config_ssl'=>'https://shop.example/');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/escape.jpg', $config, $directory), '');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/alias.jpg', $config, $directory),
+        'https://shop.example/image/catalog/alias.jpg');
+    hplWrite($directory.'/cache/catalog/placeholder.txt', 'Ensure cache directory exists');
+    symlink($outside, $directory.'/cache/catalog/inside-360x240.jpg');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('catalog/inside.jpg', $config, $directory),
+        'https://shop.example/image/catalog/inside.jpg', 'Unsafe cached symlink falls back to the safe original');
+    symlink(dirname($outside), $directory.'/external');
+    hplEqual(FeliceCountertopCatalog::productImageUrl('external/decor.jpg', $config, $directory), '');
 });
 hplTest('Native special price, tax and RUB conversion are used', function() use ($azulFull) {
     $p = hplProduct($azulFull); $p['price'] = 100; $p['special'] = 80;
@@ -820,5 +960,6 @@ function hplRemoveTree($path) {
     rmdir($path);
 }
 hplRemoveTree($temp);
+hplRemoveTree($imageTemp);
 echo json_encode(array('passed'=>$passed,'failed'=>count($failed),'failures'=>$failed),JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT)."\n";
 exit(count($failed) ? 1 : 0);

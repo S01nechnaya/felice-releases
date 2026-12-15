@@ -12,6 +12,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'frontend_fixtur
 fixture.branding = {name:'FELICE TEST',logo:'/hpl-test-logo.svg',telephone:'+7 (347) 292-78-80',website:'https://felice.ru'};
 fixture.rates = {tiePack:660,rough:310,clean:520,chamfer:250,sinkCutout:2900,sinkGlue:4000,hobCutout:2900,hobGroove:2900,euroJoint:2800,rightJoint:1800,holeSmall:200,holeMedium:284,holeLarge:480,groove:380,bevel:612,milling:1004,water:2240};
 const emptyFixture = {...fixture, products: [], warnings: ['Тестовый каталог: подходящих материалов в наличии нет.']};
+const failedImageFixture = {...fixture, products:fixture.products.map(product => ({...product,image:'/hpl-missing-product-image.jpg'}))};
 let alternativeFixture = {...fixture, products:fixture.products.concat([
   {id:301,name:'ТЕСТ Акционный лист',manufacturer:'Этерно',decorKey:'test-promo',decorName:'Тестовая акция',length:3050,width:1320,thickness:12,quantity:1,price:9000,originalPrice:15000,isSpecial:true,directional:false},
   {id:302,name:'ТЕСТ Нет в наличии',manufacturer:'Этерно',decorKey:'test-empty',decorName:'Нулевой остаток',length:4200,width:1320,thickness:12,quantity:0,price:1,originalPrice:9000,isSpecial:true,directional:false},
@@ -143,6 +144,8 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/hpl-test-catalog') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(fixture)); return; }
   if (url.pathname === '/hpl-test-catalog-empty') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(emptyFixture)); return; }
+  if (url.pathname === '/hpl-test-failed-images') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(failedImageFixture)); return; }
+  if (url.pathname === '/hpl-missing-product-image.jpg') { res.writeHead(404, {'Content-Type':'text/plain'}); res.end('Fixture image unavailable'); return; }
   if (url.pathname === '/hpl-test-alternatives') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(alternativeFixture)); return; }
   if (url.pathname === '/hpl-test-purchases') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(purchaseFixture)); return; }
   if (url.pathname === '/hpl-test-logo.svg') {
@@ -157,7 +160,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(fragmentJson())); return;
     }
     res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : url.pathname === '/alternatives' ? html(alternativeFixture, '/hpl-test-alternatives') : url.pathname === '/purchases' ? html(purchaseFixture, '/hpl-test-purchases') : html(fixture));
+    res.end(url.pathname === '/category' ? categoryHtml() : url.pathname === '/empty' ? html(emptyFixture, '/hpl-test-catalog-empty') : url.pathname === '/alternatives' ? html(alternativeFixture, '/hpl-test-alternatives') : url.pathname === '/purchases' ? html(purchaseFixture, '/hpl-test-purchases') : url.pathname === '/failed-images' ? html(failedImageFixture, '/hpl-test-failed-images') : html(fixture));
   } catch (error) { pageErrors.push(error.message); res.end('Fixture failed: ' + error.message); }
 });
 
@@ -746,6 +749,27 @@ async function edgesAndPurchasesRegression(browser, address, dir) {
   } finally { await context.close(); }
 }
 
+async function failedImageRegression(browser, address) {
+  const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'}), page = await context.newPage();
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  let failedImages = 0;
+  page.on('response', response => { if (response.url().endsWith('/hpl-missing-product-image.jpg') && response.status() === 404) failedImages++; });
+  try {
+    await page.goto(address + '/failed-images',{waitUntil:'networkidle'});
+    await page.locator('#hpl-step-list [data-goto="3"]').click();
+    await page.locator('#hpl-material-list .hpl-decor-image').first().scrollIntoViewIfNeeded();
+    await page.locator('#hpl-material-list .hpl-decor-image').first().filter({hasText:'Фото не добавлено'}).waitFor({state:'visible'});
+    assert(failedImages > 0,'the regression must exercise an actual failed image response');
+    await chooseDecor(page);
+    await page.locator('#hpl-next-top').click();
+    await calculateQuote(page);
+    assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'missing original/cache image must not block an estimate');
+    await page.locator('#hpl-selected-material .hpl-result-image').filter({hasText:'Фото не добавлено'}).waitFor({state:'visible'});
+    assert.deepEqual(errors,[],'image fallback caused a JavaScript failure');
+    console.log('PASS unavailable product image: real HTTP404 becomes a placeholder, material remains selectable and Calculate still returns a confirmed estimate');
+  } finally { await context.close(); }
+}
+
 async function legacyEdgesMigrationRegression(browser, address) {
   const context = await browser.newContext({viewport:{width:1360,height:1000},reducedMotion:'reduce'}), page = await context.newPage();
   try {
@@ -966,6 +990,7 @@ async function main() {
     await alternativesRegression(browser,address);
     await edgesAndPurchasesRegression(browser,address,dir);
     await legacyEdgesMigrationRegression(browser,address);
+    await failedImageRegression(browser,address);
     await printRegression(browser,address,dir);
     const category = await categoryRegression(browser, address, dir);
     assert.deepEqual(pageErrors, [], 'real Twig fixture render errors');

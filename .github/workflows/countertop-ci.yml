@@ -42,6 +42,8 @@ jobs:
 
   php:
     runs-on: ubuntu-latest
+    env:
+      HPL_TWIG_AUTOLOAD: ${{ github.workspace }}/.hpl-opencart-runtime/upload/system/storage/vendor/autoload.php
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +53,14 @@ jobs:
         working-directory: modules/felice_countertop
     steps:
       - uses: actions/checkout@v4
+      - name: Pinned OpenCart Twig runtime for real HTTP rendering
+        uses: actions/checkout@v4
+        with:
+          repository: opencart/opencart
+          ref: 8b4144edc3d54bfabea1295f936f7962e3a81d59
+          path: .hpl-opencart-runtime
+          sparse-checkout: upload/system/storage/vendor
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
