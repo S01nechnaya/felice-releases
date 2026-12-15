@@ -102,7 +102,10 @@ if (!function_exists('felice_hub_updater_sites_root')) {
         $path=$private.'/module_manifest.json';
         if(!is_file($path)) return null;
         $data=json_decode((string)@file_get_contents($path),true);
-        if(!is_array($data) || ($data['architecture']??'')!=='unified-agent') return null;
+        if(!is_array($data) || !is_string($data['architecture']??null)) return null;
+        // Published .84 has the governance descriptor plus named feature tokens.
+        // Preserve the short historical discriminator, but reject other families.
+        if(!preg_match('~\Aunified-agent(?:-governance-v1(?: \+ [a-z0-9-]+)*)?\z~D',$data['architecture'])) return null;
         $release=$data['release']??($data['modules']['hub']['version']??null);
         return is_string($release)&&preg_match('~\A[0-9][0-9A-Za-z._-]{2,89}\z~D',$release)?$release:null;
     }

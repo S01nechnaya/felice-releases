@@ -59,6 +59,11 @@ class PackageGate(unittest.TestCase):
             module = json.loads(applied[builder.MODULE])
             agent = json.loads(applied[builder.AGENT])
             self.assertEqual([module[k] for k in ('version', 'release', 'agent')], ['1.0.0'] * 3)
+            base_module = json.loads(original[builder.MODULE])
+            self.assertTrue(base_module['architecture'].startswith('unified-agent-governance-v1 + '))
+            self.assertEqual(module['architecture'], base_module['architecture'])
+            self.assertEqual(manifest['base_files'],
+                             {name: builder.sha(raw) for name, raw in sorted(original.items())})
             self.assertEqual(agent['release_version'], '1.0.0')
             self.assertEqual(agent['base_versions'], ['0.9.84'])
             self.assertIn(b'VERSION = "1.0.0"', applied[builder.WORKER])

@@ -93,8 +93,12 @@ def manifests(files: dict[str, bytes]) -> None:
     module.update(version=VERSION, release=VERSION, agent=VERSION,
                   requires_agent_restart=True, verified_worker_restart=False,
                   hotfix='1.0.0: approved C1-C5 integration; final release candidate requires C6 acceptance.')
-    # Preserve the native updater's architecture discriminator; version/feature metadata is separate.
-    if module.get('architecture') != 'unified-agent':
+    # The published .84 manifest uses the full governance architecture descriptor,
+    # not the original short "unified-agent" label. Keep it byte-for-byte as a
+    # value; only the native updater's recognition of this family needs repair.
+    architecture = module.get('architecture')
+    if not isinstance(architecture, str) or not re.fullmatch(
+            r'unified-agent(?:-governance-v1(?: \+ [a-z0-9-]+)*)?', architecture):
         raise RuntimeError('Unexpected native HUB architecture')
     module['hub1_release_1_0_0'] = {
         'base_release': BASE, 'approval_is_execution': False,

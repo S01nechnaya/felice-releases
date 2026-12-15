@@ -61,6 +61,7 @@ require $argv[1].'/classes/updater.php';
 require_once $argv[1].'/classes/control_v0975.php';
 try {
     if($argv[2]==='rollback') $result=felice_hub_updater_rollback();
+    elseif($argv[2]==='current_release') $result=felice_hub_updater_current_release(felice_hub_updater_private_root());
     else {
         $candidate=felice_control_candidate_parse($argv[3]);
         if($candidate['kind']!=='hub') throw new RuntimeException('Not native HUB');
@@ -71,8 +72,8 @@ try {
 } catch(Throwable $e) {echo json_encode(['ok'=>false,'error'=>$e->getMessage()]);}
 """, encoding='utf-8')
 
-    def invoke(self, action='install'):
-        p = subprocess.run(['php', str(self.cli), str(self.plugin), action, str(self.package)],
+    def invoke(self, action='install', package=None):
+        p = subprocess.run(['php', str(self.cli), str(self.plugin), action, str(package or self.package)],
                            capture_output=True, text=True, timeout=60, check=True)
         return json.loads(p.stdout)
 
@@ -103,6 +104,7 @@ try {
 
     def test_hardened_native_route_refuses_drift_and_preserves_rollback(self):
         shutil.copyfile(PATCHED, self.updater)
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
         for victim in (builder.WORKER, next(name for name in sorted(self.original)
                                             if name not in self.report['changed_files'])):
             with self.subTest(victim=victim):
@@ -118,7 +120,14 @@ try {
         installed = self.invoke()
         self.assertTrue(installed['ok'], installed)
         self.assertEqual(installed['result']['changed'], len(self.report['changed_files']))
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '1.0.0'})
         pointer = self.last.read_bytes()
+        before_downgrade = self.snapshot()
+        older = builder.staging.RELEASES / 'FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz'
+        rejected = self.invoke(package=older)
+        self.assertFalse(rejected['ok'], rejected)
+        self.assertEqual(self.snapshot(), before_downgrade)
+        self.assertEqual(self.last.read_bytes(), pointer)
         receipt = self.private / 'backups/updates' / installed['result']['id'] / 'receipt.json'
         receipt_before = receipt.read_bytes()
         for name, meta in self.report['changed_files'].items():
@@ -132,6 +141,7 @@ try {
         self.assertTrue(restored['ok'], restored)
         self.assertEqual(restored['result']['restored'], len(self.report['changed_files']))
         self.assert_original()
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
 
 
 if __name__ == '__main__':
