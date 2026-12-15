@@ -54,14 +54,17 @@ jobs:
           extensions: curl, mbstring, zip
           coverage: none
       - name: PHP syntax
-        run: find upload -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find upload tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Build actual update package
         run: python3 tools/build_release.py
       - name: Backend and updater checks
         run: |
           for test in tests/hpl_*.test.php; do
+            if [ "$test" = "tests/hpl_native_installer.test.php" ]; then continue; fi
             if [ -f "$test" ]; then php "$test"; fi
           done
+      - name: Native OpenCart 3.0.3.8 installer on actual release ZIP
+        run: php tests/hpl_native_installer.test.php
 
   browser:
     runs-on: ubuntu-latest

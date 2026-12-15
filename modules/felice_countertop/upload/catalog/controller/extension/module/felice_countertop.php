@@ -50,7 +50,8 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             return;
         }
         $version = FeliceCountertopConfig::VERSION;
-        $this->document->addStyle('catalog/view/stylesheet/felice_countertop/category.css?v='.$version);
+        // The shared bundle also contains the estimate's print rules.
+        $this->document->addStyle('catalog/view/javascript/felice_countertop/style.css?v='.$version, 'stylesheet', 'all');
         $this->document->addScript('catalog/view/javascript/felice_countertop/category.js?v='.$version);
     }
 
@@ -121,7 +122,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             return;
         }
         $version = FeliceCountertopConfig::VERSION;
-        $this->document->addStyle('catalog/view/stylesheet/felice_countertop/editor.css?v='.$version);
+        $this->document->addStyle('catalog/view/javascript/felice_countertop/style.css?v='.$version, 'stylesheet', 'all');
         $this->document->addScript('catalog/view/javascript/felice_countertop/core.js?v='.$version);
         $this->document->addScript('catalog/view/javascript/felice_countertop/editor.js?v='.$version);
         $data['catalog_url'] = html_entity_decode($this->url->link('extension/module/felice_countertop/catalog', '', true), ENT_QUOTES, 'UTF-8');
@@ -176,7 +177,7 @@ class ControllerExtensionModuleFeliceCountertop extends Controller {
             'bootstrap_json' => json_encode(array('catalog' => $this->catalogData(), 'catalog_url' => $catalogUrl),
                 JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE));
         $result = array('html' => $this->load->view('extension/module/felice_countertop', $data),
-            'assets' => array('styles' => array('catalog/view/stylesheet/felice_countertop/editor.css?v='.$version),
+            'assets' => array('styles' => array('catalog/view/javascript/felice_countertop/style.css?v='.$version),
                 'scripts' => array('catalog/view/javascript/felice_countertop/core.js?v='.$version,
                     'catalog/view/javascript/felice_countertop/editor.js?v='.$version)));
         $this->response->setOutput(json_encode($result,

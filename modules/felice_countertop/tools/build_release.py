@@ -8,10 +8,28 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
+
+# Native OpenCart 3.0.3.8 marketplace/install.php checks directories as well as
+# files. Keep this early build guard in addition to the actual PHP installer test.
+NATIVE_INSTALL_PREFIXES = (
+    'admin/controller/extension/', 'admin/language/', 'admin/model/extension/',
+    'admin/view/image/', 'admin/view/javascript/', 'admin/view/stylesheet/',
+    'admin/view/template/extension/', 'catalog/controller/extension/',
+    'catalog/language/', 'catalog/model/extension/', 'catalog/view/javascript/',
+    'catalog/view/theme/', 'system/config/', 'system/library/', 'image/catalog/',
+)
+
+
+def native_install_path_allowed(path: str) -> bool:
+    return any(
+        (len(path) < len(prefix) and prefix.startswith(path))
+        or (len(path) > len(prefix) and path.startswith(prefix))
+        for prefix in NATIVE_INSTALL_PREFIXES
+    )
 
 
 def sha256(data: bytes) -> str:
@@ -58,6 +76,12 @@ def main() -> None:
         payload[rel] = path.read_bytes()
     if not payload:
         raise SystemExit('No payload')
+    destinations = set(payload)
+    for path in payload:
+        destinations.update(p.as_posix() for p in PurePosixPath(path).parents if p.as_posix() != '.')
+    for destination in sorted(destinations):
+        if not native_install_path_allowed(destination):
+            raise SystemExit('OpenCart native installer disallows: ' + destination)
     manifest = {
         'schema': 'felice.countertop.package.v1', 'module': MODULE,
         'version': VERSION,
@@ -72,7 +96,7 @@ def main() -> None:
             entries[file] = (ROOT / file).read_bytes()
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path, data in sorted(entries.items()):
-            info = zipfile.ZipInfo(path, date_time=(2026, 12, 14, 12, 0, 0))
+            info = zipfile.ZipInfo(path, date_time=(2026, 12, 15, 5, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
@@ -87,11 +111,11 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Согласованный светлый дизайн FELICE. Входной блок без перечисления брендов. Калькулятор раскрывается прямо в группе компакт-плиты HPL; сворачивание сохраняет введённые размеры и расчёт.',
+        'notes': 'Исправлена установка через OpenCart: стили перенесены в разрешённую папку, путь catalog/view/stylesheet исключён из пакета. Сохранены согласованный дизайн и раскрытие калькулятора в категории. Изменение прав папок для этого исправления не требуется.',
     }
     (args.output / 'latest-countertop.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (args.output / 'SHA256SUMS.txt').write_text(digest + '  ' + name + '\n', encoding='utf-8')
-    report = {'version': VERSION, 'payload_files': len(payload), 'zip_bytes': archive.stat().st_size, 'sha256': digest, 'archive_structure': 'PASS', 'file_hashes': 'PASS'}
+    report = {'version': VERSION, 'payload_files': len(payload), 'zip_bytes': archive.stat().st_size, 'sha256': digest, 'archive_structure': 'PASS', 'file_hashes': 'PASS', 'native_install_paths': 'PASS'}
     (args.output / 'PACKAGE_CHECKS.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False))
 

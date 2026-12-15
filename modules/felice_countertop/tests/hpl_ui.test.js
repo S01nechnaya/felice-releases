@@ -11,10 +11,14 @@ const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'frontend_fixture.json'), 'utf8'));
 const emptyFixture = {...fixture, products: [], warnings: ['Тестовый каталог: подходящих материалов в наличии нет.']};
 const jsBase = '/catalog/view/javascript/felice_countertop/';
-const cssBase = '/catalog/view/stylesheet/felice_countertop/';
+const versionMatch = /const VERSION = '([0-9.]+)'/.exec(fs.readFileSync(path.join(root, 'upload/system/library/felice_countertop/config.php'), 'utf8'));
+assert(versionMatch, 'cannot read the packaged module version');
+const releaseVersion = versionMatch[1];
+const stylePath = jsBase + 'style.css';
+const styleUrl = stylePath + '?v=' + releaseVersion;
 const assetPaths = {};
 for (const name of ['core.js', 'editor.js', 'category.js']) assetPaths[jsBase + name] = ['upload' + jsBase + name, 'application/javascript'];
-for (const name of ['editor.css', 'category.css']) assetPaths[cssBase + name] = ['upload' + cssBase + name, 'text/css'];
+assetPaths[stylePath] = ['upload' + stylePath, 'text/css'];
 const fragmentUrl = '/index.php?route=extension/module/felice_countertop/fragment&category_id=87';
 const catalogUrl = '/hpl-test-catalog';
 const pageErrors = [];
@@ -79,12 +83,11 @@ function renderModuleTwig(values) {
   return result;
 }
 function pageHeader(category = false) {
-  const styles = category ? ['category.css'] : ['editor.css'];
   const scripts = category ? ['category.js'] : ['core.js', 'editor.js'];
   return '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HPL isolated UI test</title>' +
-    styles.map(name => '<link rel="stylesheet" href="' + cssBase + name + '">').join('') +
+    '<link rel="stylesheet" media="all" href="' + styleUrl + '">' +
     '<style>*,*::before,*::after{box-sizing:border-box}body{margin:0;background:#f7f8fa;font-family:Arial,sans-serif}.container,.container-fluid{max-width:1180px;margin:auto;padding:20px}.test-header{padding:18px 30px;background:#fff;border-bottom:1px solid #ddd;color:#16324f;font-size:21px;font-weight:bold}.test-header small{display:inline-block;font-size:11px;color:#777;margin-left:20px}.breadcrumbs__title{margin:0 0 8px;color:#16324f}.breadcrumbs__menu{display:flex;gap:18px;list-style:none;padding:0;color:#66717f;font-size:13px}.test-category-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px}.test-filter,.test-products article{background:#fff;border:1px solid #dfe4ea;border-radius:6px;padding:18px}.test-filter label{display:block;margin:10px 0}.test-filter input,.test-filter select{width:100%;max-width:100%}.test-products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:20px 0}.test-products article{min-height:180px}.test-category-footer{margin:24px 0;padding:16px;background:#fff}@media(max-width:700px){.test-category-grid{grid-template-columns:minmax(0,1fr)}.test-products{grid-template-columns:minmax(0,1fr)}.test-header{padding:14px 20px}.test-header small{display:block;margin:5px 0 0}.container,.container-fluid{padding:16px}}</style>' +
-    scripts.map(name => '<script defer src="' + jsBase + name + '"></script>').join('') +
+    scripts.map(name => '<script defer src="' + jsBase + name + '?v=' + releaseVersion + '"></script>').join('') +
     '</head><body><header class="test-header">FELICE <small>ИЗОЛИРОВАННЫЙ ТЕСТ · ВЫМЫШЛЕННЫЕ ТОВАРЫ И ЦЕНЫ</small></header>';
 }
 function twigValues(catalog, url = catalogUrl) {
@@ -92,7 +95,7 @@ function twigValues(catalog, url = catalogUrl) {
     header:pageHeader(), footer:'</body></html>', category_entry:false, embedded:false,
     column_left:'', column_right:'', content_top:'', content_bottom:'', class:'col-sm-12',
     catalog_url:url, fragment_url:fragmentUrl, editor_url:'/index.php?route=extension/module/felice_countertop', category_title:'Компакт плита HPL',
-    heading_title:'Калькулятор столешницы HPL', version:'0.2.1',
+    heading_title:'Калькулятор столешницы HPL', version:releaseVersion,
     bootstrap_json:JSON.stringify({catalog, catalog_url:url}).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026')
   };
 }
@@ -106,7 +109,7 @@ function categoryHtml() {
 }
 function fragmentJson() {
   return {html:renderModuleTwig({...twigValues(fixture), embedded:true}), assets:{
-    styles:[cssBase + 'editor.css?v=0.2.1'], scripts:[jsBase + 'core.js?v=0.2.1', jsBase + 'editor.js?v=0.2.1']
+    styles:[styleUrl], scripts:[jsBase + 'core.js?v=' + releaseVersion, jsBase + 'editor.js?v=' + releaseVersion]
   }};
 }
 function validateRenderedBranches() {
@@ -117,6 +120,8 @@ function validateRenderedBranches() {
   assert(!category.includes('"products"'), 'category embeds the catalog before opening');
   assert(fragment.includes('id="felice-hpl"') && fragment.includes('id="felice-hpl-bootstrap"'), 'fragment real Twig must include editor root and bootstrap');
   assert(!fragment.includes('<html') && !fragment.includes('id="content"'), 'embedded real Twig must not nest a second page');
+  assert(category.includes('<link rel="stylesheet" media="all" href="' + styleUrl + '">'), 'category header must expose the same versioned print-capable stylesheet as its fragment');
+  assert.deepEqual(fragmentJson().assets.styles, [styleUrl], 'category and fragment stylesheet URLs differ');
 }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -168,6 +173,8 @@ async function categoryRegression(browser, address, dir) {
     assert.equal(fragmentCount(), 0, 'catalog fragment was fetched before CTA');
     assert.equal(count('/hpl-test-catalog'), 0, 'catalog was fetched before CTA');
     assert.equal(count(jsBase + 'core.js') + count(jsBase + 'editor.js'), 0, 'calculation scripts loaded before CTA');
+    assert.equal(count(stylePath), 1, 'category should request its shared stylesheet exactly once');
+    assert.equal(await page.locator('link[rel="stylesheet"][href="' + styleUrl + '"][media="all"]').count(), 1, 'shared stylesheet must support both screen and print');
     const entryText = await page.locator('#felice-hpl-category').innerText();
     assert(entryText.includes('Рассчитайте столешницу HPL 12 мм'), 'entry title changed');
     assert(!/Arcobaleno|Аркобалено|Этерно|Eterno/i.test(entryText), 'entry block must not list manufacturers');
@@ -191,6 +198,8 @@ async function categoryRegression(browser, address, dir) {
     assert.equal(fragmentCount(), 1, 'opening must fetch exactly one fragment');
     assert.equal(count(jsBase + 'core.js'), 1, 'core script should be loaded once on demand');
     assert.equal(count(jsBase + 'editor.js'), 1, 'editor script should be loaded once on demand');
+    assert.equal(count(stylePath), 1, 'opening requested the same stylesheet again');
+    assert.equal(await page.locator('link[rel="stylesheet"][href*="felice_countertop/"]').count(), 1, 'opening appended a duplicate stylesheet link');
     assert.equal(await page.locator('#felice-hpl-open').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#felice-hpl').count(), 1, 'duplicate editor roots');
     assert.equal(await page.locator('#felice-hpl-bootstrap').count(), 1, 'duplicate bootstraps');
@@ -270,10 +279,12 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     await assertNoOverflow(page, 'inline estimate at 390px');
     assert.equal(fragmentCount(), 1, 'mobile reopening fetched the catalog again');
+    assert.equal(count(stylePath), 1, 'reopening reloaded the shared stylesheet');
+    assert.equal(await page.locator('link[rel="stylesheet"][href*="felice_countertop/"]').count(), 1, 'reopening duplicated the shared stylesheet');
     assert.equal(navigations, 0, 'inline flow navigated away from category');
     assert.equal(page.url(), url, 'inline flow changed category filter URL');
     assert.deepEqual(errors, [], 'inline browser JavaScript errors');
-    console.log('PASS real category Twig/JS: lazy fragment and scripts, brand-free entry, inline CTA, native products/filter preserved, quote/step/dimensions survive collapse, inline print/cancel, 390px/desktop no overflow');
+    console.log('PASS real category Twig/JS: one shared screen/print stylesheet without duplicate request or link, lazy fragment and scripts, brand-free entry, inline CTA, native products/filter preserved, quote/step/dimensions survive collapse, inline print/cancel, 390px/desktop no overflow');
     return {closed, opened, mobile};
   } catch (error) {
     await page.screenshot({path:path.join(dir,'category-failure.jpg'), type:'jpeg', quality:60}).catch(() => {});

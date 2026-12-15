@@ -54,12 +54,31 @@
     url = sameOrigin(url);
     var key = type + ':' + url;
     if (assets[key]) return assets[key];
+    // The category already loads the shared category/editor stylesheet. Reuse
+    // that exact versioned URL instead of appending a second stylesheet link.
+    var existing = null;
+    if (type === 'style') {
+      var links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+      for (var i = 0; i < links.length; i++) {
+        if (!links[i].disabled && links[i].href === url) {
+          if (links[i].sheet) {
+            assets[key] = Promise.resolve();
+            return assets[key];
+          }
+          existing = links[i];
+          break;
+        }
+      }
+    }
     assets[key] = new Promise(function (resolve, reject) {
-      var element = document.createElement(type === 'style' ? 'link' : 'script');
-      var timer;
+      var element = existing || document.createElement(type === 'style' ? 'link' : 'script');
+      var timer, settled = false;
       function finish(error) {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timer);
-        element.onload = element.onerror = null;
+        element.removeEventListener('load', loaded);
+        element.removeEventListener('error', failed);
         if (error) {
           if (element.parentNode) element.parentNode.removeChild(element);
           delete assets[key];
@@ -68,17 +87,21 @@
           resolve();
         }
       }
-      element.onload = function () { finish(); };
-      element.onerror = function () { finish(new Error('Не удалось загрузить файлы калькулятора. Повторите попытку.')); };
-      if (type === 'style') {
-        element.rel = 'stylesheet';
-        element.href = url;
-      } else {
-        element.src = url;
-        element.async = false;
+      function loaded() { finish(); }
+      function failed() { finish(new Error('Не удалось загрузить файлы калькулятора. Повторите попытку.')); }
+      element.addEventListener('load', loaded);
+      element.addEventListener('error', failed);
+      if (!existing) {
+        if (type === 'style') {
+          element.rel = 'stylesheet';
+          element.href = url;
+        } else {
+          element.src = url;
+          element.async = false;
+        }
       }
       timer = window.setTimeout(function () { finish(new Error('Загрузка калькулятора заняла слишком много времени. Повторите попытку.')); }, 25000);
-      document.head.appendChild(element);
+      if (!existing) document.head.appendChild(element);
     });
     return assets[key];
   }

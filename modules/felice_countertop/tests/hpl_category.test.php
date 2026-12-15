@@ -52,8 +52,10 @@ class HplCategoryLoad {
 }
 class HplCategoryDocument {
     public $styles=array();public $scripts=array();
-    public function addStyle($url) { $this->styles[]=$url; }
+    public function addStyle($url,$rel='stylesheet',$media='screen') { $this->styles[]=array('href'=>$url,'rel'=>$rel,'media'=>$media); }
     public function addScript($url) { $this->scripts[]=$url; }
+    public function setTitle($title) {}
+    public function setDescription($description) {}
 }
 class HplCategoryResponse {
     public $headers=array();public $output='';
@@ -112,13 +114,19 @@ categoryTest('Configured category ID takes priority and never silently falls bac
     $db=new HplCategoryDb();$result=FeliceCountertopPlacement::resolve($db,2,1,55);
     categoryEqual($result['id'],0);categoryEqual($result['source'],'missing');categoryEqual(count($db->queries),1);
 });
-categoryTest('Category opening loads only lightweight assets, never products or editor assets',function() {
+categoryTest('Category opening loads one shared printable stylesheet and only the category script',function() {
     list($controller,$r)=categoryController('12_87');$route='product/category';$args=array();$controller->categoryBefore($route,$args);
     categoryEqual(count($r->data['document']->styles),1);categoryEqual(count($r->data['document']->scripts),1);
-    categoryAssert(strpos($r->data['document']->styles[0],'/category.css?v=')!==false);
+    categoryEqual($r->data['document']->styles[0],array('href'=>'catalog/view/javascript/felice_countertop/style.css?v='.FeliceCountertopConfig::VERSION,'rel'=>'stylesheet','media'=>'all'));
     categoryAssert(strpos($r->data['document']->scripts[0],'/category.js?v=')!==false);
     categoryEqual($r->data['db']->productReads,0);categoryEqual($r->data['load']->models,array());
     categoryEqual($route,'product/category');categoryEqual($args,array());
+});
+categoryTest('Standalone editor shares the exact stylesheet URL and enables print media',function() {
+    list($controller,$r)=categoryController();$controller->index();
+    categoryEqual($r->data['document']->styles,array(array('href'=>'catalog/view/javascript/felice_countertop/style.css?v='.FeliceCountertopConfig::VERSION,'rel'=>'stylesheet','media'=>'all')));
+    categoryEqual(count($r->data['document']->scripts),2);
+    categoryEqual($r->data['db']->productReads,1);
 });
 categoryTest('View event preserves native template, products, filter and existing modules',function() {
     list($controller,$r)=categoryController();$route='prostore/template/product/category';$code='native template source';
@@ -168,6 +176,7 @@ categoryTest('Requested fragment builds the catalog once and returns the actual 
     $boot=json_decode($data['bootstrap_json'],true);categoryAssert(isset($boot['catalog']['products'],$boot['catalog_url']));
     $result=json_decode($r->data['response']->output,true);categoryEqual($result['html'],'TEST EMBEDDED VIEW');
     categoryEqual(count($result['assets']['scripts']),2);categoryEqual(count($result['assets']['styles']),1);
+    categoryEqual($result['assets']['styles'],array('catalog/view/javascript/felice_countertop/style.css?v='.FeliceCountertopConfig::VERSION));
     categoryAssert(strpos($result['assets']['scripts'][0],'/core.js?v=')!==false);
     categoryAssert(strpos($result['assets']['scripts'][1],'/editor.js?v=')!==false);
     categoryEqual($r->data['load']->controllers,array(),'Fragment must not render a second page header/footer');

@@ -1,4 +1,4 @@
-# FELICE HPL calculator 0.2.1 — implementation contract
+# FELICE HPL calculator 0.2.2 — implementation contract
 
 Target: OpenCart 3.0.3.8-ce.1.1 + Prostore. Public route remains extension/module/felice_countertop. Standalone price calculator: no manager, contact gate, CRM, checkout or reservation. Only in-stock Arcobaleno/Eterno compact HPL 12 mm. Existing product cards supply full purchased-unit prices and stock.
 
@@ -22,7 +22,7 @@ calculate returns {ok,errors:[],warnings:[],parts:[expanded parts with blankLeng
 
 Sort options by total, then sheetCount. Each decor/finish group may mix its compatible stocked formats, respecting quantities. Product groups must never mix manufacturers or distinct decor/finish variants. If grouping cannot be established reliably, keep SKU separate. No catalog price 0, missing dimensions, thin panels or out-of-stock products as purchasable results.
 
-Frontend Twig receives bootstrap_json (JSON escaped for script use by PHP), catalog_url, heading_title, header/footer/column_left/column_right/content_top/content_bottom and version. Include scripts core.js then editor.js and stylesheet editor.css through OpenCart document. Public JSON method catalog returns the above catalog. No inline event handlers. UI roots id felice-hpl. Persist only calculation input in localStorage, not trusted prices/stock.
+Frontend Twig receives bootstrap_json (JSON escaped for script use by PHP), catalog_url, heading_title, header/footer/column_left/column_right/content_top/content_bottom and version. Include scripts core.js then editor.js and combined catalog/view/javascript/felice_countertop/style.css through OpenCart document with media=all. Public JSON method catalog returns the above catalog. No inline event handlers. UI roots id felice-hpl. Persist only calculation input in localStorage, not trusted prices/stock.
 
 ## Approved category pilot (0.2.1)
 
@@ -30,7 +30,7 @@ Use the light FELICE navy/red design. The entry heading is “Рассчитай
 
 Place the entry only in the resolved HPL category, below its heading/breadcrumbs and before filters/products. Open the quiz inline after the CTA, preserving the category URL and existing filter/product DOM. Load the catalog/calculation assets on first opening; collapse keeps the live editor and inputs for reopening. The module registers native OpenCart events, including when upgrading an existing installation. Remove module events on uninstall and when rolling files back to a version without the category integration. Do not edit the theme's global menu configuration.
 
-Reuse existing Twig filenames so the 0.2.0 updater accepts the release. New helpers stay inside module-owned library/JavaScript/stylesheet directories. The unchanged calculation engine may report core API version 0.2.0 while the module, catalog and package release are 0.2.1.
+Reuse existing Twig filenames so the 0.2.0 updater accepts the release. Helpers stay inside module-owned library/JavaScript directories. All shipped CSS uses the already allowed javascript/felice_countertop/style.css filename: native OpenCart 3 rejects catalog/view/stylesheet even though the old module updater accepted it. Do not delete historical server CSS during upgrades, so rollback can restore old controller references. The unchanged calculation engine may report core API version 0.2.0 while the module, catalog and package release are 0.2.2.
 
 Admin must preserve old module configuration on install/update, merge new defaults; no destructive migration. Native product attributes/name dimensions may initialize available stock automatically; optional per-product dimension/decor/direction overrides can live in module settings without changing synced products. No per-product mandatory verification bureaucracy. Save only module-owned settings.
 
