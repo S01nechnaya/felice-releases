@@ -50,7 +50,7 @@ jobs:
       - name: Verify published 0.9.84 source and manifest
         run: python3 development/hub-1.0/scripts/check_084_basis.py
       - name: 'C6: native Control install, verify, reinstall, export and rollback (prepared isolated updater)'
-        run: python3 development/hub-1.0/tests/test_c6_native_delivery.py --export-installed "$RUNNER_TEMP/hub1_candidate"
+        run: python3 development/hub-1.0/tests/test_c6_native_delivery.py --export-installed "$RUNNER_TEMP/hub1_candidate" --export-package "$RUNNER_TEMP/hub1_package_evidence"
       - name: Syntax check installed candidate
         run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
       - name: 'PHP stock history: UI, owned cursor endpoint, security and syntax'
@@ -166,3 +166,31 @@ jobs:
           assert feed['release'] == '0.9.84', 'Development must not publish the 1.0 release channel early'
           print('Publishing gate held; installed feed remains 0.9.84')
           PY
+
+      - name: Verify exact tested archive before retaining isolated evidence
+        run: |
+          cd "$RUNNER_TEMP/hub1_package_evidence"
+          sha256sum --strict -c SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          package = json.loads(Path('FELICE_HUB_v1_0_0_PACKAGE_CHECK.json').read_text())
+          install = json.loads(Path('HUB1_INSTALLED_TEST_REPORT.json').read_text())
+          archive = Path(package['archive'])
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == package['sha256'] == install['archive_sha256']
+          assert archive.stat().st_size == package['size']
+          assert package['release'] == '1.0.0' and package['base_release'] == '0.9.84'
+          assert install['byte_identical_independent_rebuild'] is True
+          assert install['hardened_updater_preloaded_fixture'] is True
+          assert install['safe_first_delivery_verified'] is False
+          assert install['publication_authorized'] is False
+          assert package['live_server_installed'] is False
+          print('Retaining exact isolated test archive:', package['sha256'])
+          PY
+      - name: Retain tested C6 package and evidence (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub1-isolated-candidate-not-for-install-${{ github.run_id }}
+          path: ${{ runner.temp }}/hub1_package_evidence/
+          if-no-files-found: error
+          retention-days: 30

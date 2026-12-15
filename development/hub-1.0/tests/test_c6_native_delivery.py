@@ -175,7 +175,7 @@ try {
             self.assertEqual(builder.record(self.target(name).read_bytes()), spec, name)
         return expected
 
-    def export_installed(self, destination):
+    def export_installed(self, destination, package_destination=None):
         """Export actual installed component bytes for the existing CI suite.
 
         Only the disposable fixture is installed, via the same Control POST
@@ -188,6 +188,15 @@ try {
                 or builder.staging.ROOT in destination.parents
                 or (destination.exists() and any(destination.iterdir()))):
             raise RuntimeError('Regression destination must be empty and outside repository')
+        if package_destination is not None:
+            package_destination = package_destination.resolve()
+            if (package_destination == Path('/') or package_destination == builder.staging.ROOT
+                    or builder.staging.ROOT in package_destination.parents
+                    or package_destination == destination
+                    or package_destination in destination.parents
+                    or destination in package_destination.parents
+                    or package_destination.exists()):
+                raise RuntimeError('Package evidence destination must be new, separate and outside repository')
         shutil.copyfile(PATCHED, self.updater)
         self.post_ok(changed=len(self.report['changed_files']))
         expected = self.assert_installed()
@@ -218,6 +227,28 @@ try {
             'installed_component_sha256': expected,
         }
         (destination / 'HUB1_INSTALLED_TEST_REPORT.json').write_bytes(builder.json_bytes(evidence))
+        if package_destination is not None:
+            # Retain exactly the archive passed to the native POST, rather
+            # than a fresh untested build. Independently rebuild and compare.
+            repeated = self.root / 'repeat_package'
+            repeated_report = builder.build(repeated)
+            for name in (builder.FILENAME, 'FELICE_HUB_v1_0_0_PACKAGE_CHECK.json', 'felice-update.json'):
+                self.assertEqual((self.package.parent / name).read_bytes(),
+                                 (repeated / name).read_bytes(), name)
+            self.assertEqual(repeated_report, self.report)
+            self.assertEqual(evidence['archive_sha256'], self.report['sha256'])
+            evidence['byte_identical_independent_rebuild'] = True
+            evidence['publication_authorized'] = False
+            (destination / 'HUB1_INSTALLED_TEST_REPORT.json').write_bytes(builder.json_bytes(evidence))
+            package_destination.mkdir(parents=True, exist_ok=False)
+            for name in (builder.FILENAME, 'FELICE_HUB_v1_0_0_PACKAGE_CHECK.json', 'felice-update.json'):
+                shutil.copyfile(self.package.parent / name, package_destination / name)
+            shutil.copyfile(destination / 'HUB1_INSTALLED_TEST_REPORT.json',
+                            package_destination / 'HUB1_INSTALLED_TEST_REPORT.json')
+            (package_destination / 'SHA256SUMS').write_text(
+                ''.join(f'{digest(path)}  {path.name}\\n'
+                        for path in sorted(package_destination.iterdir())), encoding='ascii')
+            self.assertEqual(digest(package_destination / builder.FILENAME), evidence['archive_sha256'])
         print('C6 native Control install → verified installed bytes → no-op reinstall → rollback: OK; '
               'first-delivery gate remains open; archive SHA-256 ' + evidence['archive_sha256'])
 
@@ -302,11 +333,12 @@ if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--export-installed':
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument('--export-installed', type=Path, required=True)
+        parser.add_argument('--export-package', type=Path)
         args = parser.parse_args()
         case = NativeDelivery()
         try:
             case.setUp()
-            case.export_installed(args.export_installed)
+            case.export_installed(args.export_installed, args.export_package)
         finally:
             case.doCleanups()
     else:
