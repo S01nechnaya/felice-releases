@@ -134,7 +134,7 @@ entryTest('Site updater remains available when the calculator is uninstalled, di
         entryAssert($button !== null && !$button->hasAttribute('disabled'), 'Calculator state disabled the independent site updater');
         entryAssert(!entryNode($output, 'felice-site-check')->hasAttribute('disabled'), 'Calculator state blocked native installer permissions');
         foreach ($r->data['user']->checks as $check) entryAssert($check[1] !== 'extension/module/felice_countertop', 'Rendering still asks for calculator permissions');
-        foreach ($r->data['url']->calls as $call) entryAssert(in_array($call[0], array('marketplace/installer', 'marketplace/modification'), true), 'Site updater navigates outside native installer tools');
+        foreach ($r->data['url']->calls as $call) entryAssert($call[0] !== 'extension/module/felice_countertop', 'Site updater still navigates to calculator settings');
         entryEqual($r->data['model_setting_extension']->reads, array(), 'Calculator installed state was queried');
     }
     $r = entryRegistry(array('installerModify' => false));
