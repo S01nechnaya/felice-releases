@@ -587,16 +587,22 @@
 }
 
 @media print {
-  @page felice-hpl-estimate { margin: 32mm 13mm 14mm; size: A4; }
+  @page felice-hpl-estimate { margin: 13mm 13mm 14mm; size: A4; }
   body.felice-hpl-print { margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; }
   body.felice-hpl-print > *:not(#felice-hpl-printout) { display: none !important; }
   body.felice-hpl-print #felice-hpl-printout { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; color: #233753 !important; font-size: 11px; }
   #felice-hpl-printout { container-type: normal; page: felice-hpl-estimate; }
   #felice-hpl-printout * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  /* Keep the fixed box inside each page fragment, then paint it into the
-     reserved margin. A negative top can wrap the box into the previous page
-     in Chromium, placing the logo at the bottom and omitting the last page. */
-  #felice-hpl-printout .hpl-print-header { position: fixed; top: 0; transform: translateY(-23mm); left: 0; right: 0; height: 19mm; display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-bottom: .3mm solid #dfe4ed; padding: 0 0 3mm; background: #fff; z-index: 1; }
+  /* A repeating table header reserves its own space on every page, including
+     the last one. No negative fixed offsets or browser margin-box support. */
+  #felice-hpl-printout .hpl-print-layout { table-layout: fixed; width: 100%; border-collapse: collapse; border: 0; }
+  #felice-hpl-printout .hpl-print-repeat { display: table-header-group; break-inside: avoid; }
+  #felice-hpl-printout .hpl-print-repeat > tr { break-inside: avoid; }
+  #felice-hpl-printout .hpl-print-repeat > tr > td { padding: 0 0 6mm; border: 0; }
+  #felice-hpl-printout .hpl-print-layout > tbody { display: table-row-group; }
+  #felice-hpl-printout .hpl-print-layout > tbody > tr, #felice-hpl-printout .hpl-print-body { break-inside: auto; }
+  #felice-hpl-printout .hpl-print-body { padding: 0; border: 0; vertical-align: top; }
+  #felice-hpl-printout .hpl-print-header { position: static; transform: none; height: 19mm; display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-bottom: .3mm solid #dfe4ed; padding: 0 0 3mm; background: #fff; }
   #felice-hpl-printout .hpl-print-logo { display: block; width: 48mm; height: 16mm; max-width: 48mm; object-fit: contain; padding: 2mm 3mm; background: #2c3e50; border-radius: 1mm; }
   #felice-hpl-printout .hpl-print-contacts { min-width: 0; text-align: right; color: #233753; font-size: 11px; line-height: 1.5; }
   #felice-hpl-printout .hpl-print-contacts strong { display: block; font-size: 13px; }

@@ -975,16 +975,22 @@
       var logo = element('img', { class: 'hpl-print-logo', src: logoUrl, alt: String(branding.name || 'FELICE'), loading: 'eager', decoding: 'sync' });
       var website = safeUrl(branding.website), websiteText = '';
       if (website) { try { websiteText = new URL(website).hostname; } catch (e) {} }
-      var printout = element('div', { id: 'felice-hpl-printout', class: 'felice-hpl hpl-print-document' }, [
-        element('header', { class: 'hpl-print-header' }, [
-          element('div', { class: 'hpl-print-logo-wrap' }, [logo]),
-          element('div', { class: 'hpl-print-contacts' }, [
-            element('strong', { class: 'hpl-print-telephone', text: telephone }),
-            websiteText ? element('span', { text: websiteText }) : null
-          ])
-        ]),
+      var printHeader = element('header', { class: 'hpl-print-header' }, [
+        element('div', { class: 'hpl-print-logo-wrap' }, [logo]),
+        element('div', { class: 'hpl-print-contacts' }, [
+          element('strong', { class: 'hpl-print-telephone', text: telephone }),
+          websiteText ? element('span', { text: websiteText }) : null
+        ])
+      ]);
+      var printBody = element('td', { class: 'hpl-print-body' }, [
         element('div', { class: 'hpl-eyebrow', text: 'FELICE · КОМПАКТ-ПЛИТА HPL 12 ММ' }), element('h1', { text: 'Расчёт столешницы' }),
         element('p', { class: 'hpl-caption', text: 'Сформирован ' + new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' }).format(new Date()) + '.' }), content
+      ]);
+      var printout = element('div', { id: 'felice-hpl-printout', class: 'felice-hpl hpl-print-document' }, [
+        element('table', { class: 'hpl-print-layout', role: 'presentation' }, [
+          element('thead', { class: 'hpl-print-repeat' }, [element('tr', {}, [element('td', {}, [printHeader])])]),
+          element('tbody', {}, [element('tr', {}, [printBody])])
+        ])
       ]);
       document.body.appendChild(printout);
       var imagePromises = [waitPrintImage(logo, 12000)];
@@ -993,7 +999,8 @@
         if (sequence !== printSequence) return;
         if (!images[0]) { clearPrint(); printNotice('Не удалось загрузить фирменный логотип для печати. Проверьте соединение и повторите попытку.', true); return; }
         printNotice('', false); document.body.classList.add('felice-hpl-print');
-        // Fixed header repeats inside a reserved page margin in the print CSS.
+        // The outer table repeats only its brand header on every printed page.
+        // Its body remains one estimate; the browser handles all page breaks.
         // Wait for images and a painted frame before opening the native dialog.
         requestAnimationFrame(function () { requestAnimationFrame(function () {
           if (sequence !== printSequence) return;
