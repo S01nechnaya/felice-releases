@@ -430,8 +430,15 @@ async function alternativesRegression(browser,address) {
 function verifyBrandedPdf(pdfPath) {
   const info = cp.execFileSync('pdfinfo',[pdfPath],{encoding:'utf8'});
   const pageCount = Number(/^Pages:\s+(\d+)/m.exec(info)[1]);
+  // Produce reviewable pages before assertions so a failed print check keeps
+  // the evidence needed to distinguish clipping from missing image content.
+  cp.execFileSync('pdftoppm',['-f','1','-l','1','-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-first-page')]);
+  cp.execFileSync('pdftoppm',['-f',String(pageCount),'-l',String(pageCount),'-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-last-page')]);
   assert(pageCount >= 3,'multipage regression must produce at least three real estimate pages');
   const textPages = cp.execFileSync('pdftotext',['-layout',pdfPath,'-'],{encoding:'utf8'}).split('\f').filter(text => text.trim());
+  const bbox = cp.execFileSync('pdftotext',['-bbox',pdfPath,'-'],{encoding:'utf8'});
+  const bboxPages = Array.from(bbox.matchAll(/<page\b[^>]*>([\s\S]*?)<\/page>/g));
+  const rasterFailures = [];
   assert.equal(textPages.length,pageCount);
   for (const [index,text] of textPages.entries()) {
     assert.equal((text.match(/292-78-80/g) || []).length,1,'company phone must appear once on page ' + (index + 1));
@@ -441,15 +448,22 @@ function verifyBrandedPdf(pdfPath) {
     assert(header,'cannot decode the rasterized PDF header');
     const width=Number(header[1]),height=Number(header[2]),offset=header[0].length;
     let logoRed=0,navyPad=0;
-    for (let y=5;y<Math.min(43,height);y++) for (let x=10;x<Math.min(120,width);x++) {
+    const redAll={count:0,minX:width,minY:height,maxX:-1,maxY:-1},navyTop={count:0,minX:width,minY:height,maxX:-1,maxY:-1};
+    const add=(box,x,y)=>{box.count++;box.minX=Math.min(box.minX,x);box.minY=Math.min(box.minY,y);box.maxX=Math.max(box.maxX,x);box.maxY=Math.max(box.maxY,y);};
+    for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
       const at=offset+(y*width+x)*3, red=ppm[at],green=ppm[at+1],blue=ppm[at+2];
-      if (red>180 && red<240 && green>20 && green<90 && blue>30 && blue<110) logoRed++;
-      if (red>=40 && red<=50 && green>=55 && green<=70 && blue>=70 && blue<=90) navyPad++;
+      const isRed=red>180 && red<240 && green>20 && green<90 && blue>30 && blue<110;
+      const isNavy=red>=40 && red<=50 && green>=55 && green<=70 && blue>=70 && blue<=90;
+      if (isRed) add(redAll,x,y);
+      if (isNavy && y<85) add(navyTop,x,y);
+      if (y>=5 && y<43 && x>=10 && x<120) {if(isRed) logoRed++;if(isNavy) navyPad++;}
     }
-    assert(logoRed>25,'loaded fixture logo image is missing from the header of PDF page ' + (index+1));
-    assert(navyPad>200,'dark pad behind the white logo must print with background graphics disabled on page ' + (index+1));
+    const phoneWords=bboxPages[index] ? Array.from(bboxPages[index][1].matchAll(/<word\b([^>]*)>([^<]*292-78-80[^<]*)<\/word>/g)).map(match=>({attributes:match[1],text:match[2]})) : [];
+    console.log('HPL_PRINT_PAGE_DIAGNOSTICS='+JSON.stringify({page:index+1,width,height,ppmOffset:offset,logoRed,navyPad,redAll,navyTop,phoneWords}));
+    if (!(logoRed>25)) rasterFailures.push('loaded fixture logo image is missing from the header of PDF page ' + (index+1));
+    if (!(navyPad>200)) rasterFailures.push('dark pad behind the white logo must print with background graphics disabled on page ' + (index+1));
   }
-  const bbox = cp.execFileSync('pdftotext',['-bbox',pdfPath,'-'],{encoding:'utf8'});
+  assert.deepEqual(rasterFailures,[],'PDF logo/pad raster checks failed');
   const pages = Array.from(bbox.matchAll(/<page\b[^>]*>([\s\S]*?)<\/page>/g));
   assert.equal(pages.length,pageCount);
   for (const [index,page] of pages.entries()) {
@@ -460,9 +474,14 @@ function verifyBrandedPdf(pdfPath) {
     assert(body.length && body.every(word=>Number(word[1])>=85),'body text overlaps the repeating header on page ' + (index+1));
   }
   assert.equal(textPages.join('\n').split('Ваши размеры').length-1,1,'body dimensions must be printed once, not repeated with the header');
-  cp.execFileSync('pdftoppm',['-f','1','-l','1','-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-first-page')]);
-  cp.execFileSync('pdftoppm',['-f',String(pageCount),'-l',String(pageCount),'-singlefile','-scale-to','1300','-png',pdfPath,path.join(path.dirname(pdfPath),'print-last-page')]);
   return pageCount;
+}
+
+function logPrintScreenshots(dir) {
+  for (const [file,label] of [['print-first-page.png','HPL_SCREENSHOT_PRINT_FIRST_PAGE_BASE64'],['print-last-page.png','HPL_SCREENSHOT_PRINT_LAST_PAGE_BASE64']]) {
+    const filename=path.join(dir,file);
+    if(fs.existsSync(filename)) console.log(label+'='+fs.readFileSync(filename).toString('base64'));
+  }
 }
 
 async function printRegression(browser,address,dir) {
@@ -481,15 +500,25 @@ async function printRegression(browser,address,dir) {
     assert(await page.locator('#felice-hpl-printout .hpl-print-logo').evaluate(img=>img.complete&&img.naturalWidth>0),'print must wait for the real logo image');
     assert.equal(await page.locator('#felice-hpl-printout #hpl-alternatives-print').count(),0);
     const pdfPath=path.join(dir,'branded-multipage-estimate.pdf');
+    await page.emulateMedia({media:'print'});
+    console.log('HPL_PRINT_DOM_DIAGNOSTICS='+JSON.stringify(await page.evaluate(()=>{
+      const selectors=['#felice-hpl-printout','.hpl-print-header','.hpl-print-logo','.hpl-print-contacts'];
+      return selectors.map(selector=>{
+        const node=document.querySelector(selector),rect=node.getBoundingClientRect(),css=getComputedStyle(node);
+        return {selector,rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},display:css.display,visibility:css.visibility,position:css.position,backgroundColor:css.backgroundColor,printColorAdjust:css.getPropertyValue('print-color-adjust'),objectFit:css.objectFit,padding:css.padding,naturalWidth:node.naturalWidth,currentSrc:node.currentSrc};
+      });
+    })));
     await page.pdf({path:pdfPath,format:'A4',printBackground:false,preferCSSPageSize:true,displayHeaderFooter:false});
-    const pages=verifyBrandedPdf(pdfPath);
+    let pages;
+    try { pages=verifyBrandedPdf(pdfPath); }
+    catch(error) {logPrintScreenshots(dir);throw error;}
+    await page.emulateMedia({media:null});
     await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
     assert.equal(await page.locator('#felice-hpl-printout').count(),0,'PDF/cancel must clear the print copy');
     assert(await page.locator('#hpl-result .hpl-result-totals').isVisible(),'print cleanup must preserve the screen estimate');
     console.log('PASS branded PDF: '+pages+' pages, loaded logo pixels and phone on every page, reserved header margin without overlap, one body estimate and no recommendation prices');
     if (process.env.HPL_PRINT_SCREENSHOTS === '1') {
-      console.log('HPL_SCREENSHOT_PRINT_FIRST_PAGE_BASE64='+fs.readFileSync(path.join(dir,'print-first-page.png')).toString('base64'));
-      console.log('HPL_SCREENSHOT_PRINT_LAST_PAGE_BASE64='+fs.readFileSync(path.join(dir,'print-last-page.png')).toString('base64'));
+      logPrintScreenshots(dir);
     }
   } finally { await context.close(); }
 }
