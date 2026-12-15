@@ -15,6 +15,8 @@ import tempfile
 import time
 from unittest.mock import patch
 
+import pymysql
+
 from playwright.sync_api import expect, sync_playwright
 import unified_agent as worker
 import hub1_direct_read_job as read_job
@@ -39,7 +41,8 @@ def verify_direct_unknown_lifecycle(t):
     # or a read/consent journal. Every approval and IO request comes via HTTP.
     for jid,cid,pid,before,after in [
         (910001,910001,'hp1_1234567890abcdef1234',['бесплатно'],['бесплатно','петли отдельно']),
-        (910002,910002,'hp1_aaaaaaaaaaaaaaaaaaaa',['бесплатно','петли отдельно'],['бесплатно','петли отдельно','ремонт отдельно'])]:
+        (910002,910002,'hp1_aaaaaaaaaaaaaaaaaaaa',['бесплатно','петли отдельно'],['бесплатно','петли отдельно','ремонт отдельно']),
+        (910003,910003,'hp1_bbbbbbbbbbbbbbbbbbbb',['бесплатно','петли отдельно'],['бесплатно','петли отдельно','ремонт отдельно'])]:
         scope={'domain':'direct','source':'yandex_direct','account_id':77,'account_external_id':'direct-77'}
         baseline={'schema':'felice.management_case.baseline.v1','owner_id':3,'analysis_job_id':jid,
                   'scope':scope,'read_policy':{'mode':'saved_only','max_external_requests':0}}
@@ -56,7 +59,7 @@ def verify_direct_unknown_lifecycle(t):
         t.execute("INSERT INTO hub_agent_strategy_memory(id,created_by,memory_type,domain,status,title,source_ref,baseline_json,action_json,outcome_json) VALUES(%s,3,'management_case','direct','proposed','Кухни',%s,%s,%s,'{}')",
                   (cid,'management_case:'+format(cid,'032x'),encode(baseline),encode(action)))
     t.execute("UPDATE hub_accounts SET settings_json=%s WHERE id=77",(encode({'timezone':'UTC'}),))
-    original_jobs=[t.job(i)['payload_json'] for i in (910001,910002)]
+    original_jobs=[t.job(i)['payload_json'] for i in (910001,910002,910003)]
     # Advance only the isolated test clocks, not any saved receipt, grant,
     # journal hash, observation or production implementation.
     clock_offset=timedelta(days=-20)
@@ -65,7 +68,7 @@ def verify_direct_unknown_lifecycle(t):
         def now(cls, tz=None):
             return datetime.now(tz)+clock_offset
 
-    terms=['бесплатно'];calls=[]
+    terms=['бесплатно'];calls=[];on_get=[]
     def fake_urlopen(request,timeout):
         assert request.full_url.endswith('/campaigns'), request.full_url
         body=json.loads(request.data);calls.append(deepcopy(body))
@@ -78,6 +81,8 @@ def verify_direct_unknown_lifecycle(t):
             raw=encode({'result':{'UpdateResults':[{'Id':123}]}}).encode()
         else:
             assert body['method']=='get' and body['params']['SelectionCriteria']['Ids']==[123],body
+            if on_get:
+                on_get.pop()()
             raw=encode({'result':{'Campaigns':[{'Id':123,'Type':'UNIFIED_CAMPAIGN','NegativeKeywords':{'Items':terms}}]}}).encode()
         class Reply:
             status=200
@@ -90,10 +95,12 @@ def verify_direct_unknown_lifecycle(t):
     def credential(kind,aid):
         assert (kind,aid)==('direct',77),(kind,aid)
         return {'token':'ISOLATED_TEST_ONLY','client_login':''}
-    def process(kind,jid):
-        row=t.job(jid)
+    def process(kind,jid,connection=None):
+        con=t.con if connection is None else connection
+        row=t.one(con,'SELECT * FROM hub_agent_jobs WHERE id=%s',(jid,))
         assert row['job_type']==kind and row['created_by']==3 and row['status']=='pending',row
-        assert t.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=%s AND status='pending'",(jid,))==1
+        with con.cursor() as cur:
+            assert cur.execute("UPDATE hub_agent_jobs SET status='running' WHERE id=%s AND status='pending'",(jid,))==1
         handler={'hub1_direct_read':worker.hub1_process_direct_read_job,
                  'hub1_direct_execute':worker.hub1_process_direct_execute_job,
                  'hub1_direct_reconcile':worker.hub1_process_direct_reconcile_job,
@@ -104,8 +111,8 @@ def verify_direct_unknown_lifecycle(t):
              patch('urllib.request.urlopen',side_effect=transport or AssertionError('effect must not access network')), \
              patch.object(read_job,'datetime',FixtureClock),patch.object(live_reader,'datetime',FixtureClock), \
              patch.object(execute_job,'datetime',FixtureClock),patch.object(effect_job,'datetime',FixtureClock):
-            result=handler(t.con,t.job(jid))
-        assert t.job(jid)['status']=='done',result
+            result=handler(con,t.one(con,'SELECT * FROM hub_agent_jobs WHERE id=%s',(jid,)))
+        assert t.one(con,'SELECT status FROM hub_agent_jobs WHERE id=%s',(jid,))['status']=='done',result
         return result
     executable=next((p for name in ('google-chrome','google-chrome-stable','chromium','chromium-browser') if (p:=shutil.which(name))),None)
     assert executable,'Chromium required for C5 gate'
@@ -200,13 +207,44 @@ def verify_direct_unknown_lifecycle(t):
                         open_card(910002);approve()
                         expect(page.locator('[data-hub1-execute-confirm]')).to_be_hidden()
                         second_read=fresh_read();second=confirm()
+                        # A distinct card authorizes exactly the same change.
+                        # Queue both through the real HTTP controller before
+                        # either executor starts. Interleave at the winner's
+                        # provider GET, while its real MariaDB advisory lock
+                        # is held; the other worker uses a separate connection.
+                        open_card(910003);approve()
+                        third_read=fresh_read();third=confirm()
+                        assert len({first,second,third})==3 and len({first_read,second_read,third_read})==3
+                        concurrent=[]
+                        def contend():
+                            with pymysql.connect(host='127.0.0.1',
+                                    port=int(os.environ['HUB1_TEST_MARIADB_PORT']),
+                                    user='hub1_test',password='hub1_fixture_only',
+                                    database='hub1_test',charset='utf8mb4',autocommit=True,
+                                    cursorclass=pymysql.cursors.DictCursor,
+                                    connect_timeout=5,read_timeout=20,write_timeout=20) as con:
+                                # Prove this is a different server session and
+                                # that the winner actually holds the native lock.
+                                winner=t.one(t.con,'SELECT CONNECTION_ID() AS id',())['id']
+                                other=t.one(con,'SELECT CONNECTION_ID() AS id',())['id']
+                                held=t.one(con,"SELECT IS_USED_LOCK('hub1_direct:77:123') AS id",())['id']
+                                assert winner!=other and held==winner,(winner,other,held)
+                                concurrent.append(process('hub1_direct_execute',third,con))
+                        on_get.append(contend)
                         applied=process('hub1_direct_execute',second)
+                        assert not on_get and len(concurrent)==1,concurrent
+                        loser=concurrent[0]
+                        assert loser['status']=='blocked' and loser['reason']=='campaign_execution_busy',loser
+                        assert loser['write_requests']==0 and loser['read_requests']==0,loser
+                        assert 'execution_attempt_started_at' not in json.loads(t.job(third)['payload_json'])
+                        assert t.one(t.con,"SELECT IS_USED_LOCK('hub1_direct:77:123') AS id",())['id'] is None
+                        print('C6: two separately confirmed identical Direct changes, real MariaDB lock contention, exactly one winner: OK')
                         assert applied['status']=='applied' and applied['application_verified'],applied
                         assert not applied['business_effect_measured']
                         open_card(910002)
                         expect(page.locator('[data-hub1-execute-confirm]')).to_be_hidden()
                         assert first!=second and first_read!=second_read
-                        assert [c['method'] for c in calls]==['get','get','update','get','get','get','get','update','get'],calls
+                        assert [c['method'] for c in calls]==['get','get','update','get','get','get','get','get','update','get'],calls
                         assert terms==['бесплатно','петли отдельно','ремонт отдельно']
                         # The verified execution is the real earlier browser
                         # request and worker receipt. Wait a simulated 20 days,
@@ -276,7 +314,7 @@ def verify_direct_unknown_lifecycle(t):
                         open_card(910002)
                         expect(page.locator('[data-hub1-effect-saved-experience]')).to_be_hidden()
                         subsequent_analysis(0)
-                        assert len(calls)==9,calls
+                        assert len(calls)==10,calls
                         print('Native saved effect → explicit browser approval → validated scoped management recall → revoke: OK')
                         assert not errors,errors
                         assert not blocked,blocked
@@ -293,5 +331,5 @@ def verify_direct_unknown_lifecycle(t):
     assert not json.loads(reviews[0]['payload_json'])['application_attribution_confirmed']
     attempts=t.many("SELECT id,payload_json FROM hub_agent_action_log WHERE action_type='hub1_direct_write_attempt' AND actor_user_id=3 ORDER BY id")
     assert len(attempts)==2 and attempts[0]['id']<reviews[0]['id']<attempts[1]['id'],attempts
-    assert [t.job(i)['payload_json'] for i in (910001,910002)]==original_jobs
+    assert [t.job(i)['payload_json'] for i in (910001,910002,910003)]==original_jobs
     print('Chromium/MariaDB C5: approval → exact read → unknown → observed → human review → separate new approval/read/write: OK')
