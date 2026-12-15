@@ -20,13 +20,15 @@ class FeliceSiteUpdater {
     private $storage;
     private $opencartVersion;
     private $phpVersion;
+    private $modificationRoot;
     private $restoreWritesStarted = false;
 
-    public function __construct($roots, $storage, $opencartVersion = null, $phpVersion = null) {
+    public function __construct($roots, $storage, $opencartVersion = null, $phpVersion = null, $modificationRoot = null) {
         $this->roots = $roots;
         $this->storage = rtrim($storage, '/\\').'/felice_site_updates';
         $this->opencartVersion = $opencartVersion === null ? (defined('VERSION') ? VERSION : '') : $opencartVersion;
         $this->phpVersion = $phpVersion === null ? PHP_VERSION : $phpVersion;
+        $this->modificationRoot = $modificationRoot === null ? (defined('DIR_MODIFICATION') ? DIR_MODIFICATION : rtrim($storage, '/\\').'/modification/') : $modificationRoot;
     }
 
     private static function version($value) {
@@ -78,12 +80,14 @@ class FeliceSiteUpdater {
         $versions = $this->storedVersions();
         $versions['felice_site_updater'] = self::VERSION;
         if (isset($this->roots['system'])) {
-            $file = rtrim($this->roots['system'], '/\\').'/library/felice_countertop/config.php';
-            if (is_file($file) && !is_link($file) && filesize($file) <= 262144) {
-                $bytes = file_get_contents($file);
-                if (preg_match('/\bconst\s+VERSION\s*=\s*[\'"]([0-9.]+)[\'"]\s*;/', $bytes, $match) && self::version($match[1])) {
-                    // Native/legacy installs do not write this updater's independent registry.
-                    $versions['felice_countertop'] = $match[1];
+            foreach (array('felice_countertop' => 'config.php', 'felice_site_updater' => 'site_updater.php') as $component => $name) {
+                $file = rtrim($this->roots['system'], '/\\').'/library/felice_countertop/'.$name;
+                if (is_file($file) && !is_link($file) && filesize($file) <= 262144) {
+                    $bytes = file_get_contents($file);
+                    if ($bytes !== false && preg_match('/\bconst\s+VERSION\s*=\s*[\'"]([0-9.]+)[\'"]\s*;/', $bytes, $match) && self::version($match[1])) {
+                        // Native/legacy installs and self-updates can precede this request's loaded classes.
+                        $versions[$component] = $match[1];
+                    }
                 }
             }
         }
@@ -93,6 +97,14 @@ class FeliceSiteUpdater {
     public function currentVersion($component) {
         $versions = $this->versions();
         return isset($versions[$component]) ? $versions[$component] : '0.0.0';
+    }
+
+    private function modifiedCopies($paths) {
+        $root = realpath($this->modificationRoot);
+        if ($root === false || !is_dir($root)) return array();
+        $affected = array();
+        foreach ($paths as $path) if (self::allowedPath($path) && is_file($root.'/'.$path)) $affected[] = $path;
+        return $affected;
     }
 
     public static function validateRelease($release, $currentVersion, $opencartVersion, $phpVersion, $requireNewer = true) {
@@ -281,7 +293,7 @@ class FeliceSiteUpdater {
         if (!is_dir($this->storage) && !mkdir($this->storage, 0700)) throw new RuntimeException('Не удалось создать каталог обновления.');
     }
 
-    private function locked($callback) {
+    private function locked($callback, $guardLegacy = true) {
         $this->ensureStorage();
         $path = $this->storage.'/update.lock';
         if (is_link($path)) throw new RuntimeException('Недопустимый файл блокировки.');
@@ -290,9 +302,24 @@ class FeliceSiteUpdater {
             if ($lock) fclose($lock);
             throw new RuntimeException('Другое обновление уже выполняется.');
         }
-        try { return call_user_func($callback); }
-        finally { flock($lock, LOCK_UN); fclose($lock); }
+        $legacyLock = null;
+        try {
+            // A request running 0.2.4 may still hold its older lock while this bridge arrives.
+            $legacy = dirname($this->storage).'/felice_countertop_updates';
+            if ($guardLegacy && is_dir($legacy)) {
+                if (is_link($legacy) || is_link($legacy.'/update.lock')) throw new RuntimeException('Недопустимый каталог прежнего обновления.');
+                $legacyLock = @fopen($legacy.'/update.lock', 'c+');
+                if (!$legacyLock || !flock($legacyLock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Прежний установщик ещё выполняет обновление. Повторите после его завершения.');
+            }
+            return call_user_func($callback);
+        } finally {
+            if (is_resource($legacyLock)) { flock($legacyLock, LOCK_UN); fclose($legacyLock); }
+            flock($lock, LOCK_UN); fclose($lock);
+        }
     }
+
+    /** Compatibility rollback takes the site lock first; its old engine acquires the legacy lock itself. */
+    public function withLegacyRollback($callback) { return $this->locked($callback, false); }
 
     protected function writeFile($path, $data, $mode = 0644) {
         $dir = dirname($path);
@@ -350,7 +377,7 @@ class FeliceSiteUpdater {
 
     public function staged() {
         $file = $this->storage.'/staged.json';
-        if (!is_file($file) || is_link($file) || filesize($file) > 65536) return null;
+        if (!is_file($file) || is_link($file) || filesize($file) > 524288) return null;
         $stage = json_decode(file_get_contents($file), true);
         if (!is_array($stage) || !isset($stage['id'], $stage['component'], $stage['version'], $stage['sha256'], $stage['release'], $stage['files_count'])
             || !is_string($stage['id']) || !preg_match('/\Apackage-[a-f0-9]{24}\z/D', $stage['id']) || !self::component($stage['component'])
@@ -361,6 +388,9 @@ class FeliceSiteUpdater {
             if ($release['component'] !== $stage['component'] || $release['version'] !== $stage['version'] || $release['sha256'] !== $stage['sha256']) return null;
             $stage['release'] = $release;
         } catch (Throwable $e) { return null; }
+        if (!isset($stage['modification_files'])) $stage['modification_files'] = array();
+        if (!is_array($stage['modification_files']) || count($stage['modification_files']) > 1500) return null;
+        foreach ($stage['modification_files'] as $path) if (!self::allowedPath($path)) return null;
         $archive = $this->storage.'/'.$stage['id'].'.zip';
         if (!is_file($archive) || is_link($archive) || filesize($archive) > self::MAX_ZIP) return null;
         return $stage;
@@ -377,7 +407,8 @@ class FeliceSiteUpdater {
                 $package = self::inspectArchive($archive, $release);
                 $old = $this->staged();
                 $stage = array('id' => $id, 'component' => $component, 'version' => $release['version'], 'sha256' => $release['sha256'],
-                    'release' => $release, 'files_count' => count($package['files']), 'downloaded_at' => gmdate('c'));
+                    'release' => $release, 'files_count' => count($package['files']), 'downloaded_at' => gmdate('c'),
+                    'modification_files' => $this->modifiedCopies(array_keys($package['files'])));
                 $this->writeFile($this->storage.'/staged.json', json_encode($stage, JSON_UNESCAPED_UNICODE), 0600);
                 $keep = true;
                 if ($old && $old['id'] !== $id) @unlink($this->storage.'/'.$old['id'].'.zip');
@@ -409,6 +440,7 @@ class FeliceSiteUpdater {
     }
 
     private function applyArchive($archive, $release) {
+        if (file_exists(dirname($this->storage).'/felice_countertop_updates/busy.json')) throw new RuntimeException('Сначала завершите откат незавершённого прежнего обновления.');
         $previous = $this->status();
         if ($previous && in_array($previous['state'], array('installing', 'failed'), true)) throw new RuntimeException('Сначала восстановите незавершённое обновление.');
         $package = self::inspectArchive($archive, $release);
@@ -418,7 +450,7 @@ class FeliceSiteUpdater {
         $afterVersions = $beforeVersions; $afterVersions[$release['component']] = $release['version'];
         $record = array('component' => $release['component'], 'name' => $release['name'], 'id' => $id, 'from' => $this->currentVersion($release['component']),
             'to' => $release['version'], 'created_at' => gmdate('c'), 'state' => 'prepared', 'versions_before' => $beforeVersions,
-            'versions_after' => $afterVersions, 'files' => array());
+            'versions_after' => $afterVersions, 'modification_files' => $this->modifiedCopies(array_keys($package['files'])), 'files' => array());
         foreach ($package['files'] as $path => $data) {
             $target = $this->target($path, false); $parent = dirname($target);
             while (!is_dir($parent)) $parent = dirname($parent);
@@ -483,6 +515,7 @@ class FeliceSiteUpdater {
                 if (!is_file($source) || filesize($source) > self::MAX_FILE || !isset($row['before_sha256'])
                     || !is_string($row['before_sha256']) || !hash_equals($row['before_sha256'], hash_file('sha256', $source))) throw new RuntimeException('Контрольная сумма резервной копии не совпадает.');
                 $data = file_get_contents($source);
+                if ($data === false || !hash_equals($row['before_sha256'], hash('sha256', $data))) throw new RuntimeException('Не удалось прочитать проверенную резервную копию.');
             }
             $restore[] = array('target' => $target, 'data' => $data, 'mode' => ((int)$row['mode']) & 0777);
         }
@@ -503,6 +536,7 @@ class FeliceSiteUpdater {
             $this->writeFile($this->storage.'/busy.json', json_encode(array('id' => $record['id'], 'started' => time())), 0600);
             try {
                 $this->restore($record, $record['state'] !== 'installed');
+                $record['modification_files'] = $this->modifiedCopies(array_column($record['files'], 'path'));
                 $record['state'] = 'rolled_back'; $this->journal($record); @unlink($this->storage.'/busy.json');
                 return $record;
             } catch (Throwable $e) {

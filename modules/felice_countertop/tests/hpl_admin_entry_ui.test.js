@@ -8,8 +8,6 @@ const http = require('node:http');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const ce = path.join(__dirname, 'fixtures', 'occlub3');
-const moduleTwig = fs.readFileSync(path.join(root, 'upload/admin/view/template/extension/module/felice_countertop.twig'), 'utf8');
-const version = /const VERSION = '([0-9.]+)'/.exec(fs.readFileSync(path.join(root, 'upload/system/library/felice_countertop/config.php'), 'utf8'))[1];
 const escape = value => String(value == null ? '' : value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));
 
 // Like hpl_ui.test.js, fail on unsupported Twig syntax. The small extension for
@@ -117,53 +115,66 @@ function installerHtml(twig, token) {
     help_upload:'Загрузите файл расширения .ocmod.zip', entry_upload:'Загрузить файл', button_upload:'Загрузить',
     text_loading:'Загрузка…', text_progress:'Процесс установки', entry_progress:'Прогресс', text_history:'История установки'});
 }
-function moduleHtml(token, feedback = '') {
-  const url = 'index.php?route=extension/module/felice_countertop&user_token=' + token;
-  return renderTwig(moduleTwig, {...commonValues(token), heading_title:'Феличе — калькулятор HPL', version, category_url:'', editor_url:'/calculator', cancel:'/modules',
-    action:url, category_id:87, placement_valid:true, placement_message:'Выбрана категория «Компакт плита HPL» (ID 87).', status:true,
-    rates:Array.from({length:15}, (_, index) => ({key:'rate' + index, label:'Тестовый тариф ' + (index + 1), value:310, unit:'₽/м'})), override_rows:[],
-    check_url:url.replace('felice_countertop&', 'felice_countertop/checkUpdate&'), install_url:url.replace('felice_countertop&', 'felice_countertop/installUpdate&'),
-    rollback_url:url.replace('felice_countertop&', 'felice_countertop/rollbackUpdate&'), update:null, backup:null,
-    update_feedback:feedback === 'success' || feedback === 'error', success:feedback === 'success' ? 'Установлена актуальная или более новая версия.' : feedback === 'settings' ? 'Настройки HPL-калькулятора сохранены.' : '',
-    error_warning:feedback === 'error' ? 'Не удалось получить каталог обновлений. Повторите проверку.' : '',
-    bootstrap_json:JSON.stringify({searchUrl:'/search'})});
-}
-
 function renderedFixtures() {
   const json = cp.execFileSync(process.env.PHP_BIN || 'php', [path.join(__dirname, 'hpl_admin_entry_fixture.php')], {encoding:'utf8'});
   const fixture = JSON.parse(json);
-  for (const name of ['enabled', 'denied', 'notInstalled', 'duplicate', 'expectedUrl', 'modulesUrl', 'token']) assert.equal(typeof fixture[name], 'string', 'PHP fixture is missing ' + name);
-  const pages = Object.fromEntries(['enabled', 'denied', 'notInstalled', 'duplicate'].map(name => [name, installerHtml(fixture[name], fixture.token)]));
+  const names = ['enabled', 'denied', 'moduleDenied', 'notInstalled', 'duplicate', 'flash'];
+  for (const name of names.concat(['expectedUrl', 'token'])) assert.equal(typeof fixture[name], 'string', 'PHP fixture is missing ' + name);
+  const pages = Object.fromEntries(names.map(name => [name, installerHtml(fixture[name], fixture.token)]));
   const native = installerHtml(fs.readFileSync(path.join(ce, 'installer.twig'), 'utf8'), fixture.token);
   const nativeScript = native.match(/<script type="text\/javascript">[\s\S]*?<\/script>/)[0];
   for (const [name, html] of Object.entries(pages)) {
-    assert.equal((html.match(/id="felice-hpl-github-entry"/g) || []).length, 1, name + ': duplicate bridge');
-    assert.equal((html.match(/id="felice-hpl-github-update"/g) || []).length, 1, name + ': duplicate button');
-    assert(html.includes(nativeScript), name + ': bridge changed the native installer JavaScript');
+    assert.equal((html.match(/id="felice-site-github-entry"/g) || []).length, 1, name + ': duplicate bridge');
+    assert.equal((html.match(/id="felice-site-github-update"/g) || []).length, 1, name + ': duplicate button');
+    assert.equal((html.match(/id="felice-site-updates"/g) || []).length, 1, name + ': duplicate update panel');
+    assert(html.includes(nativeScript), name + ': bridge changed native installer JavaScript');
     assert(html.includes('id="button-upload"'), name + ': native upload button disappeared');
+    assert(!html.includes('route=extension/module/felice_countertop'), name + ': site updating still redirects to calculator');
   }
   assert.equal(pages.enabled, pages.duplicate, 'injecting the bridge twice changed the page');
-  for (const feedback of ['', 'success', 'error', 'settings']) {
-    const html = moduleHtml(fixture.token, feedback);
-    assert.equal((html.match(/id="felice-hpl-updates"/g) || []).length, 1, 'module updater anchor must be unique');
-    assert(html.includes('Проверить обновления'), 'existing updater controls disappeared');
-  }
+  const moduleSource = fs.readFileSync(path.join(root, 'upload/admin/view/template/extension/module/felice_countertop.twig'), 'utf8');
+  assert(!moduleSource.includes('id="felice-hpl-updates"'), 'software updater remains in calculator settings');
   return {fixture, pages};
 }
 
 async function main() {
   const {fixture, pages} = renderedFixtures();
-  if (process.env.HPL_UI_RENDER_ONLY === '1') { console.log('PASS real CE Twig + PHP bridge and module feedback render contract (browser checks not run)'); return; }
+  if (process.env.HPL_UI_RENDER_ONLY === '1') { console.log('PASS real CE Twig + independent site updater render contract (browser checks not run)'); return; }
   let chromium;
   try { chromium = require('playwright-core').chromium; } catch (_) { chromium = require('playwright').chromium; }
-  const uploads = [], pageErrors = [], serverErrors = [];
+  const uploads = [], actions = [], pageErrors = [], serverErrors = [];
   const files = {'bootstrap.css':'text/css', 'stylesheet.css':'text/css', 'jquery-2.1.1.min.js':'application/javascript', 'bootstrap.min.js':'application/javascript'};
+  const release = {component:'felice_theme', name:'Оформление сайта', version:'1.0.0', current_version:'0.0.0', available:true,
+    package_schema:'felice.site.package.v1', sha256:'a'.repeat(64),
+    package_url:'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/TEST_THEME_1_0_0.ocmod.zip', notes:'Обновление оформления и другого дополнения. <script>throw new Error("must remain text")</script>'};
+  let state = {version:'0.0.0', stage:null, backup:null}, failInstall = false;
+  function updateResponse(action, body) {
+    if (action === 'check') return {ok:true, releases:[{...release, current_version:state.version, available:state.version !== release.version}], ...stateForUi(), message:'Каталог обновлений сайта получен.'};
+    if (action === 'download') {
+      assert.equal(body.get('component'), release.component); assert.equal(body.get('version'), release.version); assert.equal(body.get('sha256'), release.sha256);
+      state.stage = {id:'package-' + 'b'.repeat(24), component:release.component, version:release.version, sha256:release.sha256, files_count:3, release};
+      return {ok:true, ...stateForUi(), message:'Пакет скачан и проверен. Теперь его можно установить.'};
+    }
+    if (action === 'install') {
+      assert(state.stage); assert.equal(body.get('stage_id'), state.stage.id); assert.equal(body.get('component'), release.component);
+      state.backup = {id:'backup-' + 'c'.repeat(24), component:release.component, name:release.name, from:'0.0.0', to:'1.0.0', state:failInstall ? 'failed' : 'installed', legacy:false, files_count:3};
+      if (failInstall) { failInstall = false; return {ok:false, ...stateForUi(), error:'Обновление прервано. Восстановите последнюю копию в центре обновлений сайта.'}; }
+      state.version = '1.0.0'; state.stage = null;
+      return {ok:true, ...stateForUi(), installed:{component:release.component, version:state.version}, message:'Установлено: Оформление сайта 1.0.0.'};
+    }
+    if (action === 'rollback') {
+      assert(state.backup); assert.equal(body.get('backup_id'), state.backup.id); assert.equal(body.get('legacy'), '0');
+      state.version = '0.0.0'; state.backup.state = 'rolled_back';
+      return {ok:true, ...stateForUi(), restored:{component:release.component, version:state.version}, message:'Восстановлены файлы версии 0.0.0.'};
+    }
+    throw new Error('Unsupported site action: ' + action);
+  }
+  function stateForUi() { return {stage:state.stage, backup:state.backup, versions:{felice_site_updater:'1.0.0', felice_theme:state.version}}; }
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const send = (body, type = 'text/html; charset=utf-8') => { response.writeHead(200, {'Content-Type':type}); response.end(body); };
     try {
       if (url.pathname.startsWith('/fixture/') && files[path.basename(url.pathname)]) { const name = path.basename(url.pathname); send(fs.readFileSync(path.join(ce, name)), files[name]); return; }
-      if (url.pathname.endsWith('/view/javascript/felice_countertop_admin.js')) { send(fs.readFileSync(path.join(root, 'upload/admin/view/javascript/felice_countertop_admin.js')), 'application/javascript'); return; }
       if (url.pathname === '/favicon.ico') { response.writeHead(204); response.end(); return; }
       const route = url.searchParams.get('route');
       if (route === 'marketplace/installer/history') { send('<p id="fixture-native-history">История установки: тестовая запись</p>'); return; }
@@ -171,8 +182,20 @@ async function main() {
         let body = ''; request.on('data', chunk => { body += chunk.toString('latin1'); });
         request.on('end', () => { uploads.push({method:request.method, token:url.searchParams.get('user_token'), body}); send(JSON.stringify({text:'Штатная загрузка ZIP получила тестовый файл.'}), 'application/json'); }); return;
       }
-      if (route === 'extension/module/felice_countertop') { send(moduleHtml(fixture.token, url.searchParams.get('fixture_result') || '')); return; }
-      if (route === 'marketplace/installer') { const mode = url.searchParams.get('fixture_mode') || 'enabled'; assert(pages[mode], 'unknown fixture mode'); send(pages[mode]); return; }
+      if (route === 'marketplace/installer' && request.method === 'POST') {
+        let body = ''; request.on('data', chunk => { body += chunk; });
+        request.on('end', () => {
+          try {
+            const parsed = new URLSearchParams(body), action = parsed.get('felice_site_action');
+            assert.equal(url.searchParams.get('user_token'), fixture.token); actions.push({action, body, route, method:request.method});
+            send(JSON.stringify(updateResponse(action, parsed)), 'application/json');
+          } catch (error) { serverErrors.push(error.message); send(JSON.stringify({ok:false, error:error.message}), 'application/json'); }
+        }); return;
+      }
+      if (route === 'marketplace/installer') {
+        const mode = url.searchParams.get('fixture_mode') || 'enabled'; assert(pages[mode], 'unknown fixture mode');
+        state = {version:'0.0.0', stage:null, backup:null}; send(pages[mode]); return;
+      }
       response.writeHead(404); response.end('Fixture route not found');
     } catch (error) { serverErrors.push(error.message); response.writeHead(500); response.end(error.message); }
   });
@@ -189,81 +212,62 @@ async function main() {
     }
     browser = await chromium.launch({headless:true, ...(executablePath ? {executablePath} : {}), args:['--no-sandbox']});
     const context = await browser.newContext({viewport:{width:1280, height:900}, reducedMotion:'reduce'});
-    // Pinned styles import Google Fonts; the isolated regression needs no network.
     await context.route('**/*', route => new URL(route.request().url()).origin === address ? route.continue() : route.abort());
-    const page = await context.newPage();
-    page.on('pageerror', error => pageErrors.push(error.message));
+    const page = await context.newPage(); page.on('pageerror', error => pageErrors.push(error.message));
     const installerUrl = mode => address + '/admin/index.php?route=marketplace/installer&user_token=' + fixture.token + '&fixture_mode=' + mode;
-    const moduleUrl = new URL(fixture.expectedUrl, address + '/admin/index.php');
-    assert.equal(moduleUrl.searchParams.get('user_token'), fixture.token, 'bridge lost the session token');
-    assert.equal(moduleUrl.searchParams.get('route'), 'extension/module/felice_countertop');
-    assert.equal(moduleUrl.hash, '#felice-hpl-updates', 'bridge lost the updater anchor');
-
+    assert.equal(new URL(fixture.expectedUrl, address + '/admin/').searchParams.get('route'), 'marketplace/installer');
     for (const width of [1280, 375]) {
-      await page.setViewportSize({width, height:900});
-      await page.goto(installerUrl('enabled'), {waitUntil:'networkidle'});
-      const native = page.locator('#button-upload'), github = page.locator('#felice-hpl-github-update');
+      await page.setViewportSize({width, height:900}); await page.goto(installerUrl('enabled'), {waitUntil:'networkidle'});
+      const originalUrl = page.url(), native = page.locator('#button-upload'), github = page.locator('#felice-site-github-update');
       assert(await native.isVisible() && await github.isVisible(), width + ': installer controls must be visible');
-      assert.equal((await github.innerText()).trim(), 'Обновление через GitHub');
-      assert.equal(new URL(await github.getAttribute('href'), page.url()).href, moduleUrl.href);
+      assert.equal((await github.innerText()).trim(), 'Обновление через GitHub'); assert.equal(await github.getAttribute('href'), null);
       const layout = await page.evaluate(() => {
-        const upload = document.getElementById('button-upload'), entry = document.getElementById('felice-hpl-github-entry'), button = document.getElementById('felice-hpl-github-update');
+        const upload = document.getElementById('button-upload'), entry = document.getElementById('felice-site-github-entry'), button = document.getElementById('felice-site-github-update');
         const rect = node => { const r = node.getBoundingClientRect(); return {x:r.x, y:r.y, width:r.width, height:r.height}; };
         return {upload:rect(upload), button:rect(button), adjacent:upload.nextElementSibling === entry, sameParent:upload.parentNode === entry.parentNode, scrollWidth:document.documentElement.scrollWidth, viewport:innerWidth};
       });
       assert(layout.adjacent && layout.sameParent, width + ': GitHub entry must be beside the actual upload control');
       assert(layout.scrollWidth <= layout.viewport + 2, width + ': entry causes horizontal overflow');
       if (width > 767) { assert(Math.abs(layout.button.y - layout.upload.y) < 3, 'desktop buttons are on different rows'); assert(layout.button.x >= layout.upload.x + layout.upload.width, 'desktop controls overlap'); }
-      else { assert(layout.button.y >= layout.upload.y - 2 && layout.button.y <= layout.upload.y + layout.upload.height + 16, 'mobile button moved away from upload'); }
-      assert(/калькулятора? столешниц HPL/i.test(await page.locator('#felice-hpl-github-help').innerText()));
-      await page.screenshot({path:path.join(dir, width > 767 ? 'installer-desktop.png' : 'installer-mobile.png'), fullPage:true});
-      const chooser = page.waitForEvent('filechooser');
-      await native.click();
+      else assert(layout.button.y >= layout.upload.y - 2 && layout.button.y <= layout.upload.y + layout.upload.height + 16, 'mobile button moved away from upload');
+      const chooser = page.waitForEvent('filechooser'); await native.click();
       await (await chooser).setFiles({name:'hpl-test.ocmod.zip', mimeType:'application/zip', buffer:Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18), 'binary')});
       await page.locator('#progress-text').filter({hasText:'Штатная загрузка ZIP получила тестовый файл.'}).waitFor();
-      await page.waitForFunction(() => !document.getElementById('button-upload').disabled);
-      assert(await native.isEnabled(), 'native upload stayed disabled after its request');
-      assert.equal(await page.locator('#felice-hpl-github-update').count(), 1, 'native upload duplicated the entry');
-      await github.click();
-      await page.waitForURL(moduleUrl.href);
-      const panelTop = await page.locator('#felice-hpl-updates').evaluate(node => node.getBoundingClientRect().top);
-      assert(panelTop >= -2 && panelTop < 820, width + ': installer link did not open the updater section');
-      const checkButton = await page.locator('#felice-hpl-updates button').first().boundingBox();
-      assert(checkButton.y >= 0 && checkButton.y + checkButton.height <= 900, width + ': updater action is outside the viewport after following the anchor');
+      await page.waitForFunction(() => !document.getElementById('button-upload').disabled); assert(await native.isEnabled());
+      await github.click(); assert(await page.locator('#felice-site-updates').isVisible()); assert.equal(page.url(), originalUrl, 'opening updates leaves native installer');
+      await page.locator('#felice-site-check').click();
+      const card = page.locator('[data-component="felice_theme"]'); await card.waitFor();
+      assert((await card.innerText()).includes('<script>'), 'release notes did not remain literal text'); assert.equal(await card.locator('script').count(), 0);
+      const install = card.getByRole('button', {name:'Установить 1.0.0'}); assert(await install.isDisabled(), 'install enabled before verified download');
+      await card.getByRole('button', {name:'Скачать пакет', exact:true}).click();
+      await page.locator('#felice-site-notice').filter({hasText:'Пакет скачан и проверен'}).waitFor(); assert(await install.isEnabled());
+      assert.equal(state.version, '0.0.0', 'download changed installed state'); assert((await card.innerText()).includes('Проверены SHA-256 и 3 файлов'));
+      await page.screenshot({path:path.join(dir, width > 767 ? 'installer-desktop.png' : 'installer-mobile.png'), fullPage:true});
+      await install.click(); await page.locator('#felice-site-notice').filter({hasText:'Установлено: Оформление сайта 1.0.0.'}).waitFor();
+      assert((await card.innerText()).includes('Установлена актуальная')); assert.equal(page.url(), originalUrl);
+      await page.locator('#felice-site-rollback').click(); await page.locator('#felice-site-notice').filter({hasText:'Восстановлены файлы версии 0.0.0.'}).waitFor();
+      assert.equal(state.version, '0.0.0'); assert.equal(page.url(), originalUrl); assert(await native.isEnabled());
     }
-    assert.equal(uploads.length, 2, 'native upload should work once on desktop and once on mobile');
-    for (const upload of uploads) { assert.equal(upload.method, 'POST'); assert.equal(upload.token, fixture.token); assert(upload.body.includes('filename="hpl-test.ocmod.zip"'), 'native multipart file payload changed'); }
-
-    for (const mode of ['denied', 'notInstalled']) {
-      await page.goto(installerUrl(mode), {waitUntil:'networkidle'});
-      const button = page.locator('#felice-hpl-github-update');
-      assert.equal(await button.evaluate(node => node.tagName), 'BUTTON');
-      assert(await button.isDisabled(), mode + ': unavailable module entry must not navigate to a denied route');
-      const help = page.locator('#felice-hpl-github-help');
-      assert(await help.isVisible());
-      assert((await help.innerText()).length > 'Калькулятор столешниц HPL'.length, mode + ': activation/access explanation is missing');
-      const activation = help.locator('a'); assert.equal(await activation.count(), 1);
-      assert.equal(new URL(await activation.getAttribute('href'), page.url()).href, new URL(fixture.modulesUrl, page.url()).href);
-      assert(await page.locator('#button-upload').isEnabled(), mode + ': native upload must remain available');
+    assert.equal(uploads.length, 2);
+    for (const upload of uploads) { assert.equal(upload.method, 'POST'); assert.equal(upload.token, fixture.token); assert(upload.body.includes('filename="hpl-test.ocmod.zip"')); }
+    for (const mode of ['moduleDenied', 'notInstalled', 'duplicate']) {
+      await page.goto(installerUrl(mode), {waitUntil:'networkidle'}); await page.locator('#felice-site-github-update').click();
+      assert(await page.locator('#felice-site-check').isEnabled(), mode + ': calculator blocks independent updater');
+      assert.equal(await page.locator('#felice-site-updates').count(), 1); assert(await page.locator('#button-upload').isEnabled());
     }
-    await page.goto(installerUrl('duplicate'), {waitUntil:'networkidle'});
-    assert.equal(await page.locator('#felice-hpl-github-entry').count(), 1);
-    assert.equal(await page.locator('#felice-hpl-github-update').count(), 1);
-
-    for (const feedback of ['success', 'error', 'settings']) {
-      const url = new URL(moduleUrl.href); url.searchParams.set('fixture_result', feedback); if (feedback === 'settings') url.hash = '';
-      await page.goto(url.href, {waitUntil:'networkidle'});
-      const selector = feedback === 'settings' ? '#felice-hpl-admin > .alert-success' : '#felice-hpl-updates .alert-' + (feedback === 'error' ? 'danger' : 'success');
-      const notice = page.locator(selector); assert.equal(await notice.count(), 1, feedback + ': feedback is misplaced or duplicated');
-      assert(await notice.isVisible());
-      if (feedback !== 'settings') {
-        const bounds = await notice.boundingBox(); assert(bounds.y >= 0 && bounds.y + bounds.height <= 900, feedback + ': updater feedback is outside the viewport after anchor navigation');
-        assert.equal(await page.locator('#felice-hpl-admin > .alert').count(), 0, 'update feedback was also shown at the page top');
-      } else assert.equal(await page.locator('#felice-hpl-updates .alert').count(), 0, 'settings confirmation moved into the updater');
-    }
-    assert.deepEqual(serverErrors, [], 'fixture rendering errors');
-    assert.deepEqual(pageErrors, [], 'browser JavaScript errors');
-    console.log('PASS real CE installer: desktop/mobile entry beside upload, token + updater anchor, native multipart upload unchanged, duplicate avoidance, activation/access guidance, updater feedback at anchor');
+    await page.goto(installerUrl('denied'), {waitUntil:'networkidle'}); await page.locator('#felice-site-github-update').click();
+    assert(await page.locator('#felice-site-check').isDisabled()); assert((await page.locator('#felice-site-updates').innerText()).includes('права изменения раздела'));
+    await page.goto(installerUrl('flash'), {waitUntil:'networkidle'});
+    assert(await page.locator('#felice-site-updates').isVisible()); assert((await page.locator('#felice-site-notice').innerText()).includes('Установлена версия 0.2.5.'));
+    await page.goto(installerUrl('enabled'), {waitUntil:'networkidle'}); await page.locator('#felice-site-github-update').click(); await page.locator('#felice-site-check').click();
+    const card = page.locator('[data-component="felice_theme"]'); await card.waitFor(); await card.getByRole('button', {name:'Скачать пакет', exact:true}).click();
+    await page.locator('#felice-site-notice').filter({hasText:'Пакет скачан и проверен'}).waitFor(); failInstall = true;
+    await card.getByRole('button', {name:'Установить 1.0.0'}).click(); await page.locator('#felice-site-notice.alert-danger').waitFor();
+    assert(await page.locator('#felice-site-rollback').isVisible(), 'failed automatic recovery did not expose rollback without reloading');
+    await page.locator('#felice-site-rollback').click(); await page.locator('#felice-site-notice').filter({hasText:'Восстановлены файлы версии 0.0.0.'}).waitFor();
+    for (const action of actions) { assert.equal(action.route, 'marketplace/installer'); assert.equal(action.method, 'POST'); }
+    assert.deepEqual(serverErrors, []); assert.deepEqual(pageErrors, []);
+    console.log('PASS real CE installer: desktop/mobile inline site updates, independent module state, staged download/install/rollback on native route, failure recovery button, native upload/history retained, permission and flash state');
   } finally { if (browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

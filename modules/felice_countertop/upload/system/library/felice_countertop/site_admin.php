@@ -32,14 +32,16 @@ class FeliceSiteAdmin {
         return array('id' => $record['id'], 'component' => $record['component'],
             'name' => isset($record['name']) ? $record['name'] : $record['component'], 'from' => $record['from'], 'to' => $record['to'],
             'state' => $record['state'], 'created_at' => isset($record['created_at']) ? $record['created_at'] : '',
-            'legacy' => !empty($record['legacy']), 'files_count' => count($record['files']));
+            'legacy' => !empty($record['legacy']), 'files_count' => count($record['files']),
+            'modification_refresh_required' => !empty($record['modification_files']));
     }
 
     private static function stage($updater) {
         $stage = $updater->staged();
         if (!$stage) return null;
         return array('id' => $stage['id'], 'component' => $stage['component'], 'version' => $stage['version'],
-            'sha256' => $stage['sha256'], 'files_count' => $stage['files_count'], 'release' => $stage['release']);
+            'sha256' => $stage['sha256'], 'files_count' => $stage['files_count'], 'release' => $stage['release'],
+            'modification_refresh_required' => !empty($stage['modification_files']));
     }
 
     private static function value($request, $key) {
@@ -75,24 +77,41 @@ class FeliceSiteAdmin {
                 $record = $updater->install(self::value($request, 'component'), self::value($request, 'version'),
                     self::value($request, 'sha256'), self::value($request, 'stage_id'));
                 $result['message'] = 'Установлено: '.$record['name'].' '.$record['to'].'. Файлы сохранены в резервной копии.';
+                if (!empty($record['modification_files'])) {
+                    $result['modification_refresh_required'] = true;
+                    $result['message'] = 'Файлы выпуска '.$record['to'].' заменены. Для завершения обновления нажмите «Обновить» в штатном разделе «Модификаторы».';
+                }
                 $result['installed'] = array('component' => $record['component'], 'version' => $record['to']);
             } elseif ($action === 'rollback') {
                 if (self::value($request, 'legacy') === '1') {
-                    if ($updater->status()) throw new RuntimeException('Сначала используйте резервную копию центра обновлений сайта.');
-                    $legacy = self::legacyUpdater();
-                    if (!$legacy) throw new RuntimeException('Прежняя резервная копия недоступна.');
-                    $record = $legacy->rollback(self::value($request, 'backup_id'));
+                    $record = $updater->withLegacyRollback(function() use ($updater, $request) {
+                        if ($updater->status()) throw new RuntimeException('Сначала используйте резервную копию центра обновлений сайта.');
+                        $legacy = self::legacyUpdater();
+                        if (!$legacy) throw new RuntimeException('Прежняя резервная копия недоступна.');
+                        return $legacy->rollback(self::value($request, 'backup_id'));
+                    });
                     self::legacyRollbackEvents($registry, $record['from']);
                     $record['component'] = 'felice_countertop';
                     $result['reload'] = true;
                 } else $record = $updater->rollback(self::value($request, 'backup_id'));
                 $result['message'] = 'Восстановлены файлы версии '.$record['from'].'.';
+                if (!empty($record['modification_files'])) {
+                    $result['modification_refresh_required'] = true;
+                    $result['message'] .= ' Для завершения отката обновите штатные модификаторы.';
+                }
                 $result['restored'] = array('component' => $record['component'], 'version' => $record['from']);
             } else throw new RuntimeException('Неизвестное действие центра обновлений.');
             $result['stage'] = self::stage($updater);
             $result['backup'] = self::backup($updater);
             $result['versions'] = $updater->versions();
-        } catch (Throwable $e) { $result = array('ok' => false, 'error' => $e->getMessage()); }
+        } catch (Throwable $e) {
+            $result = array('ok' => false, 'error' => $e->getMessage());
+            // A failed automatic restore must expose its recovery button immediately.
+            if (isset($updater)) {
+                try { $result['stage'] = self::stage($updater); $result['backup'] = self::backup($updater); $result['versions'] = $updater->versions(); }
+                catch (Throwable $statusError) { /* Keep the original operation error. */ }
+            }
+        }
         $json = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $response = $registry->get('response');
         if (is_object($response)) {
@@ -121,6 +140,7 @@ class FeliceSiteAdmin {
         $href = html_entity_decode($url->link('marketplace/installer', 'user_token='.rawurlencode($known), true), ENT_QUOTES, 'UTF-8');
         $boot = array('url' => $href, 'canModify' => $user->hasPermission('modify', 'marketplace/installer'),
             'releases' => array(), 'versions' => array(), 'stage' => null, 'backup' => null, 'error' => '', 'success' => '');
+        $boot['modificationUrl'] = html_entity_decode($url->link('marketplace/modification', 'user_token='.rawurlencode($known), true), ENT_QUOTES, 'UTF-8');
         try {
             $updater = self::updater();
             $boot['versions'] = $updater->versions(); $boot['stage'] = self::stage($updater); $boot['backup'] = self::backup($updater);
@@ -167,6 +187,7 @@ class FeliceSiteAdmin {
   toggle.addEventListener('click', function () { if (panel.hidden) open(); else { panel.hidden = true; toggle.setAttribute('aria-expanded', 'false'); } });
   if (location.hash === '#felice-site-updates' || boot.error || boot.success) open();
   function message(text, error) { notice.textContent = text || ''; notice.className = text ? 'alert alert-' + (error ? 'danger' : 'success') : ''; }
+  function modificationLink(parent) { var link = node('a', 'Открыть штатный раздел «Модификаторы»'); link.href = boot.modificationUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; parent.appendChild(node('br')); parent.appendChild(link); }
   function versionCompare(left, right) { var a = String(left).split('.'), b = String(right).split('.'); for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = Number(a[i] || 0) - Number(b[i] || 0); if (d) return d; } return 0; }
   function setBusy(value) { busy = value; Array.prototype.forEach.call(panel.querySelectorAll('button'), function (button) { button.disabled = value || !boot.canModify || button.getAttribute('data-unavailable') === '1'; }); }
   function action(name, values, pending) {
@@ -177,11 +198,13 @@ class FeliceSiteAdmin {
     fetch(boot.url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8', 'Accept':'application/json'}, body:body})
       .then(function (response) { return response.json(); })
       .then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.error ? result.error : 'Не удалось выполнить действие.');
+        if (!result) throw new Error('Не удалось выполнить действие.');
         ['releases', 'stage', 'backup', 'versions'].forEach(function (key) { if (Object.prototype.hasOwnProperty.call(result, key)) boot[key] = result[key]; });
+        if (!result.ok) { render(); throw new Error(result.error || 'Не удалось выполнить действие.'); }
         var changed = result.installed || result.restored;
         if (changed) boot.releases.forEach(function (release) { if (release.component === changed.component) { release.current_version = changed.version; release.available = versionCompare(release.version, changed.version) > 0; } });
         render(); message(result.message + (result.reload ? ' Обновите страницу, чтобы открыть восстановленный интерфейс.' : ''), false);
+        if (result.modification_refresh_required) { notice.className = 'alert alert-warning'; modificationLink(notice); }
       })
       .catch(function (error) { message(error.message && error.message !== 'Unexpected token < in JSON at position 0' ? error.message : 'Ответ сервера не получен. Проверьте сессию администратора и повторите действие.', true); })
       .then(function () { setBusy(false); });
@@ -197,12 +220,17 @@ class FeliceSiteAdmin {
     var controls = node('div', undefined, 'felice-site-actions'), download = node('button', isStaged(release) ? 'Скачать заново' : 'Скачать пакет', 'btn btn-default');
     download.type = 'button'; download.disabled = !boot.canModify;
     download.addEventListener('click', function () { action('download', selection(release), 'Скачиваем и проверяем пакет…'); }); controls.appendChild(download);
+    var ready = isStaged(release) && !(boot.backup && ['installing', 'failed'].indexOf(boot.backup.state) !== -1);
     var install = node('button', 'Установить ' + release.version, 'btn btn-success'); install.type = 'button';
-    install.setAttribute('data-unavailable', isStaged(release) ? '0' : '1'); install.disabled = !boot.canModify || !isStaged(release);
-    install.addEventListener('click', function () { if (!isStaged(release)) return; var data = selection(release); data.stage_id = boot.stage.id; action('install', data, 'Устанавливаем обновление и сохраняем прежние файлы…'); }); controls.appendChild(install);
+    install.setAttribute('data-unavailable', ready ? '0' : '1'); install.disabled = !boot.canModify || !ready;
+    install.addEventListener('click', function () { if (!ready) return; var data = selection(release); data.stage_id = boot.stage.id; action('install', data, 'Устанавливаем обновление и сохраняем прежние файлы…'); }); controls.appendChild(install);
     var source = node('a', 'Скачать архив на компьютер'); source.href = release.package_url; source.target = '_blank'; source.rel = 'noopener noreferrer'; controls.appendChild(source);
     box.appendChild(controls);
     if (isStaged(release)) box.appendChild(node('p', 'Пакет скачан. Проверены SHA-256 и ' + boot.stage.files_count + ' файлов. Можно установить.', 'text-success'));
+    if (isStaged(release) && boot.stage.modification_refresh_required) {
+      var warning = node('p', 'После установки потребуется нажать «Обновить» в штатном разделе «Модификаторы», чтобы изменения вступили в силу.', 'alert alert-warning');
+      modificationLink(warning); box.appendChild(warning);
+    }
     return box;
   }
   function render() {
@@ -217,6 +245,7 @@ class FeliceSiteAdmin {
         var rollback = node('button', 'Откатить к ' + value.from, 'btn btn-warning'); rollback.type = 'button'; rollback.disabled = !boot.canModify; rollback.id = 'felice-site-rollback';
         rollback.addEventListener('click', function () { action('rollback', {backup_id:value.id, legacy:value.legacy ? '1' : '0'}, 'Восстанавливаем прежние файлы…'); }); box.appendChild(rollback);
       } else box.appendChild(node('p', 'Откат уже выполнен.', 'text-muted'));
+      if (value.modification_refresh_required) { var refresh = node('p', 'Для применения этих файлов требуется обновление модификаторов.', 'text-warning'); modificationLink(refresh); box.appendChild(refresh); }
       backup.appendChild(box);
     }
   }

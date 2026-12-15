@@ -178,16 +178,17 @@ categoryTest('Unrelated routes, other categories and child categories remain unc
     }
 });
 categoryTest('Disabled or updating calculator does not alter category and blocks its fragment',function() {
-    foreach(array('disabled','busy') as $reason) {
+    foreach(array('disabled','busy','site-busy') as $reason) {
         list($controller,$r)=categoryController('87',$reason==='disabled'?0:1);
-        if($reason==='busy') { mkdir(DIR_STORAGE.'felice_countertop_updates',0700);file_put_contents(DIR_STORAGE.'felice_countertop_updates/busy.json','{}'); }
+        $busyDirectory=DIR_STORAGE.($reason==='site-busy'?'felice_site_updates':'felice_countertop_updates');
+        if($reason!=='disabled') { mkdir($busyDirectory,0700);file_put_contents($busyDirectory.'/busy.json','{}'); }
         try {
             $route='product/category';$args=array();$data=array('content_top'=>'native');$code='native';
             $controller->categoryBefore($route,$args);$controller->categoryView($route,$data,$code);$controller->fragment();
             categoryEqual($data,array('content_top'=>'native'));categoryEqual($r->data['document']->scripts,array());
             categoryEqual($r->data['db']->queries,array());categoryEqual($r->data['load']->models,array());
             categoryAssert(in_array('HTTP/1.1 503 Service Unavailable',$r->data['response']->headers,true));
-        } finally { if($reason==='busy') { unlink(DIR_STORAGE.'felice_countertop_updates/busy.json');rmdir(DIR_STORAGE.'felice_countertop_updates'); } }
+        } finally { if($reason!=='disabled') { unlink($busyDirectory.'/busy.json');rmdir($busyDirectory); } }
     }
 });
 categoryTest('Fragment rejects unrelated category before fetching any catalog',function() {

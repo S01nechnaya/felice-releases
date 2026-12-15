@@ -90,18 +90,20 @@ if (!class_exists('ControllerMarketplaceInstaller', false)) {
     exit(1);
 }
 
-entryTest('Modified actual CE index adds one adjacent GitHub link and preserves upload/history/progress', function() use ($base) {
+entryTest('Modified actual CE index adds one adjacent site updater panel and preserves upload/history/progress', function() use ($base) {
     $r = entryRegistry();
     $beforeFiles = entrySnapshot($base.'/site/');
     $output = entryPage($r);
     entryNativePreserved($output);
-    entryEqual(substr_count($output, 'id="felice-hpl-github-entry"'), 1, 'GitHub wrapper is missing or duplicated');
-    $link = entryNode($output, 'felice-hpl-github-update');
-    entryAssert($link !== null && $link->tagName === 'a', 'Installed authorised module has no active update link');
-    entryEqual($link->getAttribute('href'), 'https://felice.test/renamed-secret-admin/index.php?route=extension/module/felice_countertop&user_token=entry-test-token#felice-hpl-updates', 'Update link lost the native URL, current token or updates anchor');
-    entryEqual($link->getAttribute('title'), 'Обновление калькулятора HPL через GitHub', 'Update tooltip changed');
-    entryEqual($r->data['model_setting_extension']->reads, array('module'), 'Installed state was not checked exactly once');
-    entryEqual($r->data['load']->models, array('setting/extension'), 'Rendering loads unexpected mutable services');
+    entryEqual(substr_count($output, 'id="felice-site-github-entry"'), 1, 'GitHub wrapper is missing or duplicated');
+    $button = entryNode($output, 'felice-site-github-update');
+    entryAssert($button !== null && $button->tagName === 'button' && !$button->hasAttribute('disabled'), 'Native installer cannot open site update panel');
+    entryAssert(!$button->hasAttribute('href'), 'Site updater must stay inside the installer');
+    entryEqual($button->getAttribute('aria-controls'), 'felice-site-updates', 'Button lost its inline panel');
+    entryEqual($button->getAttribute('title'), 'Обновление сайта через GitHub', 'Update tooltip is not site-wide');
+    entryAssert(entryNode($output, 'felice-site-check') !== null, 'Check/download/install panel missing');
+    entryEqual($r->data['model_setting_extension']->reads, array(), 'Rendering still depends on calculator installed state');
+    entryEqual($r->data['load']->models, array(), 'Rendering loads unexpected mutable services');
     entryEqual($r->data['load']->controllers, array('common/header', 'common/column_left', 'common/footer'), 'Native index invoked extra controllers');
     entryEqual($r->data['load']->views[0]['data']['user_token'], 'entry-test-token', 'Native view lost its session token');
     entryEqual(entrySnapshot($base.'/site/'), $beforeFiles, 'Installer rendering wrote shop files');
@@ -123,20 +125,22 @@ entryTest('Expired, missing and malformed tokens and absent installer access lea
     }
 });
 
-entryTest('Uninstalled module with stale permissions and installed module without access show disabled GitHub and native Modules', function() {
+entryTest('Site updater remains available when the calculator is uninstalled, disabled or inaccessible', function() {
     foreach (array(array('installed' => false), array('moduleAccess' => false), array('installed' => false, 'moduleAccess' => false)) as $options) {
         $r = entryRegistry($options);
         $output = entryPage($r);
         entryNativePreserved($output);
-        $button = entryNode($output, 'felice-hpl-github-update');
-        entryAssert($button !== null && $button->tagName === 'button' && $button->hasAttribute('disabled'), 'Unauthorised or unactivated module retained an active GitHub link');
-        entryEqual($button->getAttribute('aria-disabled'), 'true', 'Disabled action is missing accessible state');
-        entryAssert(!$button->hasAttribute('href'), 'Disabled action still navigates to module');
-        $modules = entryNode($output, 'felice-hpl-activate-module');
-        entryAssert($modules !== null, 'Native module activation route is missing');
-        entryEqual($modules->getAttribute('href'), 'https://felice.test/renamed-secret-admin/index.php?route=marketplace/extension&user_token=entry-test-token&type=module', 'Fallback uses a hardcoded admin path or loses its token/type');
-        foreach ($r->data['url']->calls as $call) entryAssert($call[0] !== 'extension/module/felice_countertop', 'Disabled entry linked to the module index and its event repair');
+        $button = entryNode($output, 'felice-site-github-update');
+        entryAssert($button !== null && !$button->hasAttribute('disabled'), 'Calculator state disabled the independent site updater');
+        entryAssert(!entryNode($output, 'felice-site-check')->hasAttribute('disabled'), 'Calculator state blocked native installer permissions');
+        foreach ($r->data['user']->checks as $check) entryAssert($check[1] !== 'extension/module/felice_countertop', 'Rendering still asks for calculator permissions');
+        foreach ($r->data['url']->calls as $call) entryAssert(in_array($call[0], array('marketplace/installer', 'marketplace/modification'), true), 'Site updater navigates outside native installer tools');
+        entryEqual($r->data['model_setting_extension']->reads, array(), 'Calculator installed state was queried');
     }
+    $r = entryRegistry(array('installerModify' => false));
+    $output = entryPage($r);
+    entryAssert(entryNode($output, 'felice-site-check')->hasAttribute('disabled'), 'Read-only installer user can submit updates');
+    entryAssert(strpos($output, 'права изменения раздела') !== false, 'Read-only explanation missing');
 });
 
 entryTest('View-after event uses the exact native route, preserves data and is idempotent with OCMOD', function() {
@@ -177,37 +181,71 @@ entryTest('Unrelated routes, missing or ambiguous upload anchors and non-string 
     entryEqual($r->data['load']->models, array(), 'Unsupported output queried module state');
 });
 
-entryTest('Missing module files, absent helper after rollback and model errors preserve native installer availability', function() {
-    foreach (array(DIR_APPLICATION.'controller/extension/module/felice_countertop.php', DIR_APPLICATION.'view/template/extension/module/felice_countertop.twig', DIR_SYSTEM.'library/felice_countertop/admin_entry.php') as $file) {
-        $bytes = file_get_contents($file);
-        unlink($file);
+entryTest('Calculator file removal does not remove site updating; missing shared helper preserves native installer', function() {
+    foreach (array(DIR_APPLICATION.'controller/extension/module/felice_countertop.php', DIR_APPLICATION.'view/template/extension/module/felice_countertop.twig') as $file) {
+        $bytes = file_get_contents($file); unlink($file);
+        try {
+            $r = entryRegistry(); $output = entryPage($r);
+            entryNativePreserved($output);
+            entryAssert(entryNode($output, 'felice-site-updates') !== null, 'Calculator file removal removed site updates');
+        } finally { entryWrite($file, $bytes); }
+    }
+    foreach (array('admin_entry.php', 'site_admin.php', 'site_updater.php') as $name) {
+        $file = DIR_SYSTEM.'library/felice_countertop/'.$name;
+        $bytes = file_get_contents($file); unlink($file);
         try {
             $r = entryRegistry();
-            entryEqual(entryPage($r), entryNativeHtml(), 'Stale OCMOD broke native installer after removal of '.$file);
+            entryEqual(entryPage($r), entryNativeHtml(), 'Missing optional helper broke native installer: '.$name);
             $route = 'marketplace/installer'; $data = array(); $output = entryNativeHtml();
             (new ControllerExtensionModuleFeliceCountertop($r))->installerEntry($route, $data, $output);
-            entryEqual($output, entryNativeHtml(), 'Stale after-event broke native installer after removal of '.$file);
+            entryEqual($output, entryNativeHtml(), 'Stale after-event broke native installer: '.$name);
         } finally { entryWrite($file, $bytes); }
     }
     $r = entryRegistry(); $r->data['model_setting_extension']->fail = true;
-    entryEqual(entryPage($r), entryNativeHtml(), 'Optional extension lookup error broke native index');
-    $r->data['load']->afterEvent = true;
-    entryEqual(entryPage($r), entryNativeHtml(), 'Optional extension lookup error broke event-enabled native index');
+    entryAssert(entryNode(entryPage($r), 'felice-site-updates') !== null, 'Site updater still calls extension-installed model');
 });
 
-entryTest('Current token is encoded and links use the same URL service with safely escaped attributes', function() {
+entryTest('Current token uses the native installer URL and is safely encoded in inline bootstrap', function() {
     $token = 'test&token="quoted"';
     $r = entryRegistry(array('token' => $token));
     $output = entryRender($r);
-    $link = entryNode($output, 'felice-hpl-github-update');
-    entryAssert($link !== null, 'Encoded-token update link is missing');
-    $href = $link->getAttribute('href');
-    parse_str(parse_url($href, PHP_URL_QUERY), $args);
-    entryEqual($args['route'], 'extension/module/felice_countertop', 'Token changed the navigation route');
-    entryEqual($args['user_token'], $token, 'Token was not encoded or did not round-trip');
-    entryEqual(parse_url($href, PHP_URL_FRAGMENT), 'felice-hpl-updates', 'Token changed the target anchor');
-    entryAssert(!$link->hasAttribute('quoted'), 'Token escaped into a new HTML attribute');
-    entryEqual($r->data['url']->calls[0], array('extension/module/felice_countertop', 'user_token='.rawurlencode($token), true), 'Bridge bypassed native secure URL service');
+    entryAssert(entryNode($output, 'felice-site-github-update') !== null, 'Encoded-token update button missing');
+    entryEqual($r->data['url']->calls[0], array('marketplace/installer', 'user_token='.rawurlencode($token), true), 'Bridge bypassed native secure URL service');
+    entryAssert(strpos($output, 'test%26token%3D%22quoted%22') !== false, 'Encoded token missing from action URL');
+    entryAssert(strpos($output, 'route=extension/module/felice_countertop') === false, 'Update operations still route through calculator');
+});
+
+entryTest('POST actions require native installer modification rights and session token; GET does not change files', function() use ($base) {
+    foreach (array('token', 'modify', 'method', 'array-action', 'unknown') as $case) {
+        $r = entryRegistry();
+        $r->data['request']->post = array('felice_site_action' => 'download');
+        $r->data['request']->server['REQUEST_METHOD'] = 'POST';
+        if ($case === 'token') $r->data['request']->get['user_token'] = 'expired';
+        elseif ($case === 'modify') $r->data['user']->permissions['modify:marketplace/installer'] = false;
+        elseif ($case === 'method') $r->data['request']->server['REQUEST_METHOD'] = 'GET';
+        elseif ($case === 'array-action') $r->data['request']->post['felice_site_action'] = array('install');
+        else $r->data['request']->post['felice_site_action'] = 'arbitrary-code';
+        $before = entrySnapshot($base.'/');
+        $result = FeliceCountertopAdminEntry::inject($r, entryNativeHtml());
+        $decoded = json_decode($result, true);
+        entryAssert(is_array($decoded) && $decoded['ok'] === false && !empty($decoded['error']), 'Unsafe action was not rejected: '.$case);
+        entryEqual(FeliceCountertopAdminEntry::inject($r, $result), $result, 'Double OCMOD/event invocation executed action again');
+        entryEqual(entrySnapshot($base.'/'), $before, 'Rejected action wrote files: '.$case);
+        entryEqual(count($r->data['response']->headers), 2, 'Double invocation repeated response side effects');
+        entryEqual($r->data['db']->mutations, array(), 'Rejected action mutated database');
+    }
+    $r = entryRegistry(); $r->data['request']->get['felice_site_action'] = 'install';
+    entryAssert(entryNode(entryPage($r), 'felice-site-updates') !== null, 'GET query was treated as an action');
+});
+
+entryTest('Legacy update completion flash appears in the native site panel and is consumed once', function() {
+    $r = entryRegistry();
+    $r->data['session']->data['felice_site_flash'] = array('success' => 'Установлена версия 0.2.5.', 'error' => '');
+    $output = FeliceCountertopAdminEntry::inject($r, entryNativeHtml());
+    entryAssert(strpos($output, 'Установлена версия 0.2.5.') !== false, 'Old updater completion is not transferred');
+    entryAssert(!isset($r->data['session']->data['felice_site_flash']), 'Completion flash was not consumed');
+    entryAssert(!entryNode($output, 'felice-site-updates')->hasAttribute('hidden'), 'Completion panel stays hidden');
+    entryEqual($r->data['model_setting_setting']->mutations, array(), 'Flash wrote settings');
 });
 
 echo json_encode(array('passed' => $passed, 'failed' => count($failed), 'failures' => $failed), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\n";

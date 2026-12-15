@@ -214,6 +214,35 @@ if (class_exists('ZipArchive')) {
         $file = $temp.'/no-eval.zip'; $release = siteZip($file, $files); $updater = new FeliceSiteUpdater($roots, $base.'/storage', '3.0.3.8', '7.3.33');
         $updater->installArchive($file, $release); siteAssert(!file_exists($marker));
     });
+    siteTest('Legacy updater lock and unfinished legacy update prevent competing site writes', function() use ($temp, $payload) {
+        foreach (array('lock', 'busy') as $kind) {
+            $base = $temp.'/legacy-'.$kind; $roots = siteRoots($base); $file = $temp.'/legacy-'.$kind.'.zip'; $release = siteZip($file, $payload);
+            $legacy = $base.'/storage/felice_countertop_updates'; mkdir($legacy, 0700); $lock = null;
+            if ($kind === 'lock') { $lock = fopen($legacy.'/update.lock', 'c+'); flock($lock, LOCK_EX); }
+            else siteWrite($legacy.'/busy.json', '{"unfinished":true}');
+            $updater = new FeliceSiteUpdater($roots, $base.'/storage', '3.0.3.8', '7.3.33');
+            try { siteThrows(function() use ($updater, $file, $release) { $updater->installArchive($file, $release); }); }
+            finally { if ($lock) { flock($lock, LOCK_UN); fclose($lock); } }
+            siteEqual(file_get_contents($roots['catalog'].'/view/theme/default/stylesheet/felice_site.css'), '/* old site theme */');
+        }
+        $base = $temp.'/legacy-shared'; $roots = siteRoots($base); $updater = new FeliceSiteUpdater($roots, $base.'/storage', '3.0.3.8', '7.3.33');
+        mkdir($base.'/storage/felice_site_updates', 0700); $lock = fopen($base.'/storage/felice_site_updates/update.lock', 'c+'); flock($lock, LOCK_EX); $called = false;
+        try { siteThrows(function() use ($updater, &$called) { $updater->withLegacyRollback(function() use (&$called) { $called = true; }); }); }
+        finally { flock($lock, LOCK_UN); fclose($lock); }
+        siteEqual($called, false, 'Legacy rollback bypassed the site-wide lock');
+    });
+    siteTest('Existing OCMOD copies are reported before and after install without deleting or rewriting modifications', function() use ($temp, $payload) {
+        $base = $temp.'/ocmod'; $roots = siteRoots($base); $file = $temp.'/ocmod.zip'; $release = siteZip($file, $payload);
+        $modification = $base.'/storage/modification'; $path = 'catalog/view/theme/default/stylesheet/felice_site.css';
+        siteWrite($modification.'/'.$path, 'third-party modified copy');
+        $updater = new SiteFixtureUpdater($roots, $base.'/storage', '3.0.3.8', '7.3.33', $modification);
+        $updater->feed = array('schema' => FeliceSiteUpdater::FEED_SCHEMA, 'releases' => array($release)); $updater->archive = $file;
+        $stage = $updater->download($release['component'], $release['version'], $release['sha256']); siteEqual($stage['modification_files'], array($path));
+        $record = $updater->install($release['component'], $release['version'], $release['sha256'], $stage['id']); siteEqual($record['modification_files'], array($path));
+        siteEqual(file_get_contents($modification.'/'.$path), 'third-party modified copy');
+        $record = $updater->rollback($record['id']); siteEqual($record['modification_files'], array($path));
+        siteEqual(file_get_contents($modification.'/'.$path), 'third-party modified copy');
+    });
     siteTest('Legacy HPL package compatibility does not grant legacy manifests unrelated site paths', function() use ($temp, $payload) {
         $release = siteRelease('felice_countertop', '0.2.5', FeliceSiteUpdater::LEGACY_SCHEMA); $file = $temp.'/bad-legacy.zip';
         $files = $payload; $files['system/library/felice_countertop/config.php'] = "<?php const VERSION = '0.2.5';";
