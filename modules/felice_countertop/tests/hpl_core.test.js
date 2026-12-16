@@ -110,7 +110,7 @@ function checkLayouts(report, stock) {
 }
 
 test('UMD API and version; finished dimensions get 2 mm on every side', () => {
-  assert.equal(core.VERSION, '0.2.8');
+  assert.equal(core.VERSION, '0.2.9');
   const data = catalog([product({length: 2004, width: 604, quantity: 1})]);
   const r = core.calculate(project([{length: 2000, width: 600}]), data);
   assert.equal(r.parts[0].blankLength, 2004);
