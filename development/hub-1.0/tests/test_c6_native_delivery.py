@@ -181,8 +181,9 @@ try {
 
         Only the disposable fixture is installed, via the same Control POST
         used above. Never stage overlay directly into the regression target.
-        The preloaded updater is an explicit test prerequisite, not a proved
-        first-delivery mechanism for a working .84 installation.
+        Deliver the one-file preparation through the native Control POST,
+        starting with the original updater. The legacy updater cannot verify
+        its own before_sha256; do not mark the first-delivery gate closed.
         """
         destination = destination.resolve()
         if (destination == Path('/') or destination == builder.staging.ROOT
@@ -198,7 +199,15 @@ try {
                     or destination in package_destination.parents
                     or package_destination.exists()):
                 raise RuntimeError('Package evidence destination must be new, separate and outside repository')
-        shutil.copyfile(PATCHED, self.updater)
+        preparation_dir = self.root / 'export_preparation'
+        preparation_report = builder.build_bridge(preparation_dir)
+        preparation = preparation_dir / builder.BRIDGE_FILENAME
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        self.post_ok(package=preparation, changed=1)
+        preparation_pointer = self.last.read_bytes()
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        self.post_ok(package=preparation, changed=0)
+        self.assertEqual(self.last.read_bytes(), preparation_pointer)
         self.post_ok(changed=len(self.report['changed_files']))
         expected = self.assert_installed()
         pointer = self.last.read_bytes()
@@ -218,11 +227,19 @@ try {
         # were copied; retain the independent exported installed tree.
         self.post_ok('rollback_hub', changed=len(self.report['changed_files']))
         self.assert_original()
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        self.assertEqual(json.loads(self.last.read_bytes()), json.loads(preparation_pointer))
+        self.post_ok('rollback_hub', changed=1)
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        self.assert_original()
         evidence = {
             'status': 'isolated_native_install_reinstall_rollback_for_regression',
             'archive_sha256': digest(self.package),
             'component_count_including_agent_manifest': len(expected),
-            'hardened_updater_preloaded_fixture': True,
+            'hardened_updater_preloaded_fixture': False,
+            'native_preparation_install_reinstall_rollback_verified': True,
+            'preparation_archive_sha256': digest(preparation),
+            'legacy_preparation_before_sha256_enforced': False,
             'safe_first_delivery_verified': False,
             'control_archive_sha256': CONTROL_SHA,
             'installed_component_sha256': expected,
@@ -237,6 +254,10 @@ try {
                 self.assertEqual((self.package.parent / name).read_bytes(),
                                  (repeated / name).read_bytes(), name)
             self.assertEqual(repeated_report, self.report)
+            repeated_preparation = self.root / 'repeat_preparation'
+            self.assertEqual(builder.build_bridge(repeated_preparation), preparation_report)
+            for name in (builder.BRIDGE_FILENAME, builder.BRIDGE_CHECK):
+                self.assertEqual((preparation_dir / name).read_bytes(), (repeated_preparation / name).read_bytes())
             self.assertEqual(evidence['archive_sha256'], self.report['sha256'])
             evidence['byte_identical_independent_rebuild'] = True
             evidence['publication_authorized'] = False
@@ -244,6 +265,8 @@ try {
             package_destination.mkdir(parents=True, exist_ok=False)
             for name in (builder.FILENAME, 'FELICE_HUB_v1_0_0_PACKAGE_CHECK.json', 'felice-update.json'):
                 shutil.copyfile(self.package.parent / name, package_destination / name)
+            for name in (builder.BRIDGE_FILENAME, builder.BRIDGE_CHECK):
+                shutil.copyfile(preparation_dir / name, package_destination / name)
             shutil.copyfile(destination / 'HUB1_INSTALLED_TEST_REPORT.json',
                             package_destination / 'HUB1_INSTALLED_TEST_REPORT.json')
             (package_destination / 'SHA256SUMS').write_text(
@@ -372,10 +395,24 @@ try {
         candidate_pointer = self.last.read_bytes()
         self.post_ok(changed=0)
         self.assertEqual(self.last.read_bytes(), candidate_pointer)
+        bridge_receipt = self.private / 'backups/updates' / json.loads(bridge_pointer)['id'] / 'receipt.json'
+        saved_receipt = bridge_receipt.read_bytes()
+        installed = self.snapshot()
+        bridge_receipt.write_bytes(saved_receipt + b' ')
+        try:
+            self.post_denied('rollback_hub')
+            self.assertEqual(self.snapshot(), installed)
+            self.assertEqual(self.last.read_bytes(), candidate_pointer)
+        finally:
+            bridge_receipt.write_bytes(saved_receipt)
         self.post_ok('rollback_hub', changed=len(self.report['changed_files']))
         self.assert_original()
         self.assertEqual(digest(self.updater), digest(PATCHED))
         self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
+        self.assertEqual(json.loads(self.last.read_bytes()), json.loads(bridge_pointer))
+        self.post_ok('rollback_hub', changed=1)
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        self.assert_original()
         self.assertEqual([digest(path) for path in control_files], control_before)
         self.assertEqual(sentinel.read_bytes(), b'isolated runtime data, not a component')
 

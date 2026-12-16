@@ -165,6 +165,43 @@ if (!function_exists('felice_hub_updater_sites_root')) {
         }
         return $repeat;
     }
+    // Only the reviewed one-file .84 preparation may be restored as a
+    // predecessor of 1.0. This is not a general rollback stack.
+    function felice_hub_updater_preparation_receipt($pointer,$private,$plugin,$expected) {
+        $rel='felice_hub/classes/updater.php';
+        felice_hub_updater_assert(is_array($pointer) && ($pointer['release']??null)==='0.9.84'
+            && ($pointer['changed']??null)===1
+            && preg_match('~\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z~D',$pointer['id']??''),
+            'Недопустимая квитанция подготовки HUB');
+        $backup=$private.'/backups/updates/'.$pointer['id'];
+        $receiptPath=$backup.'/receipt.json';
+        $original=$backup.'/originals/'.$rel;
+        felice_hub_updater_parents_safe($receiptPath,$private);
+        felice_hub_updater_parents_safe($original,$private);
+        felice_hub_updater_assert(is_file($receiptPath)&&is_file($original),'Резервная копия подготовки HUB отсутствует');
+        $receipt=json_decode(file_get_contents($receiptPath),true);
+        $a=$receipt['files'][0]??null;
+        felice_hub_updater_assert(($receipt['release']??null)==='0.9.84'
+            && is_array($receipt['files']??null) && count($receipt['files'])===1
+            && is_array($a) && ($a['rel']??null)===$rel && ($a['previous']??null)===true
+            && ($a['sha256']??null)===$expected
+            && hash_file('sha256',$original)==='cbe9224ee036a645fe7c94490a57b0de1b6b849b3b0428722f21ede755c93f10'
+            && hash_file('sha256',felice_hub_updater_target($rel,$private,$plugin))===$expected,
+            'Квитанция или исходный файл подготовки HUB изменены');
+        return ['pointer'=>$pointer,'receipt_sha256'=>hash_file('sha256',$receiptPath),'prepared_sha256'=>$expected];
+    }
+    function felice_hub_updater_preparation_predecessor($manifest,$private,$plugin) {
+        if(($manifest['release']??null)!=='1.0.0'||($manifest['base_release']??null)!=='0.9.84')return null;
+        $last=felice_hub_updater_last();
+        if(($last['release']??null)!=='0.9.84'||($last['changed']??null)!==1)return null;
+        $id=$last['id']??'';
+        felice_hub_updater_assert(preg_match('~\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z~D',$id),'Недопустимая квитанция обновления HUB');
+        $path=$private.'/backups/updates/'.$id.'/receipt.json';
+        felice_hub_updater_parents_safe($path,$private);
+        $receipt=is_file($path)?json_decode(file_get_contents($path),true):null;
+        if(($receipt['files'][0]['rel']??null)!=='felice_hub/classes/updater.php')return null;
+        return felice_hub_updater_preparation_receipt($last,$private,$plugin,$manifest['base_files']['felice_hub/classes/updater.php']??null);
+    }
     function felice_hub_updater_install($archive) {
         $private=felice_hub_updater_private_root();$plugin=felice_hub_updater_plugin_root();
         felice_hub_updater_assert(is_dir($private) && is_file($private.'/module_manifest.json'),'Защищённая область ХАБ ещё не размещена');
@@ -177,6 +214,7 @@ if (!function_exists('felice_hub_updater_sites_root')) {
                 $last=felice_hub_updater_last();
                 return ['id'=>$last['id']??null,'release'=>$manifest['release'],'changed'=>0];
             }
+            $preparation=felice_hub_updater_preparation_predecessor($manifest,$private,$plugin);
             $id=date('Ymd-His').'-'.bin2hex(random_bytes(4));
             $backup=$private.'/backups/updates/'.$id;
             felice_hub_updater_make_dir($backup.'/originals');
@@ -230,6 +268,7 @@ if (!function_exists('felice_hub_updater_sites_root')) {
                     felice_hub_updater_assert(is_file($target) && !is_link($target) && hash_file('sha256',$target)===$spec['sha256'], 'Итоговая проверка установленного файла не пройдена: '.$rel);
                 }
                 $history=['release'=>$manifest['release'],'installed_at'=>gmdate('c'),'verification'=>'manifest-sha256+postverify','files'=>array_map(function($x){return ['rel'=>$x['rel'],'previous'=>is_string($x['original']),'sha256'=>$x['sha256'],'mode'=>$x['old_mode']];},$actions)];
+                if($preparation!==null)$history['preparation_rollback']=$preparation;
                 felice_hub_updater_write_json($backup.'/receipt.json',$history);
                 felice_hub_updater_write_json($work.'/last.json',['id'=>$id,'release'=>$manifest['release'],'at'=>$history['installed_at'],'changed'=>count($actions),'verification'=>'manifest-sha256+postverify']);
                 $receiptWritten=true;
@@ -261,6 +300,13 @@ if (!function_exists('felice_hub_updater_sites_root')) {
             $backup=$private.'/backups/updates/'.$last['id'];
             $receipt=json_decode(file_get_contents($backup.'/receipt.json'),true);
             felice_hub_updater_assert(is_array($receipt)&&isset($receipt['files'])&&is_array($receipt['files']),'Журнал отката отсутствует');
+            $preparation=$receipt['preparation_rollback']??null;
+            $prior=null;
+            if($preparation!==null) {
+                felice_hub_updater_assert(($receipt['release']??null)==='1.0.0' && is_array($preparation),'Недопустимая цепочка отката HUB');
+                $prior=felice_hub_updater_preparation_receipt($preparation['pointer']??null,$private,$plugin,$preparation['prepared_sha256']??null);
+                felice_hub_updater_assert($prior===$preparation,'Квитанция подготовки HUB изменена');
+            }
             foreach($receipt['files'] as $a) {
                 $rel=$a['rel']??'';felice_hub_updater_assert(felice_hub_updater_safe_relative($rel),'Недопустимый путь отката');
                 $target=felice_hub_updater_target($rel,$private,$plugin);
@@ -281,7 +327,7 @@ if (!function_exists('felice_hub_updater_sites_root')) {
                     if(str_ends_with($target,'.php') && function_exists('opcache_invalidate')) @opcache_invalidate($target,true);
                 } else {felice_hub_updater_assert(unlink($target),'Не удалось удалить новый файл');}
             }
-            felice_hub_updater_write_json($work.'/last.json',['rolled_back'=>$last['id'],'at'=>gmdate('c')]);
+            felice_hub_updater_write_json($work.'/last.json',$prior!==null?$prior['pointer']:['rolled_back'=>$last['id'],'at'=>gmdate('c')]);
             return ['release'=>$receipt['release'],'restored'=>count($receipt['files'])];
         });
     }
