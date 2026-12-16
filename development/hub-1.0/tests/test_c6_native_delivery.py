@@ -425,6 +425,18 @@ try {
                 finally:
                     self.target(victim).write_bytes(self.original[victim])
         self.assert_original()
+        # Correct bytes alone are insufficient for a first transition.
+        before = self.snapshot()
+        failure = self.post_denied()
+        self.assertIn('квитанции подготовки HUB', failure['flash']['error'])
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.last.exists())
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        # Continue via the exact native preparation, not the preload.
+        shutil.copyfile(ORIGINAL, self.updater)
+        bridge_dir = self.root / 'guard_preparation'
+        builder.build_bridge(bridge_dir)
+        self.post_ok(package=bridge_dir / builder.BRIDGE_FILENAME, changed=1)
         self.post_ok(changed=len(self.report['changed_files']))
         self.assert_installed()
         pointer = self.last.read_bytes()
@@ -487,6 +499,47 @@ try {
         self.post_ok(package=bridge, changed=1)
         self.assertEqual(digest(self.updater), digest(PATCHED))
         bridge_pointer = self.last.read_bytes()
+
+        # No missing, unrelated or damaged preparation receipt may authorize
+        # the transition, even when every executable byte matches its base.
+        backup = self.private / 'backups/updates' / json.loads(bridge_pointer)['id']
+        bridge_receipt = backup / 'receipt.json'
+        old_copy = backup / 'originals' / builder.UPDATER
+        valid_receipt = bridge_receipt.read_bytes()
+        valid_original = old_copy.read_bytes()
+        before = self.snapshot()
+        backups = set(backup.parent.iterdir())
+        for mode in ('missing_pointer', 'unrelated_pointer', 'missing_receipt',
+                     'unrelated_receipt', 'changed_original'):
+            with self.subTest(preparation=mode):
+                if mode == 'missing_pointer':
+                    self.last.unlink()
+                elif mode == 'unrelated_pointer':
+                    self.last.write_text(json.dumps({**json.loads(bridge_pointer), 'changed': 2}))
+                elif mode == 'missing_receipt':
+                    bridge_receipt.unlink()
+                elif mode == 'unrelated_receipt':
+                    receipt_data = json.loads(valid_receipt)
+                    receipt_data['files'][0]['rel'] = builder.WORKER
+                    bridge_receipt.write_text(json.dumps(receipt_data))
+                else:
+                    old_copy.write_bytes(valid_original + b'\n// changed backup\n')
+                pointer_before = self.last.read_bytes() if self.last.exists() else None
+                receipt_before = bridge_receipt.read_bytes() if bridge_receipt.exists() else None
+                copy_before = old_copy.read_bytes()
+                try:
+                    denied = self.post_denied()
+                    self.assertIn('подготовки HUB', denied['flash']['error'])
+                    self.assertEqual(self.snapshot(), before)
+                    self.assertEqual(digest(self.updater), digest(PATCHED))
+                    self.assertEqual(self.last.read_bytes() if self.last.exists() else None, pointer_before)
+                    self.assertEqual(bridge_receipt.read_bytes() if bridge_receipt.exists() else None, receipt_before)
+                    self.assertEqual(old_copy.read_bytes(), copy_before)
+                    self.assertEqual(set(backup.parent.iterdir()), backups)
+                finally:
+                    self.last.write_bytes(bridge_pointer)
+                    bridge_receipt.write_bytes(valid_receipt)
+                    old_copy.write_bytes(valid_original)
 
         # The strict candidate validates both ordinary baseline files and the
         # installed preparatory updater itself, without replacing either on
@@ -556,6 +609,25 @@ try {
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(digest(self.updater), builder.sha(raw))
         self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
+        # The old installer did replace a stale base. The exact predecessor
+        # guard must stop 1.0 before any of its components are changed.
+        pointer = self.last.read_bytes()
+        backup = self.private / 'backups/updates' / json.loads(pointer)['id']
+        backups = set(backup.parent.iterdir())
+        old_copy = backup / 'originals' / builder.UPDATER
+        stale = old_copy.read_bytes()
+        self.assertEqual(stale, ORIGINAL.read_bytes() + b'\n// local modification\n')
+        failure = self.post_denied()
+        self.assertIn('подготовки HUB', failure['flash']['error'])
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(self.last.read_bytes(), pointer)
+        self.assertEqual(set(backup.parent.iterdir()), backups)
+        self.assertEqual(old_copy.read_bytes(), stale)
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        # The separate native preparation rollback remains available.
+        self.post_ok('rollback_hub', changed=1)
+        self.assertEqual(self.updater.read_bytes(), stale)
+        self.assertEqual(before, self.snapshot())
 
 
 if __name__ == '__main__':

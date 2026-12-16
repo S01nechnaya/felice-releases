@@ -169,7 +169,8 @@ if (!function_exists('felice_hub_updater_sites_root')) {
     // predecessor of 1.0. This is not a general rollback stack.
     function felice_hub_updater_preparation_receipt($pointer,$private,$plugin,$expected) {
         $rel='felice_hub/classes/updater.php';
-        felice_hub_updater_assert(is_array($pointer) && ($pointer['release']??null)==='0.9.84'
+        felice_hub_updater_assert(is_string($expected) && preg_match('~\A[0-9a-f]{64}\z~D',$expected)
+            && is_array($pointer) && ($pointer['release']??null)==='0.9.84'
             && ($pointer['changed']??null)===1
             && preg_match('~\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z~D',$pointer['id']??''),
             'Недопустимая квитанция подготовки HUB');
@@ -193,13 +194,11 @@ if (!function_exists('felice_hub_updater_sites_root')) {
     function felice_hub_updater_preparation_predecessor($manifest,$private,$plugin) {
         if(($manifest['release']??null)!=='1.0.0'||($manifest['base_release']??null)!=='0.9.84')return null;
         $last=felice_hub_updater_last();
-        if(($last['release']??null)!=='0.9.84'||($last['changed']??null)!==1)return null;
-        $id=$last['id']??'';
-        felice_hub_updater_assert(preg_match('~\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z~D',$id),'Недопустимая квитанция обновления HUB');
-        $path=$private.'/backups/updates/'.$id.'/receipt.json';
-        felice_hub_updater_parents_safe($path,$private);
-        $receipt=is_file($path)?json_decode(file_get_contents($path),true):null;
-        if(($receipt['files'][0]['rel']??null)!=='felice_hub/classes/updater.php')return null;
+        // The first .84 -> 1.0 transition must have a recoverable, exact
+        // preparation, not merely the new updater's bytes. A manually
+        // preloaded updater or an unrelated/missing receipt is not enough.
+        felice_hub_updater_assert(is_array($last) && ($last['release']??null)==='0.9.84'
+            && ($last['changed']??null)===1,'Нет обязательной квитанции подготовки HUB');
         return felice_hub_updater_preparation_receipt($last,$private,$plugin,$manifest['base_files']['felice_hub/classes/updater.php']??null);
     }
     function felice_hub_updater_install($archive) {
@@ -254,6 +253,10 @@ if (!function_exists('felice_hub_updater_sites_root')) {
                 // Recheck the full original code set after staging, before the
                 // first rename. The updater lock excludes another updater.
                 felice_hub_updater_preflight_base($manifest,$private,$plugin);
+                if($preparation!==null) {
+                    felice_hub_updater_assert(felice_hub_updater_preparation_predecessor($manifest,$private,$plugin)===$preparation,
+                        'Квитанция подготовки HUB изменена перед установкой');
+                }
                 foreach($actions as $action) {
                     $root=str_starts_with($action['rel'],'felice_hub/')?$plugin:$private;
                     felice_hub_updater_parents_safe($action['target'],$root);
