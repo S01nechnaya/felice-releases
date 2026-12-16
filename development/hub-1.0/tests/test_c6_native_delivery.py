@@ -66,33 +66,84 @@ class NativeDelivery(unittest.TestCase):
                 dest.write_bytes(data)
         self.last = self.private / '.felice_updater/last.json'
         self.post_script = self.root / 'control_post.php'
-        # Only the transport and CRM actor/session are replaced. Include the
-        # exact published POST controller, with its CSRF, candidate, digest,
-        # age, channel, downgrade and native dispatch checks intact.
-        self.post_script.write_text("""<?php
-$plugin=$argv[1];$action=$argv[2];$archive=$argv[3];$mode=$argv[4];
+        # Run the published Control source unchanged. The CLI disables the
+        # real DNS/cURL entrypoints before this test-only shim defines them,
+        # so a missed fixture URL cannot reach an external service. Control
+        # still performs its real URL checks, feed parsing, SHA verification,
+        # native candidate parsing and separate install confirmation.
+        self.post_script.write_text(r"""<?php
+$plugin=$argv[1];$action=$argv[2];$archive=$argv[3];$mode=$argv[4];$sessionFile=$argv[5];
+const FIXTURE_FEED='https://fixture.example/latest-hub.json';
+const FIXTURE_ARCHIVE='https://fixture.example/package.tar.gz';
+const FIXTURE_IP='93.184.216.34';
+$fixtureCalls=[];
+function gethostbynamel($host){
+    if($host!=='fixture.example')throw new RuntimeException('Unexpected fixture DNS: '.$host);
+    return [FIXTURE_IP];
+}
+foreach(['CURLOPT_FOLLOWLOCATION','CURLOPT_RETURNTRANSFER','CURLOPT_SSL_VERIFYPEER',
+    'CURLOPT_SSL_VERIFYHOST','CURLOPT_CONNECTTIMEOUT','CURLOPT_TIMEOUT','CURLOPT_HTTPGET',
+    'CURLOPT_USERAGENT','CURLOPT_PROXY','CURLOPT_RESOLVE','CURLOPT_PROTOCOLS',
+    'CURLOPT_HEADERFUNCTION','CURLOPT_WRITEFUNCTION','CURLPROTO_HTTPS','CURLINFO_RESPONSE_CODE']
+    as $i=>$name){if(!defined($name))define($name,90000+$i);}
+function curl_init($url){
+    if(!in_array($url,[FIXTURE_FEED,FIXTURE_ARCHIVE],true))throw new RuntimeException('Unexpected fixture URL: '.$url);
+    return (object)['url'=>$url,'options'=>[],'status'=>200];
+}
+function curl_setopt_array($c,$opts){$c->options=$opts;return true;}
+function curl_exec($c){
+    global $archive,$mode,$fixtureCalls;
+    $o=$c->options;
+    if(($o[CURLOPT_SSL_VERIFYPEER]??null)!==true || ($o[CURLOPT_SSL_VERIFYHOST]??null)!==2
+        || ($o[CURLOPT_RESOLVE]??null)!==['fixture.example:443:'.FIXTURE_IP]
+        || ($o[CURLOPT_PROTOCOLS]??null)!==CURLPROTO_HTTPS
+        || ($o[CURLOPT_FOLLOWLOCATION]??null)!==false || ($o[CURLOPT_PROXY]??null)!==''){
+        throw new RuntimeException('Control transport safety options changed');
+    }
+    $fixtureCalls[]=$c->url;
+    if($mode==='transport_failure')return false;
+    if($c->url===FIXTURE_FEED){
+        $body=json_encode(['schema'=>$mode==='feed_schema'?'invalid':'felice.control.feed.v1',
+            'module'=>$mode==='feed_module'?'mail':'hub','download_url'=>FIXTURE_ARCHIVE,
+            'sha256'=>$mode==='feed_sha'?str_repeat('0',64):hash_file('sha256',$archive)]);
+    }else{
+        $body=file_get_contents($archive);
+        if($mode==='download_tamper')$body.='changed';
+    }
+    ($o[CURLOPT_HEADERFUNCTION])($c,"HTTP/1.1 200 OK\r\n");
+    foreach(str_split($body,16384) as $part){
+        if(($o[CURLOPT_WRITEFUNCTION])($c,$part)!==strlen($part))return false;
+    }
+    return true;
+}
+function curl_getinfo($c,$option){return $c->status;}
+function curl_error($c){return 'isolated transport failure';}
+function curl_close($c){}
 require_once $plugin.'/classes/control_v0975.php';
 $app_user=['id'=>1,'group_id'=>($mode==='role'?1:0)];
 function url_for($path){return '/test-control';}
 $_SERVER['REQUEST_METHOD']='POST';
-$_SESSION=['felice_control_csrf'=>str_repeat('a',48),'felice_control_candidates'=>[]];
-if($action==='install'){
-    $parsed=felice_control_candidate_parse($archive);
-    $id=bin2hex(random_bytes(12));
-    $file=felice_control_work().'/'.$id.'.tar.gz';
-    if(!copy($archive,$file))throw new RuntimeException('fixture copy failed');
-    $_SESSION['felice_control_candidates']['hub']=['id'=>$id,'kind'=>'hub',
-        'release'=>$parsed['release'],'count'=>$parsed['count'],
-        'created'=>time()-($mode==='expired'?3601:0),'sha256'=>hash_file('sha256',$file)];
-    if($mode==='tamper')file_put_contents($file,'changed',FILE_APPEND);
+$_SESSION=is_file($sessionFile)?json_decode(file_get_contents($sessionFile),true):
+    ['felice_control_csrf'=>str_repeat('a',48),'felice_control_candidates'=>[]];
+if($action==='install' && in_array($mode,['expired','tamper'],true)){
+    $candidate=&$_SESSION['felice_control_candidates']['hub'];
+    if($mode==='expired')$candidate['created']=time()-3601;
+    else file_put_contents(felice_control_work().'/'.$candidate['id'].'.tar.gz','changed',FILE_APPEND);
+    unset($candidate);
 }
-$_POST=['fc_action'=>$action,'fc_channel'=>'hub',
-    'fc_csrf'=>str_repeat($mode==='csrf'?'b':'a',48)];
+$_POST=['fc_action'=>$action,'fc_channel'=>'hub','fc_feed_url'=>FIXTURE_FEED,
+    'fc_csrf'=>$mode==='csrf'?str_repeat('b',48):$_SESSION['felice_control_csrf']];
 ob_start();
-register_shutdown_function(function(){
+register_shutdown_function(function()use($sessionFile){
+    global $fixtureCalls;
     $body=ob_get_clean();
-    echo json_encode(['flash'=>$_SESSION['felice_control_flash']??null,
-        'body'=>$body,'http'=>http_response_code()],JSON_UNESCAPED_UNICODE);
+    $flash=$_SESSION['felice_control_flash']??null;
+    // The redirected GET would consume this flash; preserve candidates and CSRF.
+    unset($_SESSION['felice_control_flash']);
+    file_put_contents($sessionFile,json_encode($_SESSION));
+    echo json_encode(['flash'=>$flash,'body'=>$body,'http'=>http_response_code(),
+        'calls'=>$fixtureCalls,'candidates'=>$_SESSION['felice_control_candidates']??[]],
+        JSON_UNESCAPED_UNICODE);
 });
 require $plugin.'/modules/control_center/actions/index.php';
 """, encoding='utf-8')
@@ -118,12 +169,37 @@ try {
                            capture_output=True, text=True, timeout=60, check=True)
         return json.loads(p.stdout)
 
-    def post(self, action='install', package=None, mode='valid'):
+    def channel_request(self, action, package, mode, session):
+        disabled = ('gethostbynamel,curl_init,curl_setopt_array,curl_exec,'
+                    'curl_getinfo,curl_error,curl_close')
         proc = subprocess.run(
-            ['php', str(self.post_script), str(self.plugin), action,
-             str(package or self.package), mode],
+            ['php', '-d', 'disable_functions=' + disabled, str(self.post_script),
+             str(self.plugin), action, str(package or self.package), mode, str(session)],
             capture_output=True, text=True, timeout=60, check=True)
         return json.loads(proc.stdout)
+
+    def channel_session(self, package=None):
+        session = Path(tempfile.mkdtemp(dir=self.root)) / 'session.json'
+        saved = self.channel_request('save_channel_feed', package, 'valid', session)
+        self.assertIn('ok', saved['flash'] or {}, saved)
+        self.assertEqual(saved['calls'], [])
+        return session
+
+    def post(self, action='install', package=None, mode='valid'):
+        if action in ('install', 'check_channel'):
+            session = self.channel_session(package)
+            checked = self.channel_request('check_channel', package,
+                                           mode if action == 'check_channel' else 'valid', session)
+            if action == 'check_channel' or 'ok' not in (checked['flash'] or {}):
+                return checked
+            self.assertEqual(checked['calls'], ['https://fixture.example/latest-hub.json',
+                                                'https://fixture.example/package.tar.gz'])
+            self.assertEqual(checked['candidates']['hub']['sha256'], digest(package or self.package))
+        else:
+            session = Path(tempfile.mkdtemp(dir=self.root)) / 'session.json'
+        response = self.channel_request(action, package, mode, session)
+        self.assertEqual(response['calls'], [])
+        return response
 
     def post_ok(self, action='install', package=None, changed=None):
         response = self.post(action, package)
@@ -181,8 +257,8 @@ try {
 
         Only the disposable fixture is installed, via the same Control POST
         used above. Never stage overlay directly into the regression target.
-        Deliver the one-file preparation through the native Control POST,
-        starting with the original updater. The legacy updater cannot verify
+        Deliver the one-file preparation through the native Control check_channel
+        and a separate install POST, starting with the original updater. The legacy updater cannot verify
         its own before_sha256; do not mark the first-delivery gate closed.
         """
         destination = destination.resolve()
@@ -238,6 +314,8 @@ try {
             'component_count_including_agent_manifest': len(expected),
             'hardened_updater_preloaded_fixture': False,
             'native_preparation_install_reinstall_rollback_verified': True,
+            'native_check_channel_and_separate_install_verified': True,
+            'control_transport_only_replaced': True,
             'preparation_archive_sha256': digest(preparation),
             'legacy_preparation_before_sha256_enforced': False,
             'safe_first_delivery_verified': False,
@@ -275,6 +353,45 @@ try {
             self.assertEqual(digest(package_destination / builder.FILENAME), evidence['archive_sha256'])
         print('C6 native Control install → verified installed bytes → no-op reinstall → rollback: OK; '
               'first-delivery gate remains open; archive SHA-256 ' + evidence['archive_sha256'])
+
+    def test_native_channel_confirmation_and_feed_rejection(self):
+        bridge_dir = self.root / 'channel_preparation'
+        builder.build_bridge(bridge_dir)
+        bridge = bridge_dir / builder.BRIDGE_FILENAME
+        before = self.snapshot()
+        for mode in ('feed_schema', 'feed_module', 'feed_sha',
+                     'download_tamper', 'transport_failure', 'csrf', 'role'):
+            with self.subTest(mode=mode):
+                rejected = self.post('check_channel', bridge, mode)
+                self.assertNotIn('ok', rejected['flash'] or {}, rejected)
+                self.assertFalse(rejected['candidates'])
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(digest(self.updater), OLD_SHA)
+                self.assertFalse(self.last.exists())
+        session = self.channel_session(bridge)
+        checked = self.channel_request('check_channel', bridge, 'valid', session)
+        self.assertIn('ok', checked['flash'] or {}, checked)
+        self.assertEqual(checked['http'], 303)
+        self.assertEqual(checked['calls'], ['https://fixture.example/latest-hub.json',
+                                            'https://fixture.example/package.tar.gz'])
+        candidate = checked['candidates']['hub']
+        self.assertEqual(candidate['release'], '0.9.84')
+        self.assertEqual(candidate['count'], 1)
+        self.assertEqual(candidate['sha256'], digest(bridge))
+        downloaded = self.private / '.felice_updater/control' / (candidate['id'] + '.tar.gz')
+        self.assertEqual(downloaded.read_bytes(), bridge.read_bytes())
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        self.assertFalse(self.last.exists())
+        confirmed = self.channel_request('install', bridge, 'valid', session)
+        self.assertIn('ok', confirmed['flash'] or {}, confirmed)
+        self.assertFalse(confirmed['candidates'])
+        self.assertEqual(confirmed['calls'], [])
+        self.assertFalse(downloaded.exists())
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        self.assertEqual(self.snapshot(), before)
+        self.post_ok('rollback_hub', changed=1)
+        self.assertEqual(digest(self.updater), OLD_SHA)
 
     def test_exact_old_route_reproduces_b11(self):
         # Show why putting a corrected installer in its own payload is too late.
