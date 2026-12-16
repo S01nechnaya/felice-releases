@@ -49,7 +49,7 @@ jobs:
           node development/hub-1.0/tests/test_hub1_direct_effect_ui.js
       - name: Verify published 0.9.84 source and manifest
         run: python3 development/hub-1.0/scripts/check_084_basis.py
-      - name: 'C6: native Control preparation, install, verify, reinstall, export and two-step rollback'
+      - name: 'C6: native Control channel check, preparation, install, reinstall, export and two-step rollback'
         run: python3 development/hub-1.0/tests/test_c6_native_delivery.py --export-installed "$RUNNER_TEMP/hub1_candidate" --export-package "$RUNNER_TEMP/hub1_package_evidence"
       - name: Syntax check installed candidate
         run: python3 -m compileall -q "$RUNNER_TEMP/hub1_candidate/felice_private/hub/app"
@@ -183,6 +183,8 @@ jobs:
           assert install['byte_identical_independent_rebuild'] is True
           assert install['hardened_updater_preloaded_fixture'] is False
           assert install['native_preparation_install_reinstall_rollback_verified'] is True
+          assert install['native_check_channel_and_separate_install_verified'] is True
+          assert install['control_transport_only_replaced'] is True
           assert install['legacy_preparation_before_sha256_enforced'] is False
           preparation = json.loads(Path('FELICE_HUB_v0_9_84_UPDATER_PREPARATION_TEST_CHECK.json').read_text())
           preparation_archive = Path(preparation['archive'])
