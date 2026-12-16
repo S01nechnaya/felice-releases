@@ -1,11 +1,11 @@
 {
   "schema": "felice.countertop.feed.v1",
   "module": "felice_countertop",
-  "version": "0.2.10",
-  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_10.ocmod.zip",
-  "sha256": "22387e220f8ace4cd6d8943b0dd4dd985b3a3d2c7e5884ffa20507b403b9041f",
+  "version": "0.2.11",
+  "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_COUNTERTOP_v0_2_11.ocmod.zip",
+  "sha256": "38d8ebdfd809cee8d2d5c2a73a20c56f68fa8410a555f93e5ac593e9b9d04b93",
   "min_opencart": "3.0.0.0",
   "max_opencart_exclusive": "4.0.0.0",
   "min_php": "7.3.0",
-  "notes": "Шаг 4. Общая интерактивная схема обработки двух и более деталей с учётом поворота. Чистовой рез с двумя фасками выделен красным, черновой показан пунктиром."
+  "notes": "Калькулятор в категории сразу показывает выбор формы. Можно вводить размеры, пока загружаются материалы. При сбое каталога повторная загрузка сохраняет введённые данные. Перед расчётом цены и наличие проверяются заново."
 }
