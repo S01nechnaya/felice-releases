@@ -209,11 +209,17 @@
     state.error.hidden = true;
     state.status.hidden = false;
     state.content.hidden = true;
-    state.pending = Promise.resolve().then(function () {
-      return requestFragment(state.root.getAttribute('data-fragment-url'));
-    }).then(function (payload) {
-      mount(state, payload);
-      return loadAssets(payload.assets);
+    // Fetch catalogue and load the versioned editor assets concurrently.
+    // The catalogue is still fresh on each opening; no prices or stock are cached.
+    var version = state.root.getAttribute('data-version');
+    var prefix = 'catalog/view/javascript/felice_countertop/';
+    var files = {styles: [prefix + 'style.css?v=' + encodeURIComponent(version)],
+      scripts: [prefix + 'core.js?v=' + encodeURIComponent(version),
+        prefix + 'editor.js?v=' + encodeURIComponent(version)]};
+    var fragmentRequest = requestFragment(state.root.getAttribute('data-fragment-url'));
+    var assetRequest = loadAssets(files);
+    state.pending = Promise.all([fragmentRequest, assetRequest]).then(function (results) {
+      mount(state, results[0]);
     }).then(function () {
       ready(state);
       state.pending = null;
