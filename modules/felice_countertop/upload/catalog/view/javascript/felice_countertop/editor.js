@@ -2,7 +2,7 @@
   'use strict';
   // The category can insert the editor after the document is already ready.
   // Reopening the preserved DOM must not rebuild inputs or attach listeners twice.
-  function start(target) {
+  function start(target, deferred) {
     var root = target && target.nodeType === 1 ? target : document.getElementById('felice-hpl');
     if (!root || root.id !== 'felice-hpl') return false;
     if (root.getAttribute('data-initialized') === '1') return true;
@@ -43,6 +43,7 @@
       return side === 'top' || side === 'bottom' ? Number(part.blankLength == null ? part.length + 4 : part.blankLength) : Number(part.blankWidth == null ? part.width + 4 : part.blankWidth);
     }
     var boot, catalog, project, report, state, storageKey, catalogUrl;
+    var waitingForCatalog = !!deferred, geometryOnly = !!deferred;
     var step = 1, greatestStep = 1, catalogRevision = 0, lastCalculationKey = '', calculationTimer = null;
     var refreshing = false, calculating = false, refreshController = null, localErrors = [], dimensionErrors = [], operationErrors = [];
     var selectedOption = null, saveAvailable = true, printTimer = null, printFocus = null, printSequence = 0, printPreparing = false;
@@ -126,8 +127,8 @@
       var bootstrapNode = root.querySelector('#felice-hpl-bootstrap') ||
         (root.parentElement && root.parentElement.querySelector('#felice-hpl-bootstrap')) ||
         document.getElementById('felice-hpl-bootstrap');
-      if (!bootstrapNode) throw new Error('Не получены данные для расчёта. Обновите страницу.');
-      boot = JSON.parse(bootstrapNode.textContent);
+      if (!bootstrapNode && !deferred) throw new Error('Не получены данные для расчёта. Обновите страницу.');
+      boot = deferred ? { catalog: { products: [] } } : JSON.parse(bootstrapNode.textContent);
       if (!Core || typeof Core.calculate !== 'function' || typeof Core.preset !== 'function') throw new Error('Не загрузился расчётный модуль. Обновите страницу.');
       catalog = readCatalog(boot.catalog || boot);
       catalogUrl = safeUrl(boot.catalog_url || boot.catalogUrl || root.getAttribute('data-catalog-url'), true);
@@ -500,6 +501,13 @@
       validateInput();
       try {
         if (!dimensionErrors.length) project = assembleProject();
+        // The first two steps only need geometry. Avoid a full sheet search
+        // and building a hidden list of all decors on every dimension edit.
+        if (geometryOnly) {
+          renderValidation(); renderPlan(); renderSummary(); renderNavigation(); updateChoiceStates();
+          save(); $('#hpl-summary').removeAttribute('aria-busy');
+          return;
+        }
         if (localErrors.length) {
           report = { ok: false, errors: localErrors.map(function (e) { return e.message; }), warnings: [], parts: dimensionErrors.length ? [] : project.parts, works: { lines: [], total: null, perimeterM: null }, options: [], unavailable: [] };
           lastCalculationKey = '';
@@ -581,7 +589,7 @@
     }
     function renderCatalogAvailability() {
       var box = clear($('#hpl-catalog-availability'));
-      box.hidden = catalog.products.length > 0;
+      box.hidden = waitingForCatalog || catalog.products.length > 0;
       if (box.hidden) return;
       box.appendChild(element('strong', { text: 'Нет доступных материалов для расчёта' }));
       box.appendChild(element('p', { text: 'В каталоге пока нет компакт-плит HPL 12 мм с размерами, ценой и доступным количеством или возможностью заказа. Вы можете указать размеры и работы; полная сумма появится после подбора материала.' }));
@@ -642,6 +650,7 @@
       });
     }
     function renderCatalog() {
+      if (geometryOnly) return;
       var list = clear($('#hpl-material-list')), orderList = clear($('#hpl-order-list')), unavailable = clear($('#hpl-unavailable-list'));
       var candidates = optionsForMode().filter(matchesManufacturer), orderCandidates = optionsForMode(true).filter(function (option) { return option.availability === 'order' && matchesManufacturer(option); });
       var query = state.search.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
@@ -831,6 +840,7 @@
         productImage(productFor(selectedOption), 'hpl-summary-image'),
         element('div', {}, [element('small', { text: selectedOption.manufacturer }), element('strong', { text: selectedOption.decorName }), element('span', { text: sheetText(selectedOption.sheetCount) })])
       ]));
+      else if (waitingForCatalog) box.appendChild(element('h3', { text: root.getAttribute('data-materials') === 'error' ? 'Материалы не загрузились' : 'Загружаем материалы…' }));
       else box.appendChild(element('h3', { text: localErrors.length || (report && !report.ok) ? 'Уточните параметры' : !catalog.products.length ? 'Нет доступных материалов' : 'Материал ещё не подобран' }));
       var finalQuote = step === 5 && quoteIsCurrent();
       if (step >= 3 && selectedOption) {
@@ -1124,6 +1134,11 @@
       if (calculationTimer) recalculate();
       if (next === 5 && !quoteIsCurrent()) { announce('Выберите все параметры и нажмите «Рассчитать» на шаге обработки.'); return; }
       if (next > 2 && dimensionErrors.length) { goTo(2, false); $('#hpl-dim-errors').focus(); announce('Проверьте размеры деталей.'); return; }
+      if (next >= 3 && waitingForCatalog) next = 3;
+      if (next >= 3 && geometryOnly && !waitingForCatalog) {
+        geometryOnly = false;
+        recalculate();
+      }
       if (next === 4 && !selectedOption && !operationErrors.length) { goTo(3); announce('Сначала выберите декор и состав листов.'); return; }
       step = next; greatestStep = Math.max(greatestStep, step); renderNavigation(); renderSummary();
       if (focus !== false) {
@@ -1137,6 +1152,7 @@
       var box = $('#hpl-catalog-notice'); box.hidden = !text; box.classList.toggle('hpl-notice-warning', Boolean(warning)); box.textContent = text || '';
     }
     function refreshCatalog(forCalculation) {
+      if (waitingForCatalog) return Promise.resolve(false);
       if (refreshing) return Promise.resolve(false);
       invalidateQuote();
       if (!catalogUrl) { recalculate(); return Promise.resolve(true); }
@@ -1173,7 +1189,7 @@
       return true;
     }
     function calculateQuote() {
-      if (calculating || refreshing) return;
+      if (waitingForCatalog || calculating || refreshing) return;
       invalidateQuote(); recalculate();
       if (!checkQuoteInputs()) return;
       var requestedInputs = quoteInputsKey();
@@ -1396,10 +1412,38 @@
     });
     window.addEventListener('afterprint', clearPrint);
     window.addEventListener('pagehide', function () { save(); clearPrint(); });
+    if (deferred) {
+      var pendingNote = element('p', { class: 'hpl-notice hpl-pending-materials', role: 'status', text: 'Загружаем декоры, цены и остатки…' });
+      $('#hpl-material-list').before(pendingNote);
+      root.setAttribute('data-materials', 'loading');
+      deferred.attach = function (data) {
+        var nextUrl = safeUrl(data.catalog_url || data.catalogUrl, true);
+        if (!nextUrl) throw new Error('Не получен адрес проверки цен. Повторите загрузку.');
+        catalog = readCatalog(data.catalog);
+        boot = data; catalogUrl = nextUrl; catalogRevision++;
+        waitingForCatalog = false;
+        root.setAttribute('data-materials', 'ready');
+        pendingNote.remove();
+        $$('[data-action="refresh"]').forEach(function (b) { b.hidden = false; });
+        renderManufacturers(); renderCatalogAvailability();
+        // Do not rebuild fields, move focus, or navigate when the response arrives.
+        if (step >= 3) { geometryOnly = false; recalculate(); }
+        else renderSummary();
+      };
+      deferred.status = function (value) {
+        root.setAttribute('data-materials', value);
+        pendingNote.hidden = value === 'error';
+        renderSummary();
+      };
+    }
     renderShapeControls(); renderDimensionControls(); renderGrainControls(); renderManufacturers(); renderWorkControls(); recalculate();
     return true;
   }
-  window.FeliceHplEditor = Object.assign({}, window.FeliceHplEditor || {}, { init: start });
+  function prepare(root) {
+    var deferred = {};
+    return start(root, deferred) && deferred.attach ? deferred : null;
+  }
+  window.FeliceHplEditor = Object.assign({}, window.FeliceHplEditor || {}, { init: start, prepare: prepare });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { start(); }, { once: true });
   start();
 }());

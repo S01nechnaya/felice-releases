@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.10'
+VERSION = '0.2.11'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -111,7 +111,7 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Шаг 4. Общая интерактивная схема обработки двух и более деталей с учётом поворота. Чистовой рез с двумя фасками выделен красным, черновой показан пунктиром.',
+        'notes': 'Калькулятор в категории сразу показывает выбор формы. Можно вводить размеры, пока загружаются материалы. При сбое каталога повторная загрузка сохраняет введённые данные. Перед расчётом цены и наличие проверяются заново.',
     }
     (args.output / 'latest-countertop-v2.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     site_release = {k: v for k, v in feed.items() if k not in ('schema', 'module')}

@@ -58,7 +58,7 @@ hplTest('Default rates and fixed per-side allowance', function() {
     hplEqual(count(FeliceCountertopConfig::rateDefinitions()), 16);
     hplAssert(!isset(FeliceCountertopConfig::rateDefinitions()['tiePack']), 'Accessories are not processing-PDF operations');
     hplEqual(FeliceCountertopConfig::accessoryDefinitions()['tiePack'], array('Стяжки для соединений', '₽/уп.'));
-    hplEqual(FeliceCountertopConfig::VERSION, '0.2.10');
+    hplEqual(FeliceCountertopConfig::VERSION, '0.2.11');
 });
 hplTest('Saved tariffs merge without being reset', function() {
     $cfg = FeliceCountertopConfig::load(array('rates'=>array('rough'=>450, 'sinkGlue'=>4250, 'tiePack'=>715.5)));

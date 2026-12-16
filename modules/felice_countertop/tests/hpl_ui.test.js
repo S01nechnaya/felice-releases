@@ -198,6 +198,60 @@ async function assertCategoryPreserved(page) {
   assert.equal(await page.locator('#test-filter-search').inputValue(), 'Мой фильтр', 'category text filter was reset');
   assert(await page.evaluate(() => window.hplTestFilter === document.getElementById('test-category-filter') && window.hplTestProducts === document.getElementById('test-category-products')), 'opening the calculator replaced native category nodes');
 }
+async function slowCategoryRegression(browser, address, dir) {
+  const context = await browser.newContext({viewport:{width:360,height:800},reducedMotion:'reduce'});
+  const page = await context.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let releaseCore, releaseCatalog, fragmentRequests = 0, editorRequested = false;
+  const coreGate = new Promise(resolve => { releaseCore = resolve; });
+  const catalogGate = new Promise(resolve => { releaseCatalog = resolve; });
+  try {
+    await page.route('**/core.js?*', async route => { await coreGate; await route.continue(); });
+    await page.route('**/editor.js?*', async route => { editorRequested = true; await route.continue(); });
+    await page.route('**/*felice_countertop/fragment*', async route => {
+      fragmentRequests++;
+      await catalogGate;
+      if (fragmentRequests === 1) return route.fulfill({status:200,contentType:'application/json',body:'{"html":'});
+      await route.continue();
+    });
+    await page.goto(address + '/category');
+    await page.locator('#felice-hpl-open').click();
+    // Both the editor code and server response are deliberately blocked here.
+    assert.equal(await page.locator('.hpl-quick [data-start-shape]:visible').count(),5);
+    await assertNoOverflow(page,'instant picker at 360px');
+    await page.locator('.hpl-quick').screenshot({path:path.join(dir,'quick-shapes.png')});
+    await page.locator('[data-start-shape="l"]').click();
+    assert(editorRequested,'editor must download in parallel with core');
+    assert.equal(fragmentRequests,1);
+    releaseCore();
+    await page.locator('#hpl-dim-b').fill('1777',{timeout:5000});
+    assert.equal(await page.locator('#felice-hpl').getAttribute('data-step'),'2');
+    assert.equal(await page.locator('#felice-hpl').getAttribute('data-materials'),'loading');
+    assert(!(await page.locator('#felice-hpl').innerText()).includes('Нет доступных материалов'));
+    await page.locator('#felice-hpl-collapse').click();
+    await page.locator('#felice-hpl-open').click();
+    assert.equal(await page.locator('#hpl-dim-b').inputValue(),'1777');
+    await page.locator('#hpl-next-top').click();
+    assert(await page.locator('.hpl-pending-materials').isVisible());
+    assert(await page.locator('#hpl-next-top').isDisabled());
+    await assertUnconfirmed(page,'waiting for the initial catalog');
+    assert.equal(fragmentRequests,1);
+    releaseCatalog();
+    await page.locator('#felice-hpl-retry').waitFor({state:'visible',timeout:5000});
+    await assertUnconfirmed(page,'invalid fragment');
+    await page.locator('#felice-hpl-retry').click();
+    await page.locator('#felice-hpl-category[data-state="ready"]').waitFor({timeout:5000});
+    assert.equal(fragmentRequests,2);
+    assert.equal(await page.locator('#felice-hpl-bootstrap').count(),1);
+    assert.equal(await page.locator('#hpl-dim-b').inputValue(),'1777');
+    assert.equal(await page.locator('#felice-hpl').getAttribute('data-step'),'3');
+    assert(await page.locator('#hpl-material-list [data-option-id]').count() > 0);
+    await assertNoPrices(page,'after a retry with no chosen decor');
+    assert.deepEqual(errors,[]);
+    console.log('PASS immediate shape picker with blocked scripts, dimensions before catalog, single request across collapse, safe retry after incomplete JSON');
+  } finally { releaseCore(); releaseCatalog(); await context.close(); }
+}
+
 async function categoryRegression(browser, address, dir) {
   const context = await browser.newContext({viewport:{width:1360,height:1000}, reducedMotion:'reduce'});
   const page = await context.newPage();
@@ -238,6 +292,8 @@ async function categoryRegression(browser, address, dir) {
 
     await page.locator('#felice-hpl-open').click();
     await page.locator('#felice-hpl-category[data-state="ready"]').waitFor();
+    assert.equal(await page.locator('[data-start-shape]:visible').count(),5,'fast response must not replace the first step mid-click');
+    await page.locator('[data-start-shape="straight"]').click();
     await page.locator('#hpl-next').waitFor({state:'visible'});
     assert.equal(page.url(), url, 'CTA navigated away or altered category query/filter URL');
     assert.equal(navigations, 0, 'CTA performed main-frame navigation');
@@ -253,8 +309,7 @@ async function categoryRegression(browser, address, dir) {
     await page.evaluate(() => { window.hplTestEditor = document.getElementById('felice-hpl'); });
     assert.equal(await page.evaluate(() => window.FeliceHplEditor.init(document.getElementById('felice-hpl'))), true, 'public init should safely accept an initialized root');
     await assertCategoryPreserved(page);
-
-    await page.locator('#hpl-next').click();
+    assert.equal(await page.locator('#felice-hpl').getAttribute('data-step'),'2','shape click goes directly to dimensions');
     await page.locator('#hpl-dim-a').fill('2000');
     await page.locator('#hpl-dim-depthA').fill('600');
     await page.locator('#hpl-dim-depthA').blur();
@@ -267,6 +322,7 @@ async function categoryRegression(browser, address, dir) {
     await page.locator('#hpl-next').click();
     await page.locator('[data-step-panel="4"] [data-edges-all="clean"][data-edge-part-id="T1"]').click();
     await calculateQuote(page, '#hpl-next');
+    assert.equal(count('/hpl-test-catalog'),1,'final calculation must fetch fresh prices and stock');
     await page.locator('#hpl-result .hpl-result-totals').waitFor({state:'visible', timeout:20000});
     const before = {
       length:await page.locator('#hpl-dim-a').inputValue(), depth:await page.locator('#hpl-dim-depthA').inputValue(),
@@ -935,6 +991,7 @@ async function main() {
   const dir = path.join(root, 'tests', 'tmp', 'ui'); fs.mkdirSync(dir, {recursive:true});
   page.on('pageerror', e => errors.push(e.message));
   try {
+    await slowCategoryRegression(browser,address,dir);
     await page.goto(address, {waitUntil:'networkidle'});
     await page.locator('#hpl-next').waitFor({state:'visible'});
     await page.locator('#hpl-next').click();

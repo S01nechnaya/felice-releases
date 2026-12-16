@@ -1,5 +1,5 @@
 /*
- * FELICE HPL calculator 0.2.10.
+ * FELICE HPL calculator 0.2.11.
  * Millimetres; prices are compared and summed in kopecks.
  * Deterministic bounded guillotine search, without a global-optimum claim.
  */
@@ -10,7 +10,7 @@
   else root.FeliceHplCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var VERSION = '0.2.10', EPS = 0.0000001, MAX_PARTS = 20;
+  var VERSION = '0.2.11', EPS = 0.0000001, MAX_PARTS = 20;
   var DEFAULT_RATES = {
     rough: 310, clean: 520, chamfer: 250, sinkCutout: 2900, sinkGlue: 4000,
     hobCutout: 2900, hobGroove: 2900, euroJoint: 2800, rightJoint: 1800,

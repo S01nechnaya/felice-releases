@@ -727,3 +727,18 @@
 .felice-hpl .hpl-clean-key { color:#b92537; }
 .felice-hpl .hpl-side-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr)); gap:6px; }
 .felice-hpl .hpl-side-list .hpl-edge-button { grid-area:auto; }
+
+/* Immediately usable first step in the category, before editor.js arrives. */
+.felice-hpl.hpl-quick { padding: clamp(14px, 3vw, 30px); }
+.felice-hpl.hpl-quick .hpl-shape-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.felice-hpl.hpl-quick .hpl-shape-card { padding: 14px; min-height: 164px; overflow-wrap: anywhere; }
+.felice-hpl.hpl-quick .hpl-shape-card svg { height: 66px; margin-bottom: 12px; }
+@media (max-width: 960px) {
+  .felice-hpl.hpl-quick .hpl-shape-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .felice-hpl.hpl-quick .hpl-shape-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .felice-hpl.hpl-quick .hpl-shape-card { padding: 10px; min-height: 132px; }
+  .felice-hpl.hpl-quick .hpl-shape-card svg { height: 48px; }
+  .felice-hpl.hpl-quick .hpl-shape-card:last-child { grid-column: 1 / -1; }
+}
