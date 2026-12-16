@@ -165,6 +165,7 @@ try {
         self.assertEqual(self.snapshot(), expected)
         self.assertEqual(digest(self.menu), self.menu_before)
         self.assertEqual(digest(self.updater), digest(PATCHED))
+        expected[builder.UPDATER] = digest(PATCHED)
         self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '1.0.0'})
         agent = json.loads(self.target(builder.AGENT).read_bytes())
         records = {'felice_private/' + key: spec
@@ -303,6 +304,80 @@ try {
         self.assert_original()
         self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
 
+
+    def test_native_preparation_then_candidate(self):
+        # Start with the unmodified published updater, never preload its fix.
+        bridge_dir = self.root / 'preparation'
+        bridge_report = builder.build_bridge(bridge_dir)
+        bridge = bridge_dir / builder.BRIDGE_FILENAME
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        before = self.snapshot()
+        control_files = [self.plugin / name for name in
+                         ('classes/control_v0975.php',
+                          'modules/control_center/actions/index.php',
+                          'modules/control_center/views/index.php')]
+        control_before = [digest(path) for path in control_files]
+        sentinel = self.private / 'hub' / 'runtime_test_sentinel.txt'
+        sentinel.write_bytes(b'isolated runtime data, not a component')
+        for mode in ('role', 'csrf', 'expired', 'tamper'):
+            self.post_denied(package=bridge, mode=mode)
+            self.assertEqual(digest(self.updater), OLD_SHA)
+            self.assertEqual(before, self.snapshot())
+            self.assertFalse(self.last.exists())
+
+        self.post_ok(package=bridge, changed=1)
+        self.assertEqual(digest(self.updater), bridge_report['changed_files'][builder.UPDATER]['sha256'])
+        self.assert_original()
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
+        pointer = self.last.read_bytes()
+        backup = self.private / 'backups/updates' / json.loads(pointer)['id']
+        receipt = backup / 'receipt.json'
+        receipt_before = receipt.read_bytes()
+        self.assertEqual([item['rel'] for item in json.loads(receipt_before)['files']], [builder.UPDATER])
+        self.assertEqual(digest(backup / 'originals' / builder.UPDATER), OLD_SHA)
+        self.post_ok(package=bridge, changed=0)
+        self.assertEqual(self.last.read_bytes(), pointer)
+        self.assertEqual(receipt.read_bytes(), receipt_before)
+
+        # Prove the preparation rollback independently; then use the same
+        # actual Control POST a second time to prepare the candidate.
+        self.post_ok('rollback_hub', changed=1)
+        self.assertEqual(digest(self.updater), OLD_SHA)
+        self.assert_original()
+        self.post_ok(package=bridge, changed=1)
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        bridge_pointer = self.last.read_bytes()
+
+        # The strict candidate validates both ordinary baseline files and the
+        # installed preparatory updater itself, without replacing either on
+        # a failed preflight.
+        for victim in (builder.WORKER, builder.UPDATER):
+            with self.subTest(victim=victim):
+                target = self.target(victim)
+                original = target.read_bytes()
+                suffix = b'\n// isolated drift\n' if victim == builder.UPDATER else b'\n# isolated drift\n'
+                target.write_bytes(original + suffix)
+                try:
+                    snapshot = self.snapshot()
+                    updater_hash = digest(self.updater)
+                    failure = self.post_denied()
+                    self.assertIn(victim, failure['flash']['error'])
+                    self.assertEqual(snapshot, self.snapshot())
+                    self.assertEqual(digest(self.updater), updater_hash)
+                    self.assertEqual(bridge_pointer, self.last.read_bytes())
+                finally:
+                    target.write_bytes(original)
+        self.post_ok(changed=len(self.report['changed_files']))
+        self.assert_installed()
+        candidate_pointer = self.last.read_bytes()
+        self.post_ok(changed=0)
+        self.assertEqual(self.last.read_bytes(), candidate_pointer)
+        self.post_ok('rollback_hub', changed=len(self.report['changed_files']))
+        self.assert_original()
+        self.assertEqual(digest(self.updater), digest(PATCHED))
+        self.assertEqual(self.invoke('current_release'), {'ok': True, 'result': '0.9.84'})
+        self.assertEqual([digest(path) for path in control_files], control_before)
+        self.assertEqual(sentinel.read_bytes(), b'isolated runtime data, not a component')
 
     def test_self_update_cannot_supply_a_pre_write_guard(self):
         # This is deliberately a disposable fixture, not a bootstrap release.

@@ -30,6 +30,7 @@ class PackageGate(unittest.TestCase):
             self.assertFalse(result['live_server_installed'])
 
             original = builder.baseline(root / 'base')
+            original[builder.UPDATER] = builder.prepared_updater()
             staged = root / 'staged'
             builder.staging.stage(staged)
             expected = builder.sources(staged)
@@ -41,6 +42,9 @@ class PackageGate(unittest.TestCase):
                 self.assertEqual(manifest['release'], '1.0.0')
                 self.assertEqual(manifest['base_release'], '0.9.84')
                 self.assertEqual(manifest['component'], 'hub')
+                self.assertNotIn(builder.UPDATER, manifest['files'])
+                self.assertEqual(manifest['base_files'][builder.UPDATER],
+                                 builder.sha(builder.prepared_updater()))
                 self.assertEqual(len(archive.getnames()), 1 + len(manifest['files']))
                 self.assertEqual(set(archive.getnames()), {'felice-update.json'} |
                                  {'payload/' + k for k in manifest['files']})
@@ -75,6 +79,29 @@ class PackageGate(unittest.TestCase):
                 self.assertEqual(spec, builder.record(applied[name]))
             self.assertEqual(len(manifest_paths), result['release_component_count'])
             self.assertNotIn('HUB1_STAGING_REPORT.json', applied)
+
+    def test_preparation_archive_is_reproducible_and_one_file_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / 'a', root / 'b'
+            report = builder.build_bridge(first)
+            self.assertEqual(report, builder.build_bridge(second))
+            raw = (first / builder.BRIDGE_FILENAME).read_bytes()
+            self.assertEqual(raw, (second / builder.BRIDGE_FILENAME).read_bytes())
+            self.assertEqual(builder.sha(raw), report['sha256'])
+            self.assertFalse(report['legacy_before_sha256_enforced'])
+            self.assertFalse(report['publication_authorized'])
+            with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
+                manifest = json.load(archive.extractfile('felice-update.json'))
+                self.assertEqual(manifest['release'], '0.9.84')
+                self.assertEqual(manifest['base_release'], '0.9.84')
+                self.assertEqual(set(manifest['files']), {builder.UPDATER})
+                self.assertEqual(set(archive.getnames()), {'felice-update.json', 'payload/' + builder.UPDATER})
+                self.assertEqual(manifest['files'][builder.UPDATER],
+                                 {**builder.record(builder.prepared_updater()),
+                                  'before_sha256': builder.OLD_UPDATER_SHA})
+                self.assertEqual(archive.extractfile('payload/' + builder.UPDATER).read(),
+                                 builder.prepared_updater())
 
     def test_destination_and_unexpected_file_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -28,6 +28,10 @@ MODULE = 'felice_private/module_manifest.json'
 AGENT = 'felice_private/hub/app/agent_release_manifest.json'
 WORKER = 'felice_private/hub/app/unified_agent.py'
 FILENAME = 'FELICE_HUB_v1_0_0_MANAGEMENT.tar.gz'
+UPDATER = 'felice_hub/classes/updater.php'
+BRIDGE_FILENAME = 'FELICE_HUB_v0_9_84_UPDATER_PREPARATION_TEST.tar.gz'
+BRIDGE_CHECK = 'FELICE_HUB_v0_9_84_UPDATER_PREPARATION_TEST_CHECK.json'
+OLD_UPDATER_SHA = 'cbe9224ee036a645fe7c94490a57b0de1b6b849b3b0428722f21ede755c93f10'
 
 
 def sha(raw: bytes) -> str:
@@ -79,7 +83,23 @@ def record(raw: bytes) -> dict:
     return {'sha256': sha(raw), 'size': len(raw)}
 
 
+def prepared_updater() -> bytes:
+    """The separately delivered existing native updater, not a new installer."""
+    old = (staging.DEV / 'fixtures/native_updater.php').read_bytes()
+    if sha(old) != OLD_UPDATER_SHA:
+        raise RuntimeError('Original native updater differs from reviewed bytes')
+    raw = (staging.DEV / 'delivery/native_updater_hardened.php').read_bytes()
+    if sha(raw) == OLD_UPDATER_SHA:
+        raise RuntimeError('Prepared updater is not the hardened implementation')
+    return raw
+
+
 def manifests(files: dict[str, bytes]) -> None:
+    # The prepared updater is an installed prerequisite of the candidate,
+    # included in the component inventory but NOT delivered by the 1.0 delta.
+    if UPDATER in files and files[UPDATER] != prepared_updater():
+        raise RuntimeError('Unexpected staged updater')
+    files[UPDATER] = prepared_updater()
     worker = files[WORKER]
     old = b'VERSION = "0.9.84"'
     if worker.count(old) != 1:
@@ -125,33 +145,7 @@ def manifests(files: dict[str, bytes]) -> None:
     files[AGENT] = json_bytes(release)
 
 
-def build(destination: Path) -> dict:
-    destination = destination.resolve()
-    if destination == staging.ROOT or staging.ROOT in destination.parents:
-        raise RuntimeError('Build destination must be outside the repository')
-    if destination.exists() and any(destination.iterdir()):
-        raise RuntimeError('Build destination must be empty')
-    destination.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='felice-hub1-build-') as tmp:
-        base_files = baseline(Path(tmp) / 'base')
-        target = Path(tmp) / 'stage'
-        staging.stage(target)
-        files = sources(target)
-        if set(base_files) - set(files):
-            raise RuntimeError('Stage removes previous files; delta has no removal contract')
-        manifests(files)
-    changed = {}
-    for name, raw in sorted(files.items()):
-        before = sha(base_files[name]) if name in base_files else None
-        if sha(raw) != before:
-            changed[name] = {**record(raw), 'before_sha256': before}
-    manifest = {'schema': 'felice.update.v1', 'release': VERSION, 'base_release': BASE,
-                'component': 'hub', 'requires_agent_restart': True,
-                'description': 'FELICE HUB 1.0.0 — C6 isolated test candidate.',
-                'base_files': {name: sha(raw) for name, raw in sorted(base_files.items())},
-                'files': changed}
-    members = {'felice-update.json': json_bytes(manifest)}
-    members.update({'payload/' + name: files[name] for name in changed})
+def encode_archive(members: dict[str, bytes]) -> bytes:
     tar_bytes = io.BytesIO()
     with tarfile.open(fileobj=tar_bytes, mode='w', format=tarfile.USTAR_FORMAT) as archive:
         for name, raw in sorted(members.items()):
@@ -168,6 +162,76 @@ def build(destination: Path) -> dict:
             entry = archive.getmember(name)
             if not entry.isfile() or archive.extractfile(entry).read() != raw:
                 raise RuntimeError(f'Archive verification failed: {name}')
+    return payload
+
+
+def build_bridge(destination: Path) -> dict:
+    """Produce a test-only, same-version, one-file native preparation archive.
+
+    The legacy updater verifies archive integrity and backs up the replaced
+    file, but cannot enforce its own before_sha256. Do not equate this with
+    a guarded first delivery; the remaining prerequisite is explicit.
+    No module/worker version change, publication or production installation.
+    """
+    check_084_basis.verify()
+    destination = destination.resolve()
+    if destination == staging.ROOT or staging.ROOT in destination.parents:
+        raise RuntimeError('Build destination must be outside the repository')
+    if destination.exists() and any(destination.iterdir()):
+        raise RuntimeError('Build destination must be empty')
+    destination.mkdir(parents=True, exist_ok=True)
+    raw = prepared_updater()
+    manifest = {'schema': 'felice.update.v1', 'release': BASE,
+                'base_release': BASE, 'component': 'hub',
+                'requires_agent_restart': False,
+                'description': 'Isolated updater preparation test only.',
+                'files': {UPDATER: {**record(raw), 'before_sha256': OLD_UPDATER_SHA}}}
+    payload = encode_archive({'felice-update.json': json_bytes(manifest),
+                              'payload/' + UPDATER: raw})
+    report = {'schema': 'felice.hub.updater-preparation.test.v1',
+              'archive': BRIDGE_FILENAME, **record(payload),
+              'release': BASE, 'changed_files': manifest['files'],
+              'legacy_before_sha256_enforced': False,
+              'publication_authorized': False,
+              'status': 'isolated_preparation_test_not_accepted'}
+    (destination / BRIDGE_FILENAME).write_bytes(payload)
+    (destination / BRIDGE_CHECK).write_bytes(json_bytes(report))
+    return report
+
+
+def build(destination: Path) -> dict:
+    destination = destination.resolve()
+    if destination == staging.ROOT or staging.ROOT in destination.parents:
+        raise RuntimeError('Build destination must be outside the repository')
+    if destination.exists() and any(destination.iterdir()):
+        raise RuntimeError('Build destination must be empty')
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='felice-hub1-build-') as tmp:
+        base_files = baseline(Path(tmp) / 'base')
+        target = Path(tmp) / 'stage'
+        staging.stage(target)
+        files = sources(target)
+        if set(base_files) - set(files):
+            raise RuntimeError('Stage removes previous files; delta has no removal contract')
+        manifests(files)
+        # Require the actually installed hardened updater before the first
+        # 1.0 write. The original code-only .84 source excludes updater.php.
+        if UPDATER in base_files:
+            raise RuntimeError('Unexpected updater in reconstructed baseline')
+        base_files[UPDATER] = prepared_updater()
+    changed = {}
+    for name, raw in sorted(files.items()):
+        before = sha(base_files[name]) if name in base_files else None
+        if sha(raw) != before:
+            changed[name] = {**record(raw), 'before_sha256': before}
+    manifest = {'schema': 'felice.update.v1', 'release': VERSION, 'base_release': BASE,
+                'component': 'hub', 'requires_agent_restart': True,
+                'description': 'FELICE HUB 1.0.0 — C6 isolated test candidate.',
+                'base_files': {name: sha(raw) for name, raw in sorted(base_files.items())},
+                'files': changed}
+    members = {'felice-update.json': json_bytes(manifest)}
+    members.update({'payload/' + name: files[name] for name in changed})
+    payload = encode_archive(members)
     (destination / FILENAME).write_bytes(payload)
     report = {
         'schema': 'felice.management.package-check.v1',
@@ -188,5 +252,7 @@ def build(destination: Path) -> dict:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    result = build(parser.parse_args().output)
+    parser.add_argument('--updater-preparation-test', action='store_true')
+    args = parser.parse_args()
+    result = build_bridge(args.output) if args.updater_preparation_test else build(args.output)
     print(json.dumps({key: value for key, value in result.items() if key != 'changed_files'}, ensure_ascii=False))
