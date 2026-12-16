@@ -1,5 +1,5 @@
 /*
- * FELICE HPL calculator 0.2.8.
+ * FELICE HPL calculator 0.2.9.
  * Millimetres; prices are compared and summed in kopecks.
  * Deterministic bounded guillotine search, without a global-optimum claim.
  */
@@ -10,7 +10,7 @@
   else root.FeliceHplCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var VERSION = '0.2.8', EPS = 0.0000001, MAX_PARTS = 20;
+  var VERSION = '0.2.9', EPS = 0.0000001, MAX_PARTS = 20;
   var DEFAULT_RATES = {
     rough: 310, clean: 520, chamfer: 250, sinkCutout: 2900, sinkGlue: 4000,
     hobCutout: 2900, hobGroove: 2900, euroJoint: 2800, rightJoint: 1800,
@@ -266,7 +266,7 @@
       lines.push({code: code, label: label, quantity: quantity, unit: unit, rate: rate, amount: amountCents / 100});
       totalCents += amountCents;
     }
-    add('rough', 'Черновой рез — выбранные стороны', rough, 'м', rates.rough);
+    add('rough', 'Черновой рез без фасок — выбранные стороны', rough, 'м', rates.rough);
     add('clean', 'Чистовой рез — выбранные стороны', clean, 'м', rates.clean);
     add('chamfer_top', 'Фаска сверху — чистовые стороны', clean, 'м', rates.chamfer);
     add('chamfer_bottom', 'Фаска снизу — чистовые стороны', clean, 'м', rates.chamfer);

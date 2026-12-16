@@ -4,7 +4,7 @@
  * The old module_felice_countertop_data setting is never overwritten.
  */
 class FeliceCountertopConfig {
-    const VERSION = '0.2.8';
+    const VERSION = '0.2.9';
     const SETTINGS_KEY = 'module_felice_countertop_hpl';
 
     public static function defaults() {
@@ -24,9 +24,9 @@ class FeliceCountertopConfig {
 
     public static function rateDefinitions() {
         return array(
-            'rough' => array('Черновая обработка', '₽/м'),
-            'clean' => array('Чистовая обработка', '₽/м'),
-            'chamfer' => array('Одна фаска (в расчёте всегда две)', '₽/м'),
+            'rough' => array('Черновой рез без фасок', '₽/м'),
+            'clean' => array('Чистовой рез — основной тариф', '₽/м'),
+            'chamfer' => array('Одна фаска — только для чистового реза', '₽/м'),
             'sinkCutout' => array('Вырез под мойку', '₽/шт.'),
             'sinkGlue' => array('Приклейка мойки', '₽/шт.'),
             'hobCutout' => array('Вырез под варочную панель', '₽/шт.'),

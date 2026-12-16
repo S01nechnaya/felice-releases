@@ -2,7 +2,7 @@
 <modification>
   <name>Феличе — калькулятор столешниц HPL</name>
   <code>felice_countertop_installer_entry</code>
-  <version>0.2.8</version>
+  <version>0.2.9</version>
   <author>Felice</author>
   <link>https://felice.ru/</link>
   <file path="admin/controller/marketplace/installer.php">

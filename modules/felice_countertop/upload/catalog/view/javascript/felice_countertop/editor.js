@@ -38,7 +38,7 @@
       if (!state.edgesByShape[state.shape]) state.edgesByShape[state.shape] = {};
       state.edgesByShape[state.shape][id] = normalizedEdges(values); state.edgeMigrationNotice = false;
     }
-    function finishName(finish) { return finish === 'clean' ? 'Чистовой + 2 фаски' : 'Черновой рез'; }
+    function finishName(finish) { return finish === 'clean' ? 'Чистовой рез с двумя фасками' : 'Черновой рез без фасок'; }
     function edgeLength(part, side) {
       return side === 'top' || side === 'bottom' ? Number(part.blankLength == null ? part.length + 4 : part.blankLength) : Number(part.blankWidth == null ? part.width + 4 : part.blankWidth);
     }
@@ -251,7 +251,7 @@
       '<section id="hpl-order-section" class="hpl-order-section" aria-labelledby="hpl-order-title" hidden><h3 id="hpl-order-title">Под заказ</h3><p class="hpl-caption">Для этих составов листов текущего остатка недостаточно. Недостающее количество, возможность поставки и её срок уточните у специалистов.</p><div id="hpl-order-list" class="hpl-material-grid hpl-decor-groups"></div></section><div id="hpl-unavailable-list"></div></section>' +
       '<section class="hpl-panel hpl-step-panel" data-step-panel="4" aria-labelledby="hpl-step-title-4" hidden>' +
       '<div class="hpl-section-top"><span class="hpl-step-label">ШАГ 4 ИЗ 5</span><h2 id="hpl-step-title-4" tabindex="-1">Какая обработка нужна?</h2><p>Выберите все нужные работы и нажмите «Рассчитать». Стоимость обработки и общая сумма появятся на следующем шаге.</p></div>' +
-      '<fieldset class="hpl-fieldset"><legend>Обработка сторон каждой детали</legend><p class="hpl-caption">Нажмите на нужную сторону схемы, чтобы выбрать чистовую обработку с фаской сверху и снизу. Повторное нажатие вернёт черновой рез. По умолчанию все стороны — черновые.</p>' +
+      '<fieldset class="hpl-fieldset"><legend>Обработка сторон каждой детали</legend><p class="hpl-caption">Нажмите на нужную сторону схемы, чтобы выбрать чистовой рез с двумя фасками — сверху и снизу. Повторное нажатие вернёт черновой рез без фасок. По умолчанию все стороны — черновые, без фасок.</p>' +
       '<div id="hpl-edge-migration" class="hpl-notice" hidden></div><div id="hpl-edge-controls" class="hpl-edge-controls"></div><p id="hpl-perimeter-note" class="hpl-caption"></p></fieldset>' +
       '<div id="hpl-joint-controls"></div><fieldset class="hpl-fieldset"><legend>Мойка и варочная панель</legend><div id="hpl-operation-controls" class="hpl-operation-list"></div><p id="hpl-sink-note" class="hpl-caption" hidden></p></fieldset>' +
       '<fieldset class="hpl-fieldset"><legend>Отверстия</legend><div id="hpl-hole-controls"></div><div class="hpl-add-actions">' +
@@ -737,7 +737,7 @@
     function renderEdges() {
       var box = clear($('#hpl-edge-controls')), notice = $('#hpl-edge-migration');
       notice.hidden = !state.edgeMigrationNotice;
-      notice.textContent = 'Сохранённые размеры перенесены. Укажите чистовые стороны на схемах: прежняя обработка всего периметра больше не применяется. Пока все стороны отмечены как черновые.';
+      notice.textContent = 'Сохранённые размеры перенесены. Укажите чистовые стороны на схемах: прежняя обработка всего периметра больше не применяется. Пока все стороны отмечены как черновые, без фасок.';
       if (!project || !Array.isArray(project.parts) || dimensionErrors.length) { box.appendChild(element('p', { class: 'hpl-caption', text: 'Сначала укажите корректные размеры деталей.' })); return; }
       box.appendChild(element('p', { class: 'hpl-caption', text: 'Каждая деталь показана отдельно: длина — по горизонтали, глубина — по вертикали. Нумерация сторон сохраняется в итоговом расчёте.' }));
       project.parts.forEach(function (part, index) {
@@ -748,9 +748,9 @@
         edgeSides.forEach(function (side, sideIndex) {
           var clean = edges[side] === 'clean', label = edgeLabels[side], length = edgeLength(part, side);
           diagram.appendChild(element('button', { type: 'button', class: 'hpl-edge-button hpl-edge-' + side + (clean ? ' is-clean' : ''), 'data-edge-side': side, 'data-edge-part-id': part.id,
-            'aria-pressed': clean ? 'true' : 'false', 'aria-label': 'Деталь ' + name + ', сторона ' + (sideIndex + 1) + ', ' + label.toLocaleLowerCase('ru') + ', ' + number(length) + ' мм: ' + finishName(edges[side]) + '. Переключить на ' + (clean ? 'черновой рез' : 'чистовую обработку с двумя фасками') + '.' }, [
+            'aria-pressed': clean ? 'true' : 'false', 'aria-label': 'Деталь ' + name + ', сторона ' + (sideIndex + 1) + ', ' + label.toLocaleLowerCase('ru') + ', ' + number(length) + ' мм: ' + finishName(edges[side]) + '. Переключить на ' + (clean ? 'черновой рез без фасок' : 'чистовой рез с двумя фасками') + '.' }, [
             element('strong', { text: (sideIndex + 1) + '. ' + label }), element('span', { class: 'hpl-edge-length', text: number(length) + ' мм' }),
-            element('span', { class: 'hpl-edge-finish', text: clean ? 'Чистовой' : 'Черновой' }), clean ? element('small', { text: '+ 2 фаски' }) : null
+            element('span', { class: 'hpl-edge-finish', text: clean ? 'Чистовой' : 'Черновой' }), element('small', { text: clean ? '+ 2 фаски' : 'Без фасок' })
           ]));
         });
         diagram.appendChild(element('div', { class: 'hpl-edge-center' }, [edgeDiagram(Object.assign({}, part, { edges: edges }), name)]));
@@ -792,7 +792,7 @@
     }
     function renderPerimeter() {
       var works = report && report.works || {}, clean = finite(works.cleanMeters), rough = finite(works.roughMeters);
-      $('#hpl-perimeter-note').textContent = 'Чистовая обработка: ' + number(clean) + ' м; черновой рез: ' + number(rough) + ' м. Каждая сторона считается только один раз. Фаска сверху и снизу добавляется только к чистовым сторонам. Длины сторон включают припуск: +4 мм к длине и ширине готовой детали.';
+      $('#hpl-perimeter-note').textContent = 'Чистовая обработка: ' + number(clean) + ' м; черновой рез без фасок: ' + number(rough) + ' м. Каждая сторона считается только один раз. Фаска сверху и снизу добавляется только к чистовым сторонам. Длины сторон включают припуск: +4 мм к длине и ширине готовой детали.';
       var sinkNote = $('#hpl-sink-note'); sinkNote.hidden = nvalue(state.operations.sinkGlue) <= nvalue(state.operations.sinkCutouts);
       sinkNote.textContent = 'Количество вклеек больше количества вырезов. Если вырез ещё не выполнен, добавьте его отдельной операцией.';
       var tiesNote = $('#hpl-ties-note'), count = project && project.jointCount;
@@ -848,7 +848,7 @@
     }
     function edgeDetails() {
       var section = resultSection('Обработка сторон деталей', [
-        element('p', { class: 'hpl-caption', text: 'Стороны указаны как на шаге обработки: длина детали — по горизонтали, глубина — по вертикали. Чистовая сторона включает две фаски — сверху и снизу. Черновой рез к ней не добавляется.' }),
+        element('p', { class: 'hpl-caption', text: 'Стороны указаны как на шаге обработки: длина детали — по горизонтали, глубина — по вертикали. Черновой рез — без фасок. Чистовая сторона включает две фаски — сверху и снизу. Черновой рез к ней не добавляется.' }),
         element('div', { class: 'hpl-edge-key' }, [edgeDiagram({ edges: {} }, 'Стороны')]),
         table(['Деталь', '1. Верхняя', '2. Правая', '3. Нижняя', '4. Левая'], partsForPlan().map(function (part) {
           var edges = normalizedEdges(part.edges);
@@ -1002,7 +1002,7 @@
       ]));
       box.appendChild(resultSection('Обработка', [
         worksTable(),
-        element('p', { class: 'hpl-caption', text: 'Чистовая обработка: ' + number(report.works.cleanMeters) + ' м; черновой рез: ' + number(report.works.roughMeters) + ' м. Каждая сторона учтена один раз. В длины сторон включён припуск: +4 мм к длине и ширине детали. Две фаски посчитаны только на выбранных чистовых сторонах.' }),
+        element('p', { class: 'hpl-caption', text: 'Чистовая обработка: ' + number(report.works.cleanMeters) + ' м; черновой рез без фасок: ' + number(report.works.roughMeters) + ' м. Каждая сторона учтена один раз. В длины сторон включён припуск: +4 мм к длине и ширине детали. Две фаски посчитаны только на выбранных чистовых сторонах.' }),
         element('div', { class: 'hpl-table-total' }, [element('span', { text: 'Обработка, всего' }), element('strong', { text: money(worksTotal()) })])
       ]));
       box.appendChild(edgeDetails());

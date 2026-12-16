@@ -8,7 +8,7 @@ import json
 from pathlib import Path, PurePosixPath
 import zipfile
 
-VERSION = '0.2.8'
+VERSION = '0.2.9'
 MODULE = 'felice_countertop'
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/'
@@ -96,7 +96,7 @@ def main() -> None:
             entries[file] = (ROOT / file).read_bytes()
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path, data in sorted(entries.items()):
-            info = zipfile.ZipInfo(path, date_time=(2026, 12, 15, 9, 0, 0))
+            info = zipfile.ZipInfo(path, date_time=(2026, 12, 16, 9, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
@@ -111,7 +111,7 @@ def main() -> None:
         'version': VERSION, 'package_url': PREFIX + name, 'sha256': digest,
         'min_opencart': '3.0.0.0', 'max_opencart_exclusive': '4.0.0.0',
         'min_php': '7.3.0',
-        'notes': 'Исправлено открытие калькулятора в группе компакт-плит: загрузка каталога больше не запускает обработку больших изображений на сервере и не вызывает исчерпание памяти в image.php. Используются готовые миниатюры или ссылка на исходное изображение; недоступная фотография не исключает товар из расчёта. Сохранены проверка остатков каждого листа, разные составы покупки, варианты под заказ, выбор обработки сторон, стяжки для одного или двух соединений, PDF-прайс и печать.',
+        'notes': 'Уточнены виды обработки на схемах деталей, в итоговом расчёте, печатной форме и настройках: черновой рез — без фасок; чистовой рез — с двумя фасками. По согласованным тарифам: черновой рез 310 ₽/м; чистовой 520 ₽/м + две фаски по 250 ₽/м, всего 1020 ₽/м. Фаски начисляются только на выбранные чистовые стороны. Суммы обработки показываются после «Рассчитать». Импорт прайса распознаёт прежние и новые названия операций.',
     }
     (args.output / 'latest-countertop-v2.json').write_text(json.dumps(feed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     site_release = {k: v for k, v in feed.items() if k not in ('schema', 'module')}
