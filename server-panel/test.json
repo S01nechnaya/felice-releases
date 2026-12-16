@@ -2,10 +2,10 @@
   "schema": "felice-panel-release/v1",
   "payload": {
     "channel": "test",
-    "version": "0.8.0-pilot",
-    "sha256": "9476c2833a2258d0a0c88f833cf8d80c94ff84dee9732ef563f62b7fc028a055",
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.8.0-pilot-linux-amd64",
-    "notes": "SSH-перенос OpenCart 3: файлы и приватное хранилище, логический дамп БД, зашифрованный снимок, новая БД и закрытый сайт. Отдельный изолированный HTTPS-просмотр для Test. Повторное восстановление снимка без донора, аварийное извлечение и рефакторинг. Реальные SSH/MariaDB и браузерные проверки пройдены; приёмка на AlmaLinux VM и felice.ru ещё требуется. Stable не меняется."
+    "version": "0.16.0-pilot",
+    "sha256": "eebb33b482815a4e5ea1e604286881d910704e983bbd46a36f8f7e4f5c242bc7",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.16.0-pilot-linux-amd64",
+    "notes": "Пилот для перехода с 0.15.0-pilot на AlmaLinux 10 amd64 с настроенным PostgreSQL. Увеличены шрифты. Общий список баз и графики ERP, управление расписанием резервных копий, пробное восстановление, шифрование архивов и отправка на подключённый том. ERP устанавливается отдельным модулем. Сохраните снимок VM перед установкой. Для более ранних версий сначала требуется подготовить компоненты окружения."
   },
-  "signature": "rgwbNCDx6gxNW/6eo56L0ncHigDZLxNjhLsXVTbOUF9hneNuvC+3VIYoWQaiQoUNOQU4NTxsoHR8i+zABrlEDw=="
+  "signature": "mkrc17tx/vcylt3yWXtPnyv4DMLTeXDlMnd7jXfWtb1in6GCWr94tYkGrYWfZKd49FVaiCKUDMCsB5f2mwwuBQ=="
 }
