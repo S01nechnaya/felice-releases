@@ -371,6 +371,12 @@ async function separateDepthRegression(browser, address) {
     assert(navigationPositions.top < navigationPositions.materials && navigationPositions.bottom >= navigationPositions.materialEnd,'navigation must appear above and below the material list');
     await chooseDecor(page);
     await page.locator('#hpl-next-top').click();
+    assert.equal(await page.locator('.hpl-assembly [data-plan-part]').count(),3);
+    const arm = page.locator('[data-plan-part="T2"] [data-plan-side="left"]');
+    assert(await arm.evaluate(el => el.getBBox().width > el.getBBox().height),'rotated left edge should face the joint above');
+    await arm.click();
+    assert.equal(await page.locator('[data-edge-part-id="T2"][data-edge-side="left"]').getAttribute('aria-pressed'),'true');
+    await arm.click();
     await page.locator('#hpl-op-hobCutouts').fill('1');
     assert.equal(await page.locator('#hpl-op-hobGrooves').inputValue(),'0','a hob cutout must not silently add a groove');
     await calculateQuote(page);
@@ -657,6 +663,13 @@ async function edgesAndPurchasesRegression(browser, address, dir) {
     await page.locator('#hpl-next-top').click();
     assert.equal(await page.locator('#hpl-edge-controls [data-edge-side]').count(),8,'each of two parts needs its own four side controls');
     assert.equal(await page.locator('#hpl-edge-controls [data-edge-side][aria-pressed="true"]').count(),0,'new parts must start with rough cuts, not an automatic clean perimeter');
+    assert.equal(await page.locator('#hpl-edge-controls svg').count(),1);
+    assert.equal(await page.locator('[data-plan-part]').count(),2);
+    const planSide = page.locator('[data-plan-part="T2"] [data-plan-side="bottom"]');
+    await planSide.dispatchEvent('click');
+    assert.equal(await edge('T2','bottom').getAttribute('aria-pressed'),'true');
+    await edge('T2','bottom').click();
+    assert.equal(await planSide.getAttribute('aria-pressed'),'false');
     await edge('T1','top').focus(); await page.keyboard.press('Enter');
     assert.equal(await edge('T1','top').getAttribute('aria-pressed'),'true','Enter must select an individual edge');
     assert((await edge('T1','top').getAttribute('aria-label')).includes('2\u00a0504') || (await edge('T1','top').getAttribute('aria-label')).includes('2504'),'edge labels must include allowance length');

@@ -734,26 +734,86 @@
       if (finite(part.length) !== null && finite(part.width) !== null) svg.appendChild(svgNode('text', { x: 130, y: 102, 'text-anchor': 'middle', 'font-size': 13, fill: '#53647e' }, number(part.length) + ' × ' + number(part.width) + ' мм'));
       return svg;
     }
+    function sharedEdgePlan(parts) {
+      var custom = state.shape === 'custom', width = 0, height = 0;
+      var boxes = parts.map(function (p) {
+        var w = p.angle === 90 ? p.width : p.length, h = p.angle === 90 ? p.length : p.width;
+        width = Math.max(width, p.x + w); height = Math.max(height, p.y + h);
+        return { x: p.x, y: p.y, w: w, h: h };
+      });
+      var scale = Math.min(560 / width, (custom ? 1100 : 490) / height);
+      var svg = svgNode('svg', { viewBox: '-12 -12 ' + (width * scale + 24) + ' ' + (height * scale + 24),
+        class: 'hpl-assembly', role: 'group', 'aria-label': 'Общая схема обработки, вид сверху' });
+      boxes.forEach(function (b, i) {
+        var p = parts[i], name = String.fromCharCode(65 + i), edges = edgeChoices(p.id);
+        var x = b.x * scale, y = b.y * scale, w = b.w * scale, h = b.h * scale;
+        var size = Math.min(w, h), inset = Math.min(5, size / 10);
+        var group = svgNode('g', { 'data-plan-part': p.id });
+        svg.appendChild(group);
+        group.appendChild(svgNode('rect', { x: x, y: y, width: w, height: h, fill: ['#e7eff9','#f7edda','#daefea'][i % 3] }));
+        function label(cx, cy, value, font) {
+          group.appendChild(svgNode('text', { x: cx, y: cy, dy: '.35em', 'text-anchor': 'middle',
+            'font-size': font, 'font-weight': 700, fill: '#203550', 'pointer-events': 'none' }, value));
+        }
+        label(x + w / 2, y + h / 2, name, Math.min(25, size * 0.48));
+        var l = x + inset, r = x + w - inset, t = y + inset, d = y + h - inset;
+        var lines = [[l,t,r,t],[r,t,r,d],[r,d,l,d],[l,d,l,t]];
+        var pad = Math.min(34, size / 2);
+        var outer = [[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+        var inner = [[x+pad,y+pad],[x+w-pad,y+pad],[x+w-pad,y+h-pad],[x+pad,y+h-pad]];
+        edgeSides.forEach(function (side, j) {
+          // Side IDs stay local to the part, including after a clockwise turn.
+          var pos = (j + (p.angle === 90 ? 1 : 0)) % 4, line = lines[pos], clean = edges[side] === 'clean';
+          var attrs = { x1: line[0], y1: line[1], x2: line[2], y2: line[3] };
+          group.appendChild(svgNode('line', Object.assign({}, attrs, { stroke: clean ? '#b92537' : '#596b83',
+            'stroke-width': Math.min(clean ? 6 : 3, inset * 1.4), 'stroke-dasharray': clean ? null : '7 4' })));
+          var next = (pos + 1) % 4;
+          var hit = svgNode('polygon', { points: [outer[pos],outer[next],inner[next],inner[pos]].join(' '), fill: 'transparent',
+            'data-plan-side': side, 'aria-pressed': clean, role: 'button', 'aria-label': name + (j + 1) + ' · ' + finishName(edges[side]) });
+          hit.appendChild(svgNode('title', {}, 'Деталь ' + name + ' · ' + (j + 1) + ' · ' + finishName(edges[side])));
+          hit.addEventListener('click', function () {
+            var control = $$('#hpl-edge-controls button').find(function (node) {
+              return node.getAttribute('data-edge-part-id') === String(p.id) && node.getAttribute('data-edge-side') === side;
+            });
+            if (control) control.click();
+          });
+          group.appendChild(hit);
+          if (size >= 70 || (pos % 2 ? w : h) >= 80 && size >= 24) {
+            label((line[0] + line[2]) / 2 + [0,-15,0,15][pos], (line[1] + line[3]) / 2 + [15,0,-15,0][pos], j + 1, 16);
+          }
+        });
+      });
+      return element('div', { class: 'hpl-edge-card' }, [
+        element('h3', { text: custom ? 'Детали · условная раскладка' : 'Столешница в сборе · вид сверху' }),
+        element('p', { class: 'hpl-caption', text: custom ? 'Места стыков для произвольных деталей не заданы.' : 'На стыке стороны соседних деталей выбираются отдельно.' }),
+        svg,
+        element('p', { class: 'hpl-caption' }, [
+          element('strong', { class: 'hpl-clean-key', text: '━━ Чистовой рез + 2 фаски' }), '　┄┄ Черновой рез без фасок'
+        ]),
+        element('p', { class: 'hpl-caption', text: 'Отметьте видимые стороны на рисунке или кнопками ниже. Номера сторон следуют за поворотом детали.' })
+      ]);
+    }
     function renderEdges() {
       var box = clear($('#hpl-edge-controls')), notice = $('#hpl-edge-migration');
       notice.hidden = !state.edgeMigrationNotice;
       notice.textContent = 'Сохранённые размеры перенесены. Укажите чистовые стороны на схемах: прежняя обработка всего периметра больше не применяется. Пока все стороны отмечены как черновые.';
       if (!project || !Array.isArray(project.parts) || dimensionErrors.length) { box.appendChild(element('p', { class: 'hpl-caption', text: 'Сначала укажите корректные размеры деталей.' })); return; }
-      box.appendChild(element('p', { class: 'hpl-caption', text: 'Каждая деталь показана отдельно: длина — по горизонтали, глубина — по вертикали. Нумерация сторон сохраняется в итоговом расчёте.' }));
+      var shared = project.parts.length > 1;
+      if (shared) box.appendChild(sharedEdgePlan(project.parts));
       project.parts.forEach(function (part, index) {
         var name = String.fromCharCode(65 + index), edges = edgeChoices(part.id), cleanCount = edgeSides.filter(function (side) { return edges[side] === 'clean'; }).length;
         var card = element('article', { class: 'hpl-edge-card', 'data-edge-part': part.id, 'aria-labelledby': 'hpl-edge-title-' + part.id });
         card.appendChild(element('div', { class: 'hpl-edge-heading' }, [element('h3', { id: 'hpl-edge-title-' + part.id, text: 'Деталь ' + name }), element('span', { text: number(part.length) + ' × ' + number(part.width) + ' мм' })]));
-        var diagram = element('div', { class: 'hpl-edge-editor', role: 'group', 'aria-label': 'Обработка сторон детали ' + name });
+        var diagram = element('div', { class: shared ? 'hpl-side-list' : 'hpl-edge-editor', role: 'group', 'aria-label': 'Обработка сторон детали ' + name });
         edgeSides.forEach(function (side, sideIndex) {
-          var clean = edges[side] === 'clean', label = edgeLabels[side], length = edgeLength(part, side);
+          var clean = edges[side] === 'clean', label = shared && part.angle === 90 ? edgeLabels[edgeSides[(sideIndex + 1) % 4]] + ' на схеме' : edgeLabels[side], length = edgeLength(part, side);
           diagram.appendChild(element('button', { type: 'button', class: 'hpl-edge-button hpl-edge-' + side + (clean ? ' is-clean' : ''), 'data-edge-side': side, 'data-edge-part-id': part.id,
             'aria-pressed': clean ? 'true' : 'false', 'aria-label': 'Деталь ' + name + ', сторона ' + (sideIndex + 1) + ', ' + label.toLocaleLowerCase('ru') + ', ' + number(length) + ' мм: ' + finishName(edges[side]) + '. Переключить на ' + (clean ? 'черновой рез' : 'чистовую обработку с двумя фасками') + '.' }, [
             element('strong', { text: (sideIndex + 1) + '. ' + label }), element('span', { class: 'hpl-edge-length', text: number(length) + ' мм' }),
             element('span', { class: 'hpl-edge-finish', text: clean ? 'Чистовой' : 'Черновой' }), clean ? element('small', { text: '+ 2 фаски' }) : null
           ]));
         });
-        diagram.appendChild(element('div', { class: 'hpl-edge-center' }, [edgeDiagram(Object.assign({}, part, { edges: edges }), name)]));
+        if (!shared) diagram.appendChild(element('div', { class: 'hpl-edge-center' }, [edgeDiagram(Object.assign({}, part, { edges: edges }), name)]));
         card.appendChild(diagram);
         card.appendChild(element('p', { class: 'hpl-edge-summary', text: 'Чистовых сторон: ' + cleanCount + ' · Черновых: ' + (4 - cleanCount) }));
         card.appendChild(element('div', { class: 'hpl-edge-actions' }, [
@@ -848,7 +908,7 @@
     }
     function edgeDetails() {
       var section = resultSection('Обработка сторон деталей', [
-        element('p', { class: 'hpl-caption', text: 'Стороны указаны как на шаге обработки: длина детали — по горизонтали, глубина — по вертикали. Чистовая сторона включает две фаски — сверху и снизу. Черновой рез к ней не добавляется.' }),
+        element('p', { class: 'hpl-caption', text: 'Номера сторон сохранены с шага 4. В таблице каждая деталь показана до поворота, длиной по горизонтали. Чистовая сторона включает две фаски — сверху и снизу. Черновой рез к ней не добавляется.' }),
         element('div', { class: 'hpl-edge-key' }, [edgeDiagram({ edges: {} }, 'Стороны')]),
         table(['Деталь', '1. Верхняя', '2. Правая', '3. Нижняя', '4. Левая'], partsForPlan().map(function (part) {
           var edges = normalizedEdges(part.edges);
@@ -1247,7 +1307,7 @@
         setEdgeChoices(edgePartId, values); recalculate();
         var focusEdge = $$('#hpl-edge-controls button').find(function (node) { return node.getAttribute('data-edge-part-id') === edgePartId && (edgeSide ? node.getAttribute('data-edge-side') === edgeSide : node.getAttribute('data-edges-all') === allFinish); });
         if (focusEdge) focusEdge.focus({ preventScroll: true });
-        announce(edgeSide ? edgeLabels[edgeSide] + ' сторона: ' + finishName(values[edgeSide]) + '.' : 'Все стороны детали: ' + finishName(allFinish) + '.'); return;
+        announce(edgeSide ? 'Сторона ' + (edgeSides.indexOf(edgeSide) + 1) + ' · ' + finishName(values[edgeSide]) + '.' : 'Все стороны детали: ' + finishName(allFinish) + '.'); return;
       }
       if (button.hasAttribute('data-option-id')) {
         var option = allOptions().find(function (item) { return String(item.id) === button.getAttribute('data-option-id'); });

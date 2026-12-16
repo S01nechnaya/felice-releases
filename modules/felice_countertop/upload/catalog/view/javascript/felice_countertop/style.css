@@ -720,3 +720,10 @@
   #felice-hpl-printout .hpl-edge-details .hpl-table { min-width: 0; }
   #felice-hpl-printout .hpl-edge-key { width: 120px; break-inside: avoid; }
 }
+
+.felice-hpl .hpl-assembly { display:block; width:100%; height:auto; max-width:620px; margin:16px auto; }
+.felice-hpl .hpl-assembly [data-plan-side] { cursor:pointer; pointer-events:all; }
+.felice-hpl .hpl-assembly [data-plan-side]:hover { fill:rgba(185,37,55,.23); }
+.felice-hpl .hpl-clean-key { color:#b92537; }
+.felice-hpl .hpl-side-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr)); gap:6px; }
+.felice-hpl .hpl-side-list .hpl-edge-button { grid-area:auto; }
