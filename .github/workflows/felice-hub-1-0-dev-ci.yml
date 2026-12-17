@@ -21,7 +21,7 @@ permissions:
 jobs:
   evidence-contracts:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     services:
       mariadb:
         image: mariadb:11.4
@@ -195,6 +195,17 @@ jobs:
           assert package['live_server_installed'] is False
           print('Retaining exact isolated test archive:', package['sha256'])
           PY
+      - name: Checkout pinned standalone Control for isolated C6 only
+        uses: actions/checkout@v4
+        with:
+          ref: dc91cbee199460f4ce0feff6a205fceca2805b1a
+          path: _control_c6_pinned
+          persist-credentials: false
+      - name: 'C6: pinned Control preflight, competing writer refusal and exact native handoff'
+        run: |
+          python3 -B development/hub-1.0/scripts/verify_c6_control_handoff.py \
+            --control-checkout "$GITHUB_WORKSPACE/_control_c6_pinned" \
+            --package-evidence "$RUNNER_TEMP/hub1_package_evidence"
       - name: Retain tested C6 package and evidence (not a release)
         uses: actions/upload-artifact@v4
         with:
