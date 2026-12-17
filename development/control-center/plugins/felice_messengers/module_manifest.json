@@ -1,0 +1,7 @@
+{
+  "name": "FELICE Мессенджеры",
+  "module": "messengers",
+  "release": "1.0.0-dev.1",
+  "entry": "felice_messengers/inbox/index",
+  "optional_plugins": ["felice_hub", "felice_notifications", "felice_wamm"]
+}

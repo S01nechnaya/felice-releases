@@ -1,0 +1,310 @@
+{
+  "schema": "felice.control.history.v1",
+  "channels": {
+    "hub": [
+      {
+        "release": "0.9.84",
+        "base_release": "0.9.83.1",
+        "archive": "FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz",
+        "sha256": "195714e75e0519d6cec6d35412cee127150c17db074b149ce5400005d5a933fe",
+        "size": 443609,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_84_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.83.1",
+        "base_release": "0.9.83",
+        "archive": "FELICE_HUB_v0_9_83_1_MANAGEMENT.tar.gz",
+        "sha256": "2d7cb1eca8f28769d43609219c8803c555ae5875f23cbcdc152a4c95d02662a2",
+        "size": 383803,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_83_1_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.83",
+        "base_release": "0.9.82.2",
+        "archive": "FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz",
+        "sha256": "548fa4816479d4a4dc1bb82d0476dd5fa45a670adcd42bf2bf91d275d75172bd",
+        "size": 398372,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_83_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.82.2",
+        "base_release": "0.9.82.1",
+        "archive": "FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz",
+        "sha256": "983432d329a23c3aed411896f1faec01a25835cf6a1a60ba24051dbf85b872a8",
+        "size": 394530,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_82_2_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.82.1",
+        "base_release": "0.9.82",
+        "archive": "FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz",
+        "sha256": "b192e2fe2353a86a2a33b219a11caba8d9d8b0c71b23d23f07fd9e181b6f38d3",
+        "size": 379652,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_82_1_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.82",
+        "base_release": "0.9.81",
+        "archive": "FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz",
+        "sha256": "a955cce0e8059d681c57bb1c095d50142ee691913ceb9187da3c602a012eea20",
+        "size": 410168,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_82_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.81",
+        "base_release": "0.9.80",
+        "archive": "FELICE_HUB_v0_9_81_MANAGEMENT.tar.gz",
+        "sha256": "245c07d9b9c0b3c58b9fc295a23fefd955a44a7a7080a9d4295ea48f5dffe877",
+        "size": 494597,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_81_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.80",
+        "base_release": "0.9.79.1",
+        "archive": "FELICE_HUB_v0_9_80_MANAGEMENT.tar.gz",
+        "sha256": "354bc966276a20fe795c3d5e155af213fa9a55e6511869f26a45f4d7ac2c7a41",
+        "size": 488875,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_80_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.79.1",
+        "base_release": "0.9.79",
+        "archive": "FELICE_HUB_v0_9_79_1_MANAGEMENT.tar.gz",
+        "sha256": "41e5ecb72bd3cd2608c5f6245dfb954c85841acbbcc5f7615a5e8ae1de16efdf",
+        "size": 414836,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_79_1_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.79",
+        "base_release": "0.9.78",
+        "archive": "FELICE_HUB_v0_9_79_MANAGEMENT.tar.gz",
+        "sha256": "77dac94d9dea976651fdeedfbd11e4314cfd85a6faf8014d140b1d5e598a1092",
+        "size": 588102,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_79_MANAGEMENT.tar.gz"
+      },
+      {
+        "release": "0.9.78",
+        "base_release": "0.9.77",
+        "archive": "FELICE_HUB_v0_9_78_AUTONOMOUS_RELIABILITY.tar.gz",
+        "sha256": "ec6e081a2a4bcfb0e76c487636650c616b37fe8e14005e97e5fd76d3863fe9a8",
+        "size": 387609,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_78_AUTONOMOUS_RELIABILITY.tar.gz"
+      },
+      {
+        "release": "0.9.77",
+        "base_release": "0.9.76",
+        "archive": "FELICE_HUB_v0_9_77_AUTONOMOUS_INVESTIGATION.tar.gz",
+        "sha256": "5bf180d348fa16b6a5d150238b7915755a1c724aa1f678a5054222ca1ce88843",
+        "size": 383787,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_77_AUTONOMOUS_INVESTIGATION.tar.gz"
+      },
+      {
+        "release": "0.9.76",
+        "base_release": "0.9.75.1",
+        "archive": "FELICE_HUB_v0_9_76_AGENT_AUTONOMY_149.tar.gz",
+        "sha256": "47c6352d5b2d1b7269d8e2253d921401d402202d7b19a64671131bef906c19ed",
+        "size": 379680,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_HUB_v0_9_76_AGENT_AUTONOMY_149.tar.gz"
+      }
+    ],
+    "finance": [
+      {
+        "release": "0.6.6.2",
+        "base_release": "0.6.6.1",
+        "archive": "FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_CRM_CSRF.tar.gz",
+        "sha256": "ca53640a3144443126a09e9b554e34959f082ee3f8b1fab1f6c9550ac8fc9765",
+        "size": 7085,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_CRM_CSRF.tar.gz"
+      },
+      {
+        "release": "0.6.6.2",
+        "base_release": "0.6.6.1",
+        "archive": "FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_LF_COMPAT.tar.gz",
+        "sha256": "79a0a020024b623f74d959800398e61c55c5ed5bade734b8cca78741a6fb088a",
+        "size": 7061,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_LF_COMPAT.tar.gz"
+      },
+      {
+        "release": "0.6.6.1",
+        "base_release": "0.6.6.0",
+        "archive": "FELICE_FINANCE_v0_6_6_1_MONTHLY_MANAGER_MANIFEST_FIX.tar.gz",
+        "sha256": "f3d6118016aa73e33846246582745ef8a5f3d1bc242557d573f95b49281a5ba5",
+        "size": 26378,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_1_MONTHLY_MANAGER_MANIFEST_FIX.tar.gz"
+      },
+      {
+        "release": "0.6.6.1",
+        "base_release": "0.6.6.0",
+        "archive": "FELICE_FINANCE_v0_6_6_1_MONTHLY_SALES_MANAGER_ACL.tar.gz",
+        "sha256": "f3c14cc88114debaa76d92a28b68d611d1009735843b94a6ec259c15466e8bad",
+        "size": 26379,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_1_MONTHLY_SALES_MANAGER_ACL.tar.gz"
+      },
+      {
+        "release": "0.6.6.0",
+        "base_release": "0.6.5.6.6",
+        "archive": "FELICE_FINANCE_v0_6_6_0_BASE6_LF_RECONCILED_ALL.tar.gz",
+        "sha256": "2b66ff0f77efe8bf8cc3a5100a54fdf58d6cb66f0449423b4c3dd36fac2c6336",
+        "size": 178209,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_0_BASE6_LF_RECONCILED_ALL.tar.gz"
+      },
+      {
+        "release": "0.6.6.0",
+        "base_release": "0.6.5.6.6",
+        "archive": "FELICE_FINANCE_v0_6_6_0_DIRECT_FROM_0_6_5_6_6_CRLF.tar.gz",
+        "sha256": "1a3624dd78213ce247f35cb61cdaab85eed9b54f7a1f5eab1dd3c691b5c1ef2e",
+        "size": 178209,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_0_DIRECT_FROM_0_6_5_6_6_CRLF.tar.gz"
+      },
+      {
+        "release": "0.6.6.0",
+        "base_release": "0.6.5.6.6",
+        "archive": "FELICE_FINANCE_v0_6_6_0_INSTALLED_0_6_5_6_6_LF_APP.tar.gz",
+        "sha256": "a02bf3aa8a765d07113ca4c2d90b17e34c55bea53772b3f54bebca6b7528ab82",
+        "size": 178209,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_0_INSTALLED_0_6_5_6_6_LF_APP.tar.gz"
+      },
+      {
+        "release": "0.6.6.0",
+        "base_release": "0.6.5.6.7",
+        "archive": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz",
+        "sha256": "d0aad9b8b1d356d2de831ae5917872f98fad970d7a783febba87e7a6f1258bba",
+        "size": 26789,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_CONTROL_FIX.tar.gz"
+      },
+      {
+        "release": "0.6.6.0",
+        "base_release": "0.6.5.6.7",
+        "archive": "FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_PREVIEW.tar.gz",
+        "sha256": "d0aad9b8b1d356d2de831ae5917872f98fad970d7a783febba87e7a6f1258bba",
+        "size": 26789,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_6_0_SALES_PAYROLL_PREVIEW.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.7",
+        "base_release": "0.6.5.6.6",
+        "archive": "FELICE_FINANCE_v0_6_5_6_7_ORDER_CHECK_DETAILS.tar.gz",
+        "sha256": "6eb3de7c04bb4bbcd8a46e49d86053920819e9ee6a08c227ec917b3c593534b0",
+        "size": 13061,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_7_ORDER_CHECK_DETAILS.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.6",
+        "base_release": "0.6.5.6.5",
+        "archive": "FELICE_FINANCE_v0_6_5_6_6_RETURN_QUANTITY_SELECT.tar.gz",
+        "sha256": "c9bd0e2682f04820910e954921b48df5717ab2861deb296777a946bed9faa53b",
+        "size": 26351,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_6_RETURN_QUANTITY_SELECT.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.5",
+        "base_release": "0.6.5.6.4",
+        "archive": "FELICE_FINANCE_v0_6_5_6_5_RETURN_WINDOW_LAUNCH_FIX.tar.gz",
+        "sha256": "e6c119c879285e2eae6ef27c0b4f80ecfc3ccff988f3671103ed5e5296b401e5",
+        "size": 19219,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_5_RETURN_WINDOW_LAUNCH_FIX.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.4",
+        "base_release": "0.6.5.6.3",
+        "archive": "FELICE_FINANCE_v0_6_5_6_4_RETURN_WINDOW.tar.gz",
+        "sha256": "13188c799eabe25213f5a510f6a645cefb1dbb6b7516c0fc6e4d8b4c352c1ea8",
+        "size": 19031,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_4_RETURN_WINDOW.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.3",
+        "base_release": "0.6.5.6.2",
+        "archive": "FELICE_FINANCE_v0_6_5_6_3_RETURN_LAUNCH_FIX.tar.gz",
+        "sha256": "28ebcf60f3e7ec06f9df87abe664513641a669ba364be2ea2d34fc21c859816a",
+        "size": 13482,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_3_RETURN_LAUNCH_FIX.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.2",
+        "base_release": "0.6.5.6.1",
+        "archive": "FELICE_FINANCE_v0_6_5_6_2_RETURN_SELECTION.tar.gz",
+        "sha256": "18842668dbe0db092911aaf1b228366c0a43502fb11a7d2ec35b71c17bac87de",
+        "size": 27376,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_2_RETURN_SELECTION.tar.gz"
+      },
+      {
+        "release": "0.6.5.6.1",
+        "base_release": "0.6.5.5",
+        "archive": "FELICE_FINANCE_v0_6_5_6_1_CONTROL_COMPAT.tar.gz",
+        "sha256": "2c1d548e4bf95cfbe8b09497f46a659bc9473124813d4082828b19ef9662e406",
+        "size": 10547,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_1_CONTROL_COMPAT.tar.gz"
+      },
+      {
+        "release": "0.6.5.6",
+        "base_release": "0.6.5.5",
+        "archive": "FELICE_FINANCE_v0_6_5_6_CONTROL_UPDATE.tar.gz",
+        "sha256": "4bc221fc558ec2cb969eec1151b1b1247eaec252346f9a3ebcfdda4ad416691c",
+        "size": 34566,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_FINANCE_v0_6_5_6_CONTROL_UPDATE.tar.gz"
+      }
+    ],
+    "mail": [
+      {
+        "release": "0.2.50.3",
+        "base_release": "0.2.50.2",
+        "archive": "FELICE_MAIL_v0_2_50_3_CONTROL_THREAD_DELETE.tar.gz",
+        "sha256": "5499b7ca34bb3f0dca74243ad1e10d37c0b3d036d2fee7158bd15b8dad96fc48",
+        "size": 119324,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_MAIL_v0_2_50_3_CONTROL_THREAD_DELETE.tar.gz"
+      },
+      {
+        "release": "0.2.50.2",
+        "base_release": "0.2.50",
+        "archive": "FELICE_MAIL_v0_2_50_2_CONTROL_PERFORMANCE_COMPAT.tar.gz",
+        "sha256": "8a80623d56686991b95db978926c70ffee1a10affc98ab775d9554365ddfc948",
+        "size": 45361,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_MAIL_v0_2_50_2_CONTROL_PERFORMANCE_COMPAT.tar.gz"
+      },
+      {
+        "release": "0.2.50.1",
+        "base_release": "0.2.49",
+        "archive": "FELICE_MAIL_v0_2_50_1_CONTROL_COMPAT.tar.gz",
+        "sha256": "2cdb37fe106cb30c5badedc63fb5cee626a4e702d9ba39db5cf12828413f52b7",
+        "size": 184353,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_MAIL_v0_2_50_1_CONTROL_COMPAT.tar.gz"
+      },
+      {
+        "release": "0.2.50",
+        "base_release": "0.2.49",
+        "archive": "FELICE_MAIL_v0_2_50_THREAD_BULK_ACTIONS_CONTROL.tar.gz",
+        "sha256": "e9e2eeb39d7114a6ccb8b4703ba30d46835785407310d2249cad4de2d355af2e",
+        "size": 50093,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_MAIL_v0_2_50_THREAD_BULK_ACTIONS_CONTROL.tar.gz"
+      }
+    ],
+    "messengers": [],
+    "catalog": [
+      {
+        "release": "0.10.38",
+        "base_release": "0.10.37",
+        "archive": "FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz",
+        "sha256": "74bdd5af4e44fd72d6f16a745dfeaea29b752c7c6b7b1cd81fb1e87996ce615f",
+        "size": 118440,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz"
+      },
+      {
+        "release": "0.10.37",
+        "base_release": "0.10.36",
+        "archive": "FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT.tar.gz",
+        "sha256": "307d6589d231c036b1026cc707cd2046b8be6ff8c3ce3face25a57b6eeee2678",
+        "size": 111969,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_CATALOG_v0_10_37_INVENTORY_SNAPSHOT.tar.gz"
+      },
+      {
+        "release": "0.10.36",
+        "base_release": "0.10.35",
+        "archive": "FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.tar.gz",
+        "sha256": "34d8818702b57c5724fe0c392af226d79a29ab4bf4486ab43a2ae8aafeeaf92a",
+        "size": 131462,
+        "url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/caf482a5127658dc015a2a06a1011fb5dc7ae5c0/releases/FELICE_CATALOG_v0_10_36_INVENTORY_CELLS_GITHUB.tar.gz"
+      }
+    ]
+  }
+}
