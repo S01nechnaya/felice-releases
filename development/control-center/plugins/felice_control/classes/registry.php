@@ -94,6 +94,7 @@ function fcc_other_plugins(): array
     if (is_link($plugins) || !is_dir($plugins)) return [];
     $skip = array_column(fcc_sections(), 1);
     $skip[] = 'felice_control';
+    $skip[] = 'felice_transition';
     $rows = [];
     foreach (@scandir($plugins) ?: [] as $name) {
         if (!preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_-]{0,127}\z/D', $name)
