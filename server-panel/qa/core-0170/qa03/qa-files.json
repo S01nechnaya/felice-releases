@@ -1,0 +1,32 @@
+{
+  "candidate": "qa03",
+  "harness_sha256": "180882be0b87e4f56e9bf8fb6c3a56380525a3efcd57d9c51520737872b54bbc",
+  "archive_sha256": "deede30553583817ff49e006ce3a0583361f4e9549ec24ccc84b6bbb786065f7",
+  "archive_bytes": 5179896,
+  "workflow_sha256": "8029defd407381afc5ee585a42ff12f6df0ad73bb5795720e8a558fcb632cfca",
+  "release_acceptance": false,
+  "extra_inputs": {
+    "update-fixture.tar.gz": {
+      "sha256": "0e76684a644c2dce6c0d1c857ad1d55d43ddb11cb2a89bdb052cc805c7e7bcce",
+      "bytes": 5139152
+    },
+    "debian_update_acceptance.py": {
+      "sha256": "5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c",
+      "bytes": 20743
+    },
+    "debian_mariadb_acceptance.py": {
+      "sha256": "79d22a90931888139d78b05e010aa9f80d15d27135378c8f39129e8aa80be268",
+      "bytes": 24749
+    },
+    "mariadb-install.py": {
+      "sha256": "cea91a1bd96b499020e3adab2a1ce4133de0ad6b483e59767422cb879fad21be",
+      "bytes": 61181
+    }
+  },
+  "scopes": [
+    "fresh core",
+    "same-session version-only signed update and explicit rollback",
+    "real reboot",
+    "direct MariaDB provider CLI; not signed module-manager integration"
+  ]
+}
