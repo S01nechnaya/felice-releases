@@ -1,0 +1,8 @@
+{
+  "candidate": "qa01",
+  "harness_sha256": "130983b404201403177ade235c0b5b6868bc5e05057dc8c2f8b80b35b7064f1e",
+  "archive_sha256": "f802ae0527df4127a36680cc202dca9d496865cf06b5cdda865625b7d07c70c2",
+  "archive_bytes": 5176743,
+  "workflow_sha256": "7604c27d2000b76b85b5948806ec92d9dff244fcb229baa44b24601c7a915b30",
+  "release_acceptance": false
+}

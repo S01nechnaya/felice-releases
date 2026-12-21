@@ -1,0 +1,53 @@
+{
+  "status": "qa-candidate-only",
+  "release_acceptance": false,
+  "version": "0.17.0-pilot",
+  "archive": "FELICE_Panel_0.17.0_DEBIAN13_QA_ONLY.tar.gz",
+  "archive_sha256": "f802ae0527df4127a36680cc202dca9d496865cf06b5cdda865625b7d07c70c2",
+  "archive_bytes": 5176743,
+  "manifest_sha256": "203259dcc00e0ecd322de28e1afdbb871e982726f37d946783b886a01e09530d",
+  "files": {
+    "bin/felice-panel-linux-amd64": {
+      "sha256": "129ac2d91812922aa75b455b4ef72d967f8dd449ef990cac7112cd59b8d8fcf1",
+      "size": 13004924
+    },
+    "updater/felice-panel-updater.py": {
+      "sha256": "6da8af88899600a68ec777fcb3cfa31a680a17823d5c3cbf2b6290cfc953685b",
+      "size": 41774
+    },
+    "deploy/modules/felice-module-runner.py": {
+      "sha256": "f96c30375b7fe338112ac56d9daa4771b5dbc1776c8fcc2cb81e2a3481e08ada",
+      "size": 27653
+    },
+    "update-public.pem": {
+      "sha256": "0a9d2a523c6d63d1c9a78b7d85d144f94b541e9785d3cf1da9a43de89ad89256",
+      "size": 113
+    },
+    "modules-trusted.pub": {
+      "sha256": "688eabc7d9617091b3ec7890a6e61a2b8b7dcda59c0895acd345c67b8f729af2",
+      "size": 113
+    },
+    "deploy/core-install/install.py": {
+      "sha256": "d4979e54fb0a2d8030061550b8278e0c02db22c645e99a1000479429d28f0d7f",
+      "size": 68584
+    },
+    "deploy/core-install/platforms.json": {
+      "sha256": "8340e8b67c1146a0572186b14b6b158ca20a0f3ae1f187169fb1f4afc73f0175",
+      "size": 20261
+    }
+  },
+  "runtime_compatibility": {
+    "schema": "felice-panel-runtime/v1",
+    "version": "0.17.0-pilot",
+    "features": [
+      "capability-policy/v1",
+      "extension-registry/v1",
+      "local-mfa/v1",
+      "persistent-sessions/v1"
+    ],
+    "core_platforms": [
+      "almalinux:10",
+      "debian:13"
+    ]
+  }
+}
