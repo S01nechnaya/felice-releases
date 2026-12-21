@@ -93,7 +93,7 @@ jobs:
           [[ "$ready" == 1 ]] || { echo 'QA VM boot did not reach SSH readiness.' >&2; exit 1; }
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo cloud-init status --wait' || exit 1
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
-          import json, pathlib, subprocess
+          import json, pathlib, subprocess, stat, urllib.parse
           os_release = pathlib.Path('/etc/os-release').read_text()
           assert '\nID=debian\n' in '\n' + os_release
           assert '\nVERSION_ID="13"\n' in '\n' + os_release
@@ -114,5 +114,33 @@ jobs:
               'release_acceptance': False,
           }
           print(json.dumps(facts, ensure_ascii=False, indent=2))
+          apt = {'keyrings': [], 'sources': [], 'mirrorlists': []}
+          for name in ('debian-archive-keyring.gpg', 'debian-archive-keyring.pgp'):
+              path = pathlib.Path('/usr/share/keyrings') / name
+              info = path.lstat()
+              apt['keyrings'].append({'path': str(path), 'uid': info.st_uid, 'gid': info.st_gid,
+                  'mode': oct(stat.S_IMODE(info.st_mode)), 'links': info.st_nlink,
+                  'symlink': str(path.readlink()) if path.is_symlink() else None})
+          for path in sorted(pathlib.Path('/etc/apt/sources.list.d').glob('*.sources')):
+              values = []
+              for line in path.read_text().splitlines():
+                  key, sep, value = line.partition(':')
+                  if sep and key in ('Types', 'URIs', 'Suites', 'Components', 'Signed-By'):
+                      if key == 'URIs':
+                          for uri in value.split():
+                              assert urllib.parse.urlsplit(uri).username is None
+                      values.append([key, value.strip()])
+              apt['sources'].append({'path': str(path), 'fields': values})
+          for name in ('debian.list', 'debian-security.list'):
+              path = pathlib.Path('/etc/apt/mirrors') / name
+              if path.exists():
+                  text = path.read_text()
+                  assert len(text) < 4096
+                  for line in text.splitlines():
+                      if line.strip() and not line.lstrip().startswith('#'):
+                          assert urllib.parse.urlsplit(line.split()[0]).username is None
+                  info = path.lstat()
+                  apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
+          print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
           PY
           printf '%s\n' 'Debian 13 VM booted with systemd and the isolated target LAN address. This is only test-environment readiness; no FELICE release has been installed or approved.' >> "$GITHUB_STEP_SUMMARY"
