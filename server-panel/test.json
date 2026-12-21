@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.16.2-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/bin/felice-panel-0.16.3-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Перенос сайтов: подключение к Brainy по SSH-паролю через панель, получение и подтверждение отпечатка сервера, зашифрованное хранение пароля. Обновление с 0.16.0/0.16.1 без переустановки; существующие подключения по ключу сохранены.",
-    "sha256": "c1c68066068cd07ea5094cd38123ae1e2e723c36abc43a76032d0df0dd13f1d2",
-    "version": "0.16.2-pilot"
+    "notes": "Исправлен поиск сайтов на Brainy: служебные записи Nginx и неподдерживаемые имена больше не прерывают весь список. Добавлено понятное сообщение для пустого результата. Сохранённые подключения по SSH-паролю и ключу используются повторно.",
+    "sha256": "e05ec032cf83310100ef9885d8573d96eba9c794c1fb5a1aeb8bd6bc0d48f25c",
+    "version": "0.16.3-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "+GaSnZ2e0cMhDYve/VjnmLc5H6DMzQpui7cTzhKm3dfx5sIwIimd7B41dIL3zQAR2mvGmpVLhs0AVOiJG5vgBA=="
+  "signature": "f8wy+85lMNWxv3ddUaNF8okidAVsF83N/0YkOE1lfQNeBG+PIAxNYGS2HdOoLl8QRSqR04rPs2Wk4quqdLiyCA=="
 }
