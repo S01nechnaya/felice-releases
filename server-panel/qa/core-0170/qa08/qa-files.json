@@ -1,0 +1,115 @@
+{
+  "candidate": "qa08",
+  "harness_sha256": "c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f",
+  "archive_sha256": "8db88839b05c10aeda4e29c39e502d29369c8b22077dbab32b8d3c588c213c73",
+  "archive_bytes": 5283684,
+  "workflow_sha256": "5579f6f8207762eff168f521584da067e4f2eb50e8f8ffd078eba1bcbb489de6",
+  "release_acceptance": false,
+  "extra_inputs": {
+    "update-fixture.tar.gz": {
+      "sha256": "3b8439ce3b10509e08271c9ef6bf12f141f18b7085b8deb1e3829f985cdaea87",
+      "bytes": 5239962
+    },
+    "debian_update_acceptance.py": {
+      "sha256": "5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c",
+      "bytes": 20743
+    },
+    "debian_modules_acceptance.py": {
+      "sha256": "2c88ca074e727cd3eeca8d0edb1bcd215873c58b19d6e28435d77e88ffc1574c",
+      "bytes": 34035
+    },
+    "debian_mariadb_acceptance.py": {
+      "sha256": "2d702feea31c8ff6da730e162a9f5e452db1aa08d2a1cb54044f82e22ddd2f12",
+      "bytes": 31929
+    },
+    "assemble_signed_module.py": {
+      "sha256": "9adfc8775e2555f81182b5f98687298e9e70fcb21efcac576b1c9fb35eeac792",
+      "bytes": 7609
+    },
+    "mariadb.recipe.json": {
+      "sha256": "325905d5dd265f1fc4892ac5dd76a30cd773be32258fe5d0b92ef07e72d2353a",
+      "bytes": 91562
+    },
+    "gitea.recipe.json": {
+      "sha256": "74f7678bed20181d0ccbeffb50f666c246109d55d4ff67a57bbc50bdbf0f6503",
+      "bytes": 122059
+    },
+    "hosting.recipe.json": {
+      "sha256": "51185e1c21b2de40560d43f849c3344851270eaf71c87175aad5115de927e127",
+      "bytes": 133763
+    },
+    "debian_hosting_acceptance.py": {
+      "sha256": "ec74a167d1280678a096e33b5a33c5686dda0cc4cb7c3392b5fb6efebadeaae3",
+      "bytes": 26771
+    },
+    "debian_sites_acceptance.py": {
+      "sha256": "023ceed3fec6336c4a8876dce3e731d6375888be67d774218d2f0a93335e6089",
+      "bytes": 47040
+    },
+    "migration.recipe.json": {
+      "sha256": "480df75d9146ad761d7ddaf6f72183fec583c98d7abdcebfda7509c5d2f5c177",
+      "bytes": 48152
+    },
+    "quarantine-acceptance.test.gz": {
+      "sha256": "0f57a8441fe47b9866ed68a1dbfde7f04f6f39a01297e7811610b24609e59a5d",
+      "bytes": 6459099
+    }
+  },
+  "assembled_modules": {
+    "schema": 1,
+    "packages": {
+      "mariadb": {
+        "file": "mariadb.tar.gz",
+        "sha256": "488ef38ab30fb11bf6c65dd55023d182e221cea716371952c57a89009cf2ba43",
+        "bytes": 19103,
+        "version": "0.1.0-debian13"
+      },
+      "hosting": {
+        "file": "hosting.tar.gz",
+        "sha256": "01979521f58815980c1f715370ede22084c6859da9a3d8ce1ee662e7c193b8a8",
+        "bytes": 27826,
+        "version": "0.1.0-debian13"
+      },
+      "gitea": {
+        "file": "gitea.tar.gz",
+        "sha256": "bd49b199fb4e99c212a7766df17c0013b250bd823cb3f5b805c157ac7ac9f960",
+        "bytes": 42113103,
+        "version": "0.17.0-debian13"
+      },
+      "migration": {
+        "file": "migration.tar.gz",
+        "sha256": "c304f35e0508daf4932c718d8dd99b23273823aac1e85979060b1eb6f41ab0fa",
+        "bytes": 10096,
+        "version": "0.1.0-debian13"
+      }
+    },
+    "helpers": {
+      "hosting": {
+        "file": "debian_hosting_acceptance.py",
+        "sha256": "ec74a167d1280678a096e33b5a33c5686dda0cc4cb7c3392b5fb6efebadeaae3"
+      },
+      "sites": {
+        "file": "debian_sites_acceptance.py",
+        "sha256": "023ceed3fec6336c4a8876dce3e731d6375888be67d774218d2f0a93335e6089"
+      }
+    }
+  },
+  "scopes": [
+    "fresh core and same-session signed version-only update/rollback",
+    "real core reboot",
+    "signed MariaDB/Gitea HTTP upload/install/enable",
+    "native SSO and PAT Git clone/push",
+    "real application reboot with retained panel session",
+    "actual installer SIGKILL before credential enrollment and resume",
+    "signed hosting; baseline Unix PHP health; actual panel static/PHP/siteDB and separate LAN firewall; site reboot continuity",
+    "signed optional migration metadata provider; no donor or application migration claimed",
+    "synthetic production quarantine restore/file/SQL path after site reboot; no Brainy donor or PHP execution"
+  ],
+  "quarantine_gate": {
+    "position": "after successful second reboot and sites continuation",
+    "binary_sha256": "85048589fa784be1361d313fc4a172cc9300614138772d18450b341b36924e5a",
+    "binary_bytes": 16511136,
+    "source_inventory_sha256": "f436a4c7311647106d5634fb82af5a90b75bea07b28d9feda0e98abf37d06561",
+    "quarantine_reboot_verified": false
+  }
+}
