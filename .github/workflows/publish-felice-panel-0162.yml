@@ -1,0 +1,104 @@
+name: Publish FELICE Panel 0.16.2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server-panel/modules/panel-test-0162/FELICE_Module_Panel_0.16.2_TEST.tar.gz
+      - server-panel/tools/publish_panel_0162.py
+      - .github/workflows/publish-felice-panel-0162.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: felice-server-panel-test-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && github.repository == 'S01nechnaya/felice-releases' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out publication inputs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Verify the signed package and publish Test atomically
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          verifier=server-panel/tools/publish_panel_0162.py
+          module=server-panel/modules/panel-test-0162/FELICE_Module_Panel_0.16.2_TEST.tar.gz
+          verify_inputs() {
+            printf '%s  %s\n' '4c95b584c010341206ac18a51218a7e8f4aea5aa6c430029dd8fa2946597cadf' "$verifier" | sha256sum --check --strict
+            printf '%s  %s\n' 'ee28b9ef101e16d2631114ffc371b13b380835a7b845cbc7dec62da5d994daa6' "$module" | sha256sum --check --strict
+          }
+          verify_inputs
+          release_dir=$(mktemp -d "$RUNNER_TEMP/felice-0162.XXXXXX")
+          trap 'rm -rf -- "$release_dir"' EXIT
+          python3 "$verifier" --repo-root "$GITHUB_WORKSPACE" --output-dir "$release_dir"
+
+          binary=server-panel/bin/felice-panel-0.16.2-pilot-linux-amd64
+          checksum=server-panel/bin/felice-panel-0.16.2-pilot.sha256
+          feed=server-panel/test.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin main
+            git checkout -B publish-felice-panel-0162 refs/remotes/origin/main
+            verify_inputs
+            current_feed=$(sha256sum "$feed" | awk '{print $1}')
+            case "$current_feed" in
+              2cbe535cc12a7fd91e4d1ee9fd8087c63feec33a41c77344518689348dc2458c)
+                cmp -- "$release_dir/felice-panel-0.16.2-pilot-linux-amd64" "$binary"
+                cmp -- "$release_dir/felice-panel-0.16.2-pilot.sha256" "$checksum"
+                printf '%s\n' 'FELICE 0.16.2-pilot is already published; all release bytes match.' >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              fcfd37d1b6be61ee6262e266f6bebf50598d69fd1f67b57d47731f1c72e8c528)
+                ;;
+              *)
+                echo 'Test has changed since this release was prepared; refusing to replace another release.' >&2
+                exit 1
+                ;;
+            esac
+
+            if [[ -e "$binary" || -L "$binary" ]]; then
+              [[ ! -L "$binary" && -f "$binary" ]]
+              cmp -- "$release_dir/felice-panel-0.16.2-pilot-linux-amd64" "$binary"
+            fi
+            if [[ -e "$checksum" || -L "$checksum" ]]; then
+              [[ ! -L "$checksum" && -f "$checksum" ]]
+              cmp -- "$release_dir/felice-panel-0.16.2-pilot.sha256" "$checksum"
+            fi
+            install -D -m 0755 "$release_dir/felice-panel-0.16.2-pilot-linux-amd64" "$binary"
+            install -m 0644 "$release_dir/felice-panel-0.16.2-pilot.sha256" "$checksum"
+            install -m 0644 "$release_dir/test.json" "$feed"
+            git add -- "$binary" "$checksum" "$feed"
+            python3 - <<'PY'
+          import subprocess
+          allowed = {
+              'server-panel/bin/felice-panel-0.16.2-pilot-linux-amd64',
+              'server-panel/bin/felice-panel-0.16.2-pilot.sha256',
+              'server-panel/test.json',
+          }
+          staged = set(filter(None, subprocess.check_output(
+              ['git', 'diff', '--cached', '--name-only', '-z']
+          ).decode('utf-8').split('\0')))
+          if not staged or not staged <= allowed:
+              raise SystemExit('Unexpected staged publication paths')
+          PY
+            git -c commit.gpgsign=false commit -m 'Publish FELICE Server Panel 0.16.2-pilot to Test [skip ci]'
+            if git push origin HEAD:main; then
+              printf '%s\n' 'Published the verified FELICE 0.16.2-pilot binary and signed Test manifest in one commit.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Publication attempt $attempt did not push; rechecking current main before retry."
+          done
+          echo 'Publication stopped after three normal push attempts.' >&2
+          exit 1

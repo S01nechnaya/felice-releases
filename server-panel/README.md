@@ -3,7 +3,7 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — 0.8.0-pilot, actual SSH donor transfer, encrypted snapshots and closed OpenCart 3 restore.
+- [Test channel](test.json) — signed pilot updates. [0.16.2-pilot release notes](docs/README_0162_RU.md): SSH password connections for site migration.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
@@ -14,7 +14,8 @@ This directory contains signed **binary-only** releases of FELICE Server Panel. 
 - [Binary 0.7.7-pilot](bin/felice-panel-0.7.7-pilot-linux-amd64) — previous Test and rollback target for 0.7.8.
 - [Binary 0.7.8-pilot](bin/felice-panel-0.7.8-pilot-linux-amd64) — previous Test; SHA-256 `cfcb4f95063d9da709841e3450c8322894c9bb28d413fd6614c14aac5f207283`.
 
-- [Binary 0.8.0-pilot](bin/felice-panel-0.8.0-pilot-linux-amd64) — current signed Test; first real donor migration adapter.
+- [Binary 0.8.0-pilot](bin/felice-panel-0.8.0-pilot-linux-amd64) — historical Test release; first real donor migration adapter.
+- [Binary 0.16.2-pilot](bin/felice-panel-0.16.2-pilot-linux-amd64) — SSH password connections and pinned donor host keys. [Signed module](modules/panel-test-0162/FELICE_Module_Panel_0.16.2_TEST.tar.gz).
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 

@@ -1,5 +1,12 @@
 # FELICE Server Panel — release history
 
+## 0.16.2-pilot · 21.12.2026
+- Adds SSH password connections to the site-migration form, verified donor host-key confirmation, encrypted password storage and connection validation before saving.
+- Uses the existing background OpenCart 3 transfer, cancellation and resume paths; key-based connections remain supported in advanced settings.
+- Supports update from 0.16.0/0.16.1 without reinstalling the server. Original updater apply/rollback paths and module importers were checked against the exact released binaries.
+- Real SSH password transport, host-key mismatch rejection, Go/Python/browser checks, both artifact signatures and release payload hashes are verified as described in the [release notes](docs/README_0162_RU.md).
+- This is not a universal CMS, mail or Brainy backup importer. Live-site migration and production cutover require separate acceptance.
+
 ## 0.8.0-pilot · 11.12.2026
 - Adds real SSH donor discovery, OpenCart 3 files/private-storage transfer and MySQL/MariaDB logical dumps. Strict pinned host keys; PHP configs are parsed as data.
 - Shared encrypted snapshot engine, durable idempotent jobs, scoped target SQL import, explicit site owners and closed (HTTP 503) deployment. Completed snapshots restore without the donor; standalone recovery CLI verifies, packs and extracts files/SQL.
