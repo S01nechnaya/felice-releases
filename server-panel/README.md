@@ -3,7 +3,7 @@
 This directory contains signed **binary-only** releases of FELICE Server Panel. It is independent of HUB, FINANCE, Mail, and Catalog update feeds.
 
 - [Stable channel](stable.json) — administrator-initiated checks and updates.
-- [Test channel](test.json) — signed pilot updates. [0.16.2-pilot release notes](docs/README_0162_RU.md): SSH password connections for site migration.
+- [Test channel](test.json) — signed pilot updates. [0.16.3-pilot release notes](docs/README_0163_RU.md): robust site discovery beside service/default virtual hosts.
 - [Binary 0.7.0-pilot](bin/felice-panel-0.7.0-pilot-linux-amd64) — currently in Stable.
 - [Binary 0.7.1-pilot](bin/felice-panel-0.7.1-pilot-linux-amd64) — first confirmed full update/rollback cycle on the pilot VM.
 - [Binary 0.7.2-pilot](bin/felice-panel-0.7.2-pilot-linux-amd64) — **withdrawn before VM acceptance**, replaced due to multipart/CSRF mismatch; not in any active feed.
@@ -16,6 +16,8 @@ This directory contains signed **binary-only** releases of FELICE Server Panel. 
 
 - [Binary 0.8.0-pilot](bin/felice-panel-0.8.0-pilot-linux-amd64) — historical Test release; first real donor migration adapter.
 - [Binary 0.16.2-pilot](bin/felice-panel-0.16.2-pilot-linux-amd64) — SSH password connections and pinned donor host keys. [Signed module](modules/panel-test-0162/FELICE_Module_Panel_0.16.2_TEST.tar.gz).
+
+- [Binary 0.16.3-pilot](bin/felice-panel-0.16.3-pilot-linux-amd64) — fixes donor inventory filtering. [Signed module](modules/panel-test-0163/FELICE_Module_Panel_0.16.3_TEST.tar.gz).
 
 The installed panel validates the Ed25519 signature of the release payload and the SHA-256 of the downloaded executable. New versions are installed only after administrator confirmation; the previous binary is saved for rollback when an update is applied **through the panel**.
 

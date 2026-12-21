@@ -1,5 +1,10 @@
 # FELICE Server Panel — release history
 
+## 0.16.3-pilot · 21.12.2026
+- Aligns the donor helper and panel domain rules so service/default Nginx records do not reject the entire inventory.
+- Keeps valid candidates, removes duplicate domain/root pairs and reports an empty result with manual-selection guidance.
+- Preserves password/key connections and strict per-site validation before transfer. [Release notes](docs/README_0163_RU.md).
+
 ## 0.16.2-pilot · 21.12.2026
 - Adds SSH password connections to the site-migration form, verified donor host-key confirmation, encrypted password storage and connection validation before saving.
 - Uses the existing background OpenCart 3 transfer, cancellation and resume paths; key-based connections remain supported in advanced settings.
