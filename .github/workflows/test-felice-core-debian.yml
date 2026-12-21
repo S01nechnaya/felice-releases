@@ -272,7 +272,7 @@ jobs:
           [[ "$ready" == 1 ]] || { echo 'QA guest did not return after a real reboot.' >&2; exit 1; }
           provider_diagnostic() {
             local provider_diagnostic_status=0
-            ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo -u root -g felice-panel env FELICE_QA_DISPOSABLE_VM=1 FELICE_QA_PROVIDER_DIAGNOSTIC=mariadb-installed /root/felice-qa/quarantine-acceptance.test -test.run=^TestQARealDebianMariaDBReadinessDiagnostic$ -test.v -test.count=1 -test.timeout=90s' || provider_diagnostic_status=$?
+            ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo -n /usr/sbin/runuser -u root -g felice-panel -- env FELICE_QA_DISPOSABLE_VM=1 FELICE_QA_PROVIDER_DIAGNOSTIC=mariadb-installed /root/felice-qa/quarantine-acceptance.test -test.run=^TestQARealDebianMariaDBReadinessDiagnostic$ -test.v -test.count=1 -test.timeout=90s' || provider_diagnostic_status=$?
             printf '{"provider_diagnostic_exit":%d}\n' "$provider_diagnostic_status"
             return "$provider_diagnostic_status"
           }
