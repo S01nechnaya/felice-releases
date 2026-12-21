@@ -3,7 +3,7 @@ name: Test FELICE core on Debian 13 VM
 on:
   push:
     branches: [qa/felice-panel-0170-debian-20261221]
-    paths: [.github/workflows/test-felice-core-debian.yml, server-panel/qa/core-0170/qa04/**]
+    paths: [.github/workflows/test-felice-core-debian.yml, server-panel/qa/core-0170/qa06/**]
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
   core-install:
     if: github.repository == 'S01nechnaya/felice-releases'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Install and exercise the signed core candidate in an isolated VM
         shell: bash
@@ -143,27 +143,37 @@ jobs:
                   apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
           print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
           PY
-          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/core-0170/qa04"
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/core-0170/qa06"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Panel_0.17.0_DEBIAN13_QA_ONLY.tar.gz" --output "$qa_dir/candidate.tar.gz"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_core_acceptance.py" --output "$qa_dir/acceptance.py"
-          printf '%s  %s\n' 'a0d291e64bdad30b856748994bbc013f98fc5c0c1838b93c5a6248caf1fc906a' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
-          printf '%s  %s\n' '72087fe114715e0bfcd84c2c6d2d5b66a5c2fc21354c41383c9c6be1000ac680' "$qa_dir/acceptance.py" | sha256sum --check --strict
+          printf '%s  %s\n' '36ee9c57735869946de2a14283871980c6e626501da225a842e94e779d533fef' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' 'c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f' "$qa_dir/acceptance.py" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/update-fixture.tar.gz" --output "$qa_dir/update-fixture.tar.gz"
-          printf '%s  %s\n' '0e76684a644c2dce6c0d1c857ad1d55d43ddb11cb2a89bdb052cc805c7e7bcce' "$qa_dir/update-fixture.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' '8c717285efea10775b85d332e47d63780d944636a91985e8dccc2145aac12878' "$qa_dir/update-fixture.tar.gz" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_update_acceptance.py" --output "$qa_dir/debian_update_acceptance.py"
           printf '%s  %s\n' '5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c' "$qa_dir/debian_update_acceptance.py" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_modules_acceptance.py" --output "$qa_dir/debian_modules_acceptance.py"
+          printf '%s  %s\n' 'c012452841c2f25c539f34e90acbd142621af6b77f6109c9f622ae96449fd673' "$qa_dir/debian_modules_acceptance.py" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_mariadb_acceptance.py" --output "$qa_dir/debian_mariadb_acceptance.py"
-          printf '%s  %s\n' '8bb5de6be68f4a48f52eaf921ab3eaa3e2c16c0ee50433c77d29a4e55961b3cc' "$qa_dir/debian_mariadb_acceptance.py" | sha256sum --check --strict
-          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/mariadb-install.py" --output "$qa_dir/mariadb-install.py"
-          printf '%s  %s\n' '3bb21c9e7301deeecb73d95e178324d6c47cb4682505c98765a7616ee4537d5d' "$qa_dir/mariadb-install.py" | sha256sum --check --strict
+          printf '%s  %s\n' 'e8b6cc26672038fdfb37fcb0fd6f74d50afb0f755cdf6154a661400681957c5e' "$qa_dir/debian_mariadb_acceptance.py" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/assemble_signed_module.py" --output "$qa_dir/assemble_signed_module.py"
+          printf '%s  %s\n' 'c28b16c19326a0224d27975c895c4237959b578abc2c665bd89f717c442e4a69' "$qa_dir/assemble_signed_module.py" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/mariadb.recipe.json" --output "$qa_dir/mariadb.recipe.json"
+          printf '%s  %s\n' 'adf1b089ba3ac94d9450c9504c9a718de1a1df72855f6011ed5749ab2d056b7a' "$qa_dir/mariadb.recipe.json" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/gitea.recipe.json" --output "$qa_dir/gitea.recipe.json"
+          printf '%s  %s\n' 'f31033c4bf4e186d7a80143e031006b77813d911727a330da2b5e7bfb12dc46a' "$qa_dir/gitea.recipe.json" | sha256sum --check --strict
+          python3 -I -B "$qa_dir/assemble_signed_module.py" --recipe "$qa_dir/mariadb.recipe.json" --output "$qa_dir/mariadb.tar.gz"
+          printf '%s  %s\n' 'a8acfddc969346f6ec56f6c105c5432e4e39d1901361d888dc3565e394ed1806' "$qa_dir/mariadb.tar.gz" | sha256sum --check --strict
+          python3 -I -B "$qa_dir/assemble_signed_module.py" --recipe "$qa_dir/gitea.recipe.json" --output "$qa_dir/gitea.tar.gz"
+          printf '%s  %s\n' '4c503ddc52d2678f0e50de7122b5d76498f3a0b8d1259b2e77e4e80e787719f1' "$qa_dir/gitea.tar.gz" | sha256sum --check --strict
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates iproute2 nftables unzip && mkdir -m 700 /home/felice-ci/felice-qa'
-          scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" "$qa_dir/update-fixture.tar.gz" "$qa_dir/debian_update_acceptance.py" "$qa_dir/debian_mariadb_acceptance.py" "$qa_dir/mariadb-install.py" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
+          scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" "$qa_dir/update-fixture.tar.gz" "$qa_dir/debian_update_acceptance.py" "$qa_dir/debian_modules_acceptance.py" "$qa_dir/debian_mariadb_acceptance.py" "$qa_dir/mariadb.tar.gz" "$qa_dir/gitea.tar.gz" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
           import hashlib, os, pathlib, shutil, tarfile
           incoming = pathlib.Path('/home/felice-ci/felice-qa')
           root = pathlib.Path('/root/felice-qa')
           root.mkdir(mode=0o700)
-          for name, digest in [('candidate.tar.gz', 'a0d291e64bdad30b856748994bbc013f98fc5c0c1838b93c5a6248caf1fc906a'), ('acceptance.py', '72087fe114715e0bfcd84c2c6d2d5b66a5c2fc21354c41383c9c6be1000ac680'), ('update-fixture.tar.gz', '0e76684a644c2dce6c0d1c857ad1d55d43ddb11cb2a89bdb052cc805c7e7bcce'), ('debian_update_acceptance.py', '5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c'), ('debian_mariadb_acceptance.py', '8bb5de6be68f4a48f52eaf921ab3eaa3e2c16c0ee50433c77d29a4e55961b3cc'), ('mariadb-install.py', '3bb21c9e7301deeecb73d95e178324d6c47cb4682505c98765a7616ee4537d5d')]:
+          for name, digest in [('candidate.tar.gz', '36ee9c57735869946de2a14283871980c6e626501da225a842e94e779d533fef'), ('acceptance.py', 'c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f'), ('update-fixture.tar.gz', '8c717285efea10775b85d332e47d63780d944636a91985e8dccc2145aac12878'), ('debian_update_acceptance.py', '5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c'), ('debian_modules_acceptance.py', 'c012452841c2f25c539f34e90acbd142621af6b77f6109c9f622ae96449fd673'), ('debian_mariadb_acceptance.py', 'e8b6cc26672038fdfb37fcb0fd6f74d50afb0f755cdf6154a661400681957c5e'), ('mariadb.tar.gz', 'a8acfddc969346f6ec56f6c105c5432e4e39d1901361d888dc3565e394ed1806'), ('gitea.tar.gz', '4c503ddc52d2678f0e50de7122b5d76498f3a0b8d1259b2e77e4e80e787719f1')]:
               assert hashlib.sha256((incoming/name).read_bytes()).hexdigest() == digest
           with tarfile.open(incoming/'candidate.tar.gz', 'r:gz') as archive:
               members = archive.getmembers()
@@ -182,8 +192,8 @@ jobs:
           update_root = qa_output / 'update-fixture'
           update_root.mkdir(mode=0o700)
           wanted = {
-              'update-fixture/test.json': ('test.json', 0o600, 'e2c35427f5b696443139c5b38ed5979e553bcc51ecc95ec1c1ffdcbe08873502', 16000),
-              'update-fixture/felice-panel-0.17.1-pilot-linux-amd64': ('felice-panel-0.17.1-pilot-linux-amd64', 0o700, '36af34e3a2501246f573991e6af6c317c149ae18ddbd11e5dfea7c5fcca7e554', 24 * 1024 * 1024),
+              'update-fixture/test.json': ('test.json', 0o600, '3e7589ca6f0fdc03bc6c7d9698666c2dff0f0dc3279df374229bf329a4e70169', 16000),
+              'update-fixture/felice-panel-0.17.1-pilot-linux-amd64': ('felice-panel-0.17.1-pilot-linux-amd64', 0o700, 'e92422d37696f51f24fb91cf83119c1ef8953667a8fb20412ed0ab8e2740089e', 24 * 1024 * 1024),
           }
           with tarfile.open(incoming/'update-fixture.tar.gz', 'r:gz') as archive:
               entries = archive.getmembers()
@@ -200,30 +210,73 @@ jobs:
                   with (update_root/name).open('xb') as stream:
                       stream.write(raw)
                   os.chmod(update_root/name, mode)
-          for name in ('debian_update_acceptance.py', 'debian_mariadb_acceptance.py'):
+          for name in ('debian_update_acceptance.py', 'debian_modules_acceptance.py', 'debian_mariadb_acceptance.py'):
               shutil.copyfile(incoming/name, root/name)
               os.chmod(root/name, 0o600)
-          provider = root/'providers/mariadb'
-          provider.mkdir(mode=0o700, parents=True)
-          shutil.copyfile(incoming/'mariadb-install.py', provider/'install.py')
-          os.chmod(provider/'install.py', 0o600)
+          module_root = qa_output / 'module-fixtures'
+          module_root.mkdir(mode=0o700)
+          fixture = {'schema': 1, 'packages': {'mariadb': {'file': 'mariadb.tar.gz', 'sha256': 'a8acfddc969346f6ec56f6c105c5432e4e39d1901361d888dc3565e394ed1806', 'bytes': 18867, 'version': '0.1.0-debian13'}, 'gitea': {'file': 'gitea.tar.gz', 'sha256': '4c503ddc52d2678f0e50de7122b5d76498f3a0b8d1259b2e77e4e80e787719f1', 'bytes': 42112907, 'version': '0.17.0-debian13'}}}
+          for spec in fixture['packages'].values():
+              shutil.copyfile(incoming/spec['file'], module_root/spec['file'])
+              os.chmod(module_root/spec['file'], 0o600)
+          import json
+          (module_root/'fixtures.json').write_text(json.dumps(fixture) + '\n')
+          os.chmod(module_root/'fixtures.json', 0o600)
           print('Pinned candidate and acceptance harness installed in the disposable guest.')
           PY
-          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --update-fixture /root/qa/update-fixture --update-helper-sha256 5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c --interrupt-before-enrollment --output /root/qa/core-acceptance.json'
-          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/debian_mariadb_acceptance.py --disposable-vm --provider-dir /root/felice-qa/providers/mariadb --output /root/qa/mariadb-acceptance.json'
-          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
-          import json, subprocess
-          commands = [
-              ['systemd-analyze', 'time'],
-              ['systemd-analyze', 'critical-chain', 'felice-panel.service'],
-              ['systemctl', '--failed', '--no-pager', '--plain', '--no-legend'],
-              ['systemctl', 'show', '--no-pager', '--property=ActiveState,SubState,Result,ExecMainStatus,ActiveEnterTimestampMonotonic', 'felice-panel.service', 'felice-agent.service', 'felice-firewall.service', 'felice-mariadb.service'],
-          ]
-          result = []
-          for argv in commands:
-              completed = subprocess.run(argv, capture_output=True, timeout=30, check=False)
-              assert len(completed.stdout) < 32768
-              result.append({'command': argv, 'returncode': completed.returncode, 'public_status': completed.stdout.decode('utf-8', 'replace')})
-          print(json.dumps({'disposable_vm_boot_diagnostics': result}, ensure_ascii=False, indent=2))
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --update-fixture /root/qa/update-fixture --update-helper-sha256 5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c --interrupt-before-enrollment --prepare-reboot --output /root/qa/core-acceptance.json'
+          boot_before=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id')
+          reboot_status=0
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo systemctl reboot' || reboot_status=$?
+          [[ "$reboot_status" == 0 || "$reboot_status" == 255 ]] || exit "$reboot_status"
+          deadline=$((SECONDS + 600))
+          ready=0
+          while (( SECONDS < deadline )); do
+            boot_after=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot_after=''
+            if [[ -n "$boot_after" && "$boot_after" != "$boot_before" ]]; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA guest did not return after a real reboot.' >&2; exit 1; }
+          module_status=0
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --after-reboot --module-fixtures /root/qa/module-fixtures --module-helper-sha256 c012452841c2f25c539f34e90acbd142621af6b77f6109c9f622ae96449fd673 --prepare-modules-reboot --output /root/qa/core-after-reboot.json' || module_status=$?
+          if [[ "$module_status" != 0 ]]; then
+            ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B -' <<'PY'
+          import importlib.util, json, pathlib, re, subprocess
+          path = '/root/felice-qa/debian_mariadb_acceptance.py'
+          spec = importlib.util.spec_from_file_location('public_mariadb_diagnostic', path)
+          helper = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(helper)
+          print(json.dumps({'module_failure_mariadb': helper.failure_diagnostics()}, indent=2))
+          for provider in ('gitea',):
+              path = pathlib.Path('/var/lib/felice-root/providers') / provider / 'v1/receipt.json'
+              if path.is_file() and path.stat().st_size < 262144:
+                  value = json.loads(path.read_text())
+                  selected = {key: item for key, item in value.items() if key in ('status', 'phase') and isinstance(item, str) and re.fullmatch(r'[a-z_]{1,48}', item)}
+                  print(json.dumps({'provider': provider, 'state': selected}))
+          for unit in ('felice-agent.service', 'felice-mariadb.service', 'felice-gitea.service'):
+              result = subprocess.run(['/usr/bin/systemctl', 'show', '--no-pager', '--property=ActiveState,SubState,Result,ExecMainStatus', unit], capture_output=True, timeout=15)
+              assert len(result.stdout) < 4096
+              print(json.dumps({'unit': unit, 'status': result.stdout.decode('utf-8', 'replace')}))
           PY
-          printf '%s\n' 'The immutable qa04 candidate passed the Debian 13 core VM acceptance harness. Core, version-only signed update/rollback and direct MariaDB provider gates passed. Signed module-manager and full release acceptance remain pending.' >> "$GITHUB_STEP_SUMMARY"
+            exit "$module_status"
+          fi
+          boot_before=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id')
+          reboot_status=0
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo systemctl reboot' || reboot_status=$?
+          [[ "$reboot_status" == 0 || "$reboot_status" == 255 ]] || exit "$reboot_status"
+          deadline=$((SECONDS + 600))
+          ready=0
+          while (( SECONDS < deadline )); do
+            boot_after=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot_after=''
+            if [[ -n "$boot_after" && "$boot_after" != "$boot_before" ]]; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA guest did not return after a real reboot.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --after-modules-reboot --module-fixtures /root/qa/module-fixtures --module-helper-sha256 c012452841c2f25c539f34e90acbd142621af6b77f6109c9f622ae96449fd673 --output /root/qa/core-after-modules-reboot.json'
+          printf '%s\n' 'The immutable qa06 candidate passed the Debian 13 core VM acceptance harness. Core, signed update/rollback, signed MariaDB/Gitea installation through HTTP, native PAT Git and two real reboot gates passed. Hosting and full release acceptance remain pending.' >> "$GITHUB_STEP_SUMMARY"

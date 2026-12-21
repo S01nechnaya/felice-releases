@@ -1,0 +1,63 @@
+{
+  "candidate": "qa06",
+  "harness_sha256": "c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f",
+  "archive_sha256": "36ee9c57735869946de2a14283871980c6e626501da225a842e94e779d533fef",
+  "archive_bytes": 5218420,
+  "workflow_sha256": "95cfd7fd2152e250801e0b4fbd5b852999cd26ec58643434df7c30652f14881c",
+  "release_acceptance": false,
+  "extra_inputs": {
+    "update-fixture.tar.gz": {
+      "sha256": "8c717285efea10775b85d332e47d63780d944636a91985e8dccc2145aac12878",
+      "bytes": 5173926
+    },
+    "debian_update_acceptance.py": {
+      "sha256": "5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c",
+      "bytes": 20743
+    },
+    "debian_modules_acceptance.py": {
+      "sha256": "c012452841c2f25c539f34e90acbd142621af6b77f6109c9f622ae96449fd673",
+      "bytes": 30051
+    },
+    "debian_mariadb_acceptance.py": {
+      "sha256": "e8b6cc26672038fdfb37fcb0fd6f74d50afb0f755cdf6154a661400681957c5e",
+      "bytes": 31929
+    },
+    "assemble_signed_module.py": {
+      "sha256": "c28b16c19326a0224d27975c895c4237959b578abc2c665bd89f717c442e4a69",
+      "bytes": 7596
+    },
+    "mariadb.recipe.json": {
+      "sha256": "adf1b089ba3ac94d9450c9504c9a718de1a1df72855f6011ed5749ab2d056b7a",
+      "bytes": 90650
+    },
+    "gitea.recipe.json": {
+      "sha256": "f31033c4bf4e186d7a80143e031006b77813d911727a330da2b5e7bfb12dc46a",
+      "bytes": 120811
+    }
+  },
+  "assembled_modules": {
+    "schema": 1,
+    "packages": {
+      "mariadb": {
+        "file": "mariadb.tar.gz",
+        "sha256": "a8acfddc969346f6ec56f6c105c5432e4e39d1901361d888dc3565e394ed1806",
+        "bytes": 18867,
+        "version": "0.1.0-debian13"
+      },
+      "gitea": {
+        "file": "gitea.tar.gz",
+        "sha256": "4c503ddc52d2678f0e50de7122b5d76498f3a0b8d1259b2e77e4e80e787719f1",
+        "bytes": 42112907,
+        "version": "0.17.0-debian13"
+      }
+    }
+  },
+  "scopes": [
+    "fresh core and same-session signed version-only update/rollback",
+    "real core reboot",
+    "signed MariaDB/Gitea HTTP upload/install/enable",
+    "native SSO and PAT Git clone/push",
+    "real application reboot with retained panel session",
+    "actual installer SIGKILL before credential enrollment and resume"
+  ]
+}
