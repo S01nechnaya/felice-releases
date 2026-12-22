@@ -143,13 +143,13 @@ jobs:
                   apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
           print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
           PY
-          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa2"
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa3"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "https://raw.githubusercontent.com/S01nechnaya/felice-releases/813f5ffd1cdde8fc5f86d3d1b578c1296a1e3ba9/server-panel/debian13/FELICE_Server_Panel_0.17.0_DEBIAN13_CORE.tar.gz" --output "$qa_dir/candidate.tar.gz"
           printf '%s  %s\n' '5791647bbb82b153b98dea1d2d8102511348b9e9ebb74b8804adf045049fac60' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Server_Panel_0.17.2_DEBIAN13_CORE.tar.gz" --output "$qa_dir/target.tar.gz"
-          printf '%s  %s\n' '5c82e07cf3fa4b08f8d0dd2d8ac907a8df4b31a4621019a0f4aa30c71a19f727' "$qa_dir/target.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574' "$qa_dir/target.tar.gz" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/test.json" --output "$qa_dir/test.json"
-          printf '%s  %s\n' '447a866120c74d65882b61581e2ed6b4890d8a257eccd57866af5461a841aa74' "$qa_dir/test.json" | sha256sum --check --strict
+          printf '%s  %s\n' 'f79bd6b113b9bd7598c651025d6ebd0a6318d16cb97db97e80fc10b74228493f' "$qa_dir/test.json" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/upgrade_core.py" --output "$qa_dir/upgrade_core.py"
           printf '%s  %s\n' 'c4c2160b0979ce9540c6d5af84a6aef52883a6439af11eabf5ff509b0bd6dc03' "$qa_dir/upgrade_core.py" | sha256sum --check --strict
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/upgrade_helper.py" --output "$qa_dir/upgrade_helper.py"
@@ -162,7 +162,7 @@ jobs:
           incoming = pathlib.Path('/home/felice-ci/felice-qa')
           root = pathlib.Path('/root/felice-qa')
           root.mkdir(mode=0o700)
-          for name, digest in [('candidate.tar.gz', '5791647bbb82b153b98dea1d2d8102511348b9e9ebb74b8804adf045049fac60'), ('target.tar.gz', '5c82e07cf3fa4b08f8d0dd2d8ac907a8df4b31a4621019a0f4aa30c71a19f727'), ('test.json', '447a866120c74d65882b61581e2ed6b4890d8a257eccd57866af5461a841aa74'), ('upgrade_core.py', 'c4c2160b0979ce9540c6d5af84a6aef52883a6439af11eabf5ff509b0bd6dc03'), ('upgrade_helper.py', '1b8f88b8cb68cd0ff9d4506c7ed46a9448f0350e650f76ad4b0f68387dbf35f3')]:
+          for name, digest in [('candidate.tar.gz', '5791647bbb82b153b98dea1d2d8102511348b9e9ebb74b8804adf045049fac60'), ('target.tar.gz', '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574'), ('test.json', 'f79bd6b113b9bd7598c651025d6ebd0a6318d16cb97db97e80fc10b74228493f'), ('upgrade_core.py', 'c4c2160b0979ce9540c6d5af84a6aef52883a6439af11eabf5ff509b0bd6dc03'), ('upgrade_helper.py', '1b8f88b8cb68cd0ff9d4506c7ed46a9448f0350e650f76ad4b0f68387dbf35f3')]:
               with (incoming/name).open('rb') as stream:
                   raw = stream.read(32 * 1024 * 1024 + 1)
               if len(raw) > 32 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != digest:
@@ -193,7 +193,7 @@ jobs:
                   raise SystemExit('unexpected update binary member')
               with archive.extractfile(matches[0]) as stream:
                   raw = stream.read(matches[0].size + 1)
-              if len(raw) != matches[0].size or hashlib.sha256(raw).hexdigest() != '8fa293d3ab25c24733354878cb403a2d8eef0bd4b8147b2f6828f6a44be2d874':
+              if len(raw) != matches[0].size or hashlib.sha256(raw).hexdigest() != '7f0297ddba46c71fac2864eaa899ccbe5d97cbead3510f1cc6c6ca25e53fd5df':
                   raise SystemExit('update binary differs from its fixed hash')
           binary = fixture/'felice-panel-0.17.2-pilot-linux-amd64'
           with binary.open('xb') as stream:

@@ -1,0 +1,11 @@
+{
+  "payload": {
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.17.2-pilot-linux-amd64",
+    "channel": "test",
+    "notes": "Управление дисками в ядре Debian 13. Обзор файловых систем и резерва LVM, предупреждения при заполнении от 80 и 90 %, рост линейных томов ext4 и подключение пустого виртуального диска по UUID. Перед изменениями проверьте резервную копию. Подтверждение паролем и новым кодом TOTP. Обновление само по себе не меняет разметку.",
+    "sha256": "7f0297ddba46c71fac2864eaa899ccbe5d97cbead3510f1cc6c6ca25e53fd5df",
+    "version": "0.17.2-pilot"
+  },
+  "schema": "felice-panel-release/v1",
+  "signature": "SU3wP9JoBaTjx8sS7gCZR9SS2GRfz2f86DdS0tDHmFwRGHKU6rEoPdZLXvvfUoUTEIxH5cVNZiLTTyTQrVlyAA=="
+}
