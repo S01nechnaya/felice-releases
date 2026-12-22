@@ -1,4 +1,4 @@
-FELICE Panel 0.17.0 — third-party notices for the Debian 13 build
+FELICE Panel 0.17.2 — third-party notices for the Debian 13 build
 
 
 --- vendor/filippo.io/age/LICENSE ---

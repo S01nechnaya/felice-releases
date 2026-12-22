@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.17.0-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.17.2-pilot-linux-amd64",
     "channel": "test",
-    "notes": "FELICE Core 0.17.0-pilot для чистой Debian 13 amd64. Ядро работает без модулей. Резервный вход по почте при недоступном WAMM, локальный TOTP, сохранение сеанса. Привяжите почту заранее в настройках каналов входа. Для установки дополнительных модулей используйте подписанные архивы. Перенос рабочего Brainy и выдача публичных сертификатов ACME в проверку не входят.",
-    "sha256": "d8e79023331d3f361ba499d9f4540203b93e6b5351346aaa11172f97f52b40a9",
-    "version": "0.17.0-pilot"
+    "notes": "Управление дисками в ядре Debian 13. Обзор файловых систем и резерва LVM, предупреждения при заполнении от 80 и 90 %, рост линейных томов ext4 и подключение пустого виртуального диска по UUID. Перед изменениями проверьте резервную копию. Подтверждение паролем и новым кодом TOTP. Обновление само по себе не меняет разметку.",
+    "sha256": "365c478b4f120a8e13e438767c4fbb6aa2f6e1ffaca617845c9d69f610016c76",
+    "version": "0.17.2-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "/mVrkl0aI5n8lYxVumWbD4Ls02EK/qSgJxrKSf5SZDg1C8UZlhMpLMjxvpY8g3mlAIuP7ILn1XcR6Ebqe7lxDg=="
+  "signature": "7HirMSbrDViidxIwMyZtzR+KjTQYpV4iiILQcVTRm3Sr4KCEtdeuDKLkh9STtNhL5hHDMODCwuu5qTltKwSzDg=="
 }
