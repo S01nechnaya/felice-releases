@@ -1,0 +1,11 @@
+{
+  "payload": {
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.17.0-pilot-linux-amd64",
+    "channel": "test",
+    "notes": "FELICE Core 0.17.0-pilot для чистой Debian 13 amd64. Ядро работает без модулей. Резервный вход по почте при недоступном WAMM, локальный TOTP, сохранение сеанса. Привяжите почту заранее в настройках каналов входа. Для установки дополнительных модулей используйте подписанные архивы. Перенос рабочего Brainy и выдача публичных сертификатов ACME в проверку не входят.",
+    "sha256": "d8e79023331d3f361ba499d9f4540203b93e6b5351346aaa11172f97f52b40a9",
+    "version": "0.17.0-pilot"
+  },
+  "schema": "felice-panel-release/v1",
+  "signature": "/mVrkl0aI5n8lYxVumWbD4Ls02EK/qSgJxrKSf5SZDg1C8UZlhMpLMjxvpY8g3mlAIuP7ILn1XcR6Ebqe7lxDg=="
+}
