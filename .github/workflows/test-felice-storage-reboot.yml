@@ -1,0 +1,225 @@
+name: FELICE 0.17.2-pilot Debian 13 guest reboot after new ext4 mount
+on:
+  push:
+    branches: [qa/felice-panel-0170-debian-20261221]
+    paths: [.github/workflows/test-felice-storage-reboot.yml]
+permissions:
+  contents: read
+jobs:
+  core-storage:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Verify interior marker safety and persistent attachment without LVM
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client curl
+          qa_dir=$(mktemp -d "$RUNNER_TEMP/felice-debian-vm.XXXXXX")
+          export FELICE_QA_DIR="$qa_dir"
+          cleanup() {
+            if [[ -s "$qa_dir/qemu.pid" ]]; then
+              kill "$(cat "$qa_dir/qemu.pid")" 2>/dev/null || true
+            fi
+            rm -rf -- "$qa_dir"
+          }
+          trap cleanup EXIT
+          image_url=https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 300 --retry 2 "$image_url" --output "$qa_dir/base.qcow2"
+          printf '%s  %s\n' '5edd7292735159fc16780bd3a4316e35a3efd1cfd0bf4f8696ebb59142c764d793a4b274bbae704c7cf63b8de8dc8bff03ac8ec2c4f6e1d5e7bd0d13607afb9b' "$qa_dir/base.qcow2" | sha512sum --check --strict
+          qemu-img create -f qcow2 -F qcow2 -b "$qa_dir/base.qcow2" "$qa_dir/guest.qcow2" 16G
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/client-key"
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/host-key"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['FELICE_QA_DIR'])
+          cfg = {
+              'hostname': 'felice-debian-qa',
+              'disable_root': True,
+              'ssh_pwauth': False,
+              'ssh_deletekeys': True,
+              'ssh_quiet_keygen': True,
+              'no_ssh_fingerprints': True,
+              'ssh_publish_hostkeys': {'enabled': False},
+              'ssh_keys': {'ed25519_private': (root/'host-key').read_text(), 'ed25519_public': (root/'host-key.pub').read_text().strip()},
+              'users': [{'name': 'felice-ci', 'lock_passwd': True, 'shell': '/bin/bash',
+                         'sudo': ['ALL=(ALL) NOPASSWD:ALL'],
+                         'ssh_authorized_keys': [(root/'client-key.pub').read_text().strip()]}],
+          }
+          (root/'user-data').write_text('#cloud-config\n' + json.dumps(cfg) + '\n')
+          (root/'meta-data').write_text('instance-id: felice-0170-debian-qa\nlocal-hostname: felice-debian-qa\n')
+          (root/'known_hosts').write_text('[127.0.0.1]:2222 ' + (root/'host-key.pub').read_text())
+          PY
+          cloud-localds "$qa_dir/seed.img" "$qa_dir/user-data" "$qa_dir/meta-data"
+          accel=tcg
+          cpu=max
+          qemu=(qemu-system-x86_64)
+          # On hosted runners the device group may be available only to
+          # a per-command group selection. Do not chmod the host device.
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            accel=kvm
+            cpu=host
+          elif [[ -c /dev/kvm ]] && getent group kvm >/dev/null && sudo -n -u "$(id -un)" -g kvm /usr/bin/test -w /dev/kvm; then
+            qemu=(sudo -n -u "$(id -un)" -g kvm /usr/bin/qemu-system-x86_64)
+            accel=kvm
+            cpu=host
+          fi
+          printf 'Guest accelerator: %s\n' "$accel"
+          qemu-img create -f qcow2 "$qa_dir/new.qcow2" 1G
+          qemu-img create -f qcow2 "$qa_dir/testvg.qcow2" 1G
+          qemu-io -f qcow2 -c "write -P 0x5a 77824000 4096" "$qa_dir/testvg.qcow2"
+          "${qemu[@]}" -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 \
+            -display none -monitor none -serial "file:$qa_dir/serial.log" \
+            -drive "file=$qa_dir/guest.qcow2,if=none,id=osdrive,format=qcow2" -device virtio-blk-pci,drive=osdrive,bootindex=1,addr=0x5 \
+            -drive "file=$qa_dir/new.qcow2,if=none,id=diskb,format=qcow2" -device virtio-blk-pci,drive=diskb,serial=FELICE_TEST_002,addr=0x6 \
+            -drive "file=$qa_dir/testvg.qcow2,if=none,id=diskc,format=qcow2" -device virtio-blk-pci,drive=diskc,serial=FELICE_TEST_003,addr=0x7 \
+            -drive "file=$qa_dir/seed.img,if=none,id=seed,format=raw,readonly=on" -device virtio-blk-pci,drive=seed,addr=0x8 \
+            -netdev 'user,id=qa,net=192.168.0.0/24,host=192.168.0.2,dhcpstart=192.168.0.10,hostfwd=tcp:127.0.0.1:2222-192.168.0.10:22' \
+            -device virtio-net-pci,netdev=qa,mac=02:00:5e:10:17:01 \
+            -daemonize -pidfile "$qa_dir/qemu.pid"
+          ssh_args=(-i "$qa_dir/client-key" -p 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" -o ConnectTimeout=3 -o LogLevel=ERROR)
+          deadline=$((SECONDS + 350))
+          ready=0
+          while (( SECONDS < deadline )); do
+            if ssh "${ssh_args[@]}" felice-ci@127.0.0.1 true >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$(cat "$qa_dir/qemu.pid")" 2>/dev/null; then
+              echo 'QA virtual machine exited before SSH readiness.' >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA VM boot did not reach SSH readiness.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo timeout 180 cloud-init status --wait' || exit 1
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
+          import json, pathlib, subprocess, stat, urllib.parse
+          os_release = pathlib.Path('/etc/os-release').read_text()
+          assert '\nID=debian\n' in '\n' + os_release
+          assert '\nVERSION_ID="13"\n' in '\n' + os_release
+          pid1 = pathlib.Path('/proc/1/comm').read_text().strip()
+          assert pid1 == 'systemd', pid1
+          addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'address', 'show']))
+          assert any(a.get('local') == '192.168.0.10' for i in addresses for a in i.get('addr_info', []))
+          facts = {
+              'gate': 'debian-vm-environment-only',
+              'image': 'debian-13-genericcloud-amd64-20261209-2687',
+              'pid1': pid1,
+              'os_release': os_release,
+              'kernel': subprocess.check_output(['uname', '-r'], text=True).strip(),
+              'systemd': subprocess.check_output(['systemctl', '--version'], text=True).splitlines()[0],
+              'ssh': subprocess.check_output(['systemctl', 'is-active', 'ssh.service'], text=True).strip(),
+              'clock': subprocess.check_output(['timedatectl', 'show', '-p', 'NTPSynchronized'], text=True).strip(),
+              'panel_installed': False,
+              'release_acceptance': False,
+          }
+          print(json.dumps(facts, ensure_ascii=False, indent=2))
+          apt = {'keyrings': [], 'sources': [], 'mirrorlists': []}
+          for name in ('debian-archive-keyring.gpg', 'debian-archive-keyring.pgp'):
+              path = pathlib.Path('/usr/share/keyrings') / name
+              info = path.lstat()
+              apt['keyrings'].append({'path': str(path), 'uid': info.st_uid, 'gid': info.st_gid,
+                  'mode': oct(stat.S_IMODE(info.st_mode)), 'links': info.st_nlink,
+                  'symlink': str(path.readlink()) if path.is_symlink() else None})
+          for path in sorted(pathlib.Path('/etc/apt/sources.list.d').glob('*.sources')):
+              values = []
+              for line in path.read_text().splitlines():
+                  key, sep, value = line.partition(':')
+                  if sep and key in ('Types', 'URIs', 'Suites', 'Components', 'Signed-By'):
+                      if key == 'URIs':
+                          for uri in value.split():
+                              assert urllib.parse.urlsplit(uri).username is None
+                      values.append([key, value.strip()])
+              apt['sources'].append({'path': str(path), 'fields': values})
+          for name in ('debian.list', 'debian-security.list'):
+              path = pathlib.Path('/etc/apt/mirrors') / name
+              if path.exists():
+                  text = path.read_text()
+                  assert len(text) < 4096
+                  for line in text.splitlines():
+                      if line.strip() and not line.lstrip().startswith('#'):
+                          assert urllib.parse.urlsplit(line.split()[0]).username is None
+                  info = path.lstat()
+                  apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
+          print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
+          PY
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa4"
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Server_Panel_0.17.2_DEBIAN13_CORE.tar.gz" --output "$qa_dir/candidate.tar.gz"
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/marker.py" --output "$qa_dir/acceptance.py"
+          printf '%s  %s\n' 'b4074b633bb10524b10499cb9b2ea9b5b9405da3bfb93fc3a80a98148a2d8c68' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' '59ae1e43e3849c18f40de3b788b2c3b338008ddf281f943a5b3dd9a735a2e03b' "$qa_dir/acceptance.py" | sha256sum --check --strict
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates iproute2 nftables curl tar e2fsprogs && mkdir -m 700 /home/felice-ci/felice-qa'
+          scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
+          import hashlib, os, pathlib, shutil, tarfile
+          incoming = pathlib.Path('/home/felice-ci/felice-qa')
+          root = pathlib.Path('/root/felice-qa')
+          root.mkdir(mode=0o700)
+          for name, digest in [('candidate.tar.gz', 'b4074b633bb10524b10499cb9b2ea9b5b9405da3bfb93fc3a80a98148a2d8c68'), ('acceptance.py', '59ae1e43e3849c18f40de3b788b2c3b338008ddf281f943a5b3dd9a735a2e03b')]:
+              if hashlib.sha256((incoming/name).read_bytes()).hexdigest() != digest:
+                  raise SystemExit('guest input differs from its fixed hash')
+          with tarfile.open(incoming/'candidate.tar.gz', 'r:gz') as archive:
+              members = archive.getmembers()
+              if len(members) > 64:
+                  raise SystemExit('core QA bundle has too many members')
+              for entry in members:
+                  parts = pathlib.PurePosixPath(entry.name).parts
+                  if not parts or parts[0] != 'felice-panel-0.17.2-debian13' or '..' in parts or entry.name.startswith('/'):
+                      raise SystemExit('unexpected core QA archive path')
+                  if not (entry.isdir() or entry.isfile()):
+                      raise SystemExit('unexpected core QA archive member type')
+              archive.extractall(root, filter='data')
+          shutil.copyfile(incoming/'acceptance.py', root/'acceptance.py')
+          os.chmod(root/'acceptance.py', 0o600)
+          qa_output = pathlib.Path('/root/qa')
+          qa_output.mkdir(mode=0o700, exist_ok=True)
+          if qa_output.stat().st_uid != 0 or qa_output.stat().st_mode & 0o777 != 0o700:
+              raise SystemExit('unsafe disposable QA directory')
+          assert not (qa_output/'module-fixtures').exists()
+          print('Pinned candidate and acceptance harness installed in the disposable guest.')
+          PY
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo bash -se' <<'BLOCK'
+          set -euo pipefail
+          lsblk -o NAME,TYPE,SIZE,SERIAL
+          test "$(hostname)" = felice-debian-qa
+          test "$(lsblk --nodeps -nr -o SERIAL /dev/vdb)" = FELICE_TEST_002
+          test "$(lsblk --nodeps -nr -o SERIAL /dev/vdc)" = FELICE_TEST_003
+          BLOCK
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.2-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --interrupt-before-enrollment --prepare-reboot --output /root/qa/core-acceptance.json' || {
+            ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo bash -s' <<'REPORT'
+          if [ -f /var/lib/felice-root/storage-last.json ]; then
+            python3 -c 'import json; d=json.load(open("/var/lib/felice-root/storage-last.json")); print(d.get("State"), d.get("Message"))'
+          fi
+          lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+          journalctl -u srv-disks-archive.mount --no-pager -n 8
+          systemctl show srv-disks-archive.mount --property=ActiveState,LoadState,What,Where,FragmentPath,Options
+          REPORT
+            exit 1
+          }
+          boot_before=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id')
+          echo 'Requesting an independent systemd reboot after closing the SSH session'
+          date -u
+          reboot_status=0
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo systemd-run --on-active=4s --unit=qa-guest-reboot /usr/bin/systemctl reboot' || reboot_status=$?
+          [[ "$reboot_status" == 0 || "$reboot_status" == 255 ]] || exit "$reboot_status"
+          deadline=$((SECONDS + 350))
+          ready=0
+          sleep 12
+          while (( SECONDS < deadline )); do
+            boot_after=$(timeout 12 ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot_after=''
+            if [[ -n "$boot_after" && "$boot_after" != "$boot_before" ]]; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          date -u
+          grep -aE 'Linux version |[Tt]imed out|[Ff]ailed to (mount|start)|Dependency failed|Starting OpenBSD|Reached target|[Mm]ount(ed|ing) /srv|reboot:|Shutting down|[Ss]topped target|Kernel panic|Failed to execute|FAILED|Reached target.*Multi-User|dracut.*Warning|I/O error' "$qa_dir/serial.log" |tail -56 || true
+          [[ "$ready" == 1 ]] || { echo 'QA guest did not return after a real reboot.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo systemd-analyze time || true; sudo systemctl is-active srv-disks-archive.mount; sudo journalctl -b -u srv-disks-archive.mount -n 8 --no-pager' 
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.2-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --after-reboot --output /root/qa/core-reboot-independent.json'
