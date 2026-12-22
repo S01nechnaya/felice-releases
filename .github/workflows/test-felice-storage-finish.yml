@@ -147,10 +147,10 @@ jobs:
                   apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
           print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
           PY
-          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa2"
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa3"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Server_Panel_0.17.2_DEBIAN13_CORE.tar.gz" --output "$qa_dir/candidate.tar.gz"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/finish.py" --output "$qa_dir/acceptance.py"
-          printf '%s  %s\n' '5c82e07cf3fa4b08f8d0dd2d8ac907a8df4b31a4621019a0f4aa30c71a19f727' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
           printf '%s  %s\n' '370b543f0a4deb019b54085c5af74985960c833ae8ef65cbdcebafba2f792fbf' "$qa_dir/acceptance.py" | sha256sum --check --strict
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates iproute2 nftables curl tar lvm2 e2fsprogs && mkdir -m 700 /home/felice-ci/felice-qa'
           scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
@@ -159,7 +159,7 @@ jobs:
           incoming = pathlib.Path('/home/felice-ci/felice-qa')
           root = pathlib.Path('/root/felice-qa')
           root.mkdir(mode=0o700)
-          for name, digest in [('candidate.tar.gz', '5c82e07cf3fa4b08f8d0dd2d8ac907a8df4b31a4621019a0f4aa30c71a19f727'), ('acceptance.py', '370b543f0a4deb019b54085c5af74985960c833ae8ef65cbdcebafba2f792fbf')]:
+          for name, digest in [('candidate.tar.gz', '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574'), ('acceptance.py', '370b543f0a4deb019b54085c5af74985960c833ae8ef65cbdcebafba2f792fbf')]:
               if hashlib.sha256((incoming/name).read_bytes()).hexdigest() != digest:
                   raise SystemExit('guest input differs from its fixed hash')
           with tarfile.open(incoming/'candidate.tar.gz', 'r:gz') as archive:
@@ -214,6 +214,11 @@ jobs:
             python3 -c 'import json; d=json.load(open("/var/lib/felice-root/storage-last.json")); print(d.get("State"), d.get("Message"))'
           fi
           lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+          dumpe2fs -h /dev/vg_felice/data 2>/dev/null |grep -E 'Block count|Filesystem features|Filesystem UUID|Filesystem state'
+          findmnt /srv/test
+          lsblk -o NAME,MAJ:MIN,DISK-SEQ,TYPE,UUID,SIZE
+          vgs -o vg_name,vg_attr,vg_size,vg_free
+          lvs --segments -o lv_name,lv_attr,lv_size,segtype
           systemctl show srv-disks-archive.mount --property=ActiveState,LoadState,What,Where,FragmentPath,Options
           REPORT
             exit 1
