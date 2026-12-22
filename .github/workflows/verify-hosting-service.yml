@@ -1,0 +1,200 @@
+name: Verify Debian 13 hosting service contract in isolated VM
+
+on:
+  push:
+    branches: [qa/felice-panel-0170-debian-20261221]
+    paths: [.github/workflows/verify-hosting-service.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: felice-panel-0170-debian-hosting-validation
+  cancel-in-progress: false
+
+jobs:
+  hosting-check:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Verify standalone provider file modes, local PHP and service health in a disposable guest
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client curl
+          qa_dir=$(mktemp -d "$RUNNER_TEMP/felice-debian-vm.XXXXXX")
+          export FELICE_QA_DIR="$qa_dir"
+          cleanup() {
+            if [[ -s "$qa_dir/qemu.pid" ]]; then
+              kill "$(cat "$qa_dir/qemu.pid")" 2>/dev/null || true
+            fi
+            rm -rf -- "$qa_dir"
+          }
+          trap cleanup EXIT
+          image_url=https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 300 --retry 2 "$image_url" --output "$qa_dir/base.qcow2"
+          printf '%s  %s\n' '5edd7292735159fc16780bd3a4316e35a3efd1cfd0bf4f8696ebb59142c764d793a4b274bbae704c7cf63b8de8dc8bff03ac8ec2c4f6e1d5e7bd0d13607afb9b' "$qa_dir/base.qcow2" | sha512sum --check --strict
+          qemu-img create -f qcow2 -F qcow2 -b "$qa_dir/base.qcow2" "$qa_dir/guest.qcow2" 16G
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/client-key"
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/host-key"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['FELICE_QA_DIR'])
+          cfg = {
+              'hostname': 'felice-debian-qa',
+              'disable_root': True,
+              'ssh_pwauth': False,
+              'ssh_deletekeys': True,
+              'ssh_quiet_keygen': True,
+              'no_ssh_fingerprints': True,
+              'ssh_publish_hostkeys': {'enabled': False},
+              'ssh_keys': {'ed25519_private': (root/'host-key').read_text(), 'ed25519_public': (root/'host-key.pub').read_text().strip()},
+              'users': [{'name': 'felice-ci', 'lock_passwd': True, 'shell': '/bin/bash',
+                         'sudo': ['ALL=(ALL) NOPASSWD:ALL'],
+                         'ssh_authorized_keys': [(root/'client-key.pub').read_text().strip()]}],
+          }
+          (root/'user-data').write_text('#cloud-config\n' + json.dumps(cfg) + '\n')
+          (root/'meta-data').write_text('instance-id: felice-0170-debian-qa\nlocal-hostname: felice-debian-qa\n')
+          (root/'known_hosts').write_text('[127.0.0.1]:2222 ' + (root/'host-key.pub').read_text())
+          PY
+          cloud-localds "$qa_dir/seed.img" "$qa_dir/user-data" "$qa_dir/meta-data"
+          accel=tcg
+          cpu=max
+          qemu=(qemu-system-x86_64)
+          # On hosted runners the device group may be available only to
+          # a per-command group selection. Do not chmod the host device.
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            accel=kvm
+            cpu=host
+          elif [[ -c /dev/kvm ]] && getent group kvm >/dev/null && sudo -n -u "$(id -un)" -g kvm /usr/bin/test -w /dev/kvm; then
+            qemu=(sudo -n -u "$(id -un)" -g kvm /usr/bin/qemu-system-x86_64)
+            accel=kvm
+            cpu=host
+          fi
+          printf 'Guest accelerator: %s\n' "$accel"
+          "${qemu[@]}" -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 \
+            -display none -monitor none -serial "file:$qa_dir/serial.log" \
+            -drive "file=$qa_dir/guest.qcow2,if=virtio,format=qcow2" \
+            -drive "file=$qa_dir/seed.img,if=virtio,format=raw,readonly=on" \
+            -netdev 'user,id=qa,net=192.168.0.0/24,host=192.168.0.2,dhcpstart=192.168.0.10,hostfwd=tcp:127.0.0.1:2222-192.168.0.10:22' \
+            -device virtio-net-pci,netdev=qa,mac=02:00:5e:10:17:01 \
+            -daemonize -pidfile "$qa_dir/qemu.pid"
+          ssh_args=(-i "$qa_dir/client-key" -p 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" -o ConnectTimeout=3 -o LogLevel=ERROR)
+          deadline=$((SECONDS + 600))
+          ready=0
+          while (( SECONDS < deadline )); do
+            if ssh "${ssh_args[@]}" felice-ci@127.0.0.1 true >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$(cat "$qa_dir/qemu.pid")" 2>/dev/null; then
+              echo 'QA virtual machine exited before SSH readiness.' >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA VM boot did not reach SSH readiness.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo cloud-init status --wait' || exit 1
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
+          import json, pathlib, subprocess, stat, urllib.parse
+          os_release = pathlib.Path('/etc/os-release').read_text()
+          assert '\nID=debian\n' in '\n' + os_release
+          assert '\nVERSION_ID="13"\n' in '\n' + os_release
+          pid1 = pathlib.Path('/proc/1/comm').read_text().strip()
+          assert pid1 == 'systemd', pid1
+          addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'address', 'show']))
+          assert any(a.get('local') == '192.168.0.10' for i in addresses for a in i.get('addr_info', []))
+          facts = {
+              'gate': 'debian-vm-environment-only',
+              'image': 'debian-13-genericcloud-amd64-20261209-2687',
+              'pid1': pid1,
+              'os_release': os_release,
+              'kernel': subprocess.check_output(['uname', '-r'], text=True).strip(),
+              'systemd': subprocess.check_output(['systemctl', '--version'], text=True).splitlines()[0],
+              'ssh': subprocess.check_output(['systemctl', 'is-active', 'ssh.service'], text=True).strip(),
+              'clock': subprocess.check_output(['timedatectl', 'show', '-p', 'NTPSynchronized'], text=True).strip(),
+              'panel_installed': False,
+              'release_acceptance': False,
+          }
+          print(json.dumps(facts, ensure_ascii=False, indent=2))
+          apt = {'keyrings': [], 'sources': [], 'mirrorlists': []}
+          for name in ('debian-archive-keyring.gpg', 'debian-archive-keyring.pgp'):
+              path = pathlib.Path('/usr/share/keyrings') / name
+              info = path.lstat()
+              apt['keyrings'].append({'path': str(path), 'uid': info.st_uid, 'gid': info.st_gid,
+                  'mode': oct(stat.S_IMODE(info.st_mode)), 'links': info.st_nlink,
+                  'symlink': str(path.readlink()) if path.is_symlink() else None})
+          for path in sorted(pathlib.Path('/etc/apt/sources.list.d').glob('*.sources')):
+              values = []
+              for line in path.read_text().splitlines():
+                  key, sep, value = line.partition(':')
+                  if sep and key in ('Types', 'URIs', 'Suites', 'Components', 'Signed-By'):
+                      if key == 'URIs':
+                          for uri in value.split():
+                              assert urllib.parse.urlsplit(uri).username is None
+                      values.append([key, value.strip()])
+              apt['sources'].append({'path': str(path), 'fields': values})
+          for name in ('debian.list', 'debian-security.list'):
+              path = pathlib.Path('/etc/apt/mirrors') / name
+              if path.exists():
+                  text = path.read_text()
+                  assert len(text) < 4096
+                  for line in text.splitlines():
+                      if line.strip() and not line.lstrip().startswith('#'):
+                          assert urllib.parse.urlsplit(line.split()[0]).username is None
+                  info = path.lstat()
+                  apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
+          print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
+          PY
+
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/99298e91d7dd8fe1e5c091db2c8e937b8acf7fb3/server-panel/qa/core-0170/qa16"
+          curl -fsSL --proto '=https' --retry 3 "$artifact_url/assemble_signed_module.py" -o "$qa_dir/assemble.py"
+          curl -fsSL --proto '=https' --retry 3 "$artifact_url/hosting.recipe.json" -o "$qa_dir/hosting.recipe.json"
+          echo "9adfc8775e2555f81182b5f98687298e9e70fcb21efcac576b1c9fb35eeac792  $qa_dir/assemble.py" |sha256sum --strict -c -
+          echo "187e4a3cf74893b679d2e77d752035249da3ec89ca4ab7095748dcec1264541a  $qa_dir/hosting.recipe.json" |sha256sum --strict -c -
+          python3 -I -B "$qa_dir/assemble.py" --recipe "$qa_dir/hosting.recipe.json" --output "$qa_dir/hosting.tar.gz"
+          echo "6af0e9d0074a2f99a1d64d60248a92aa52931e6ac846a3dc15e50f0dd8512fce  $qa_dir/hosting.tar.gz" |sha256sum --strict -c -
+          tar xOzf "$qa_dir/hosting.tar.gz" payload/install.py >"$qa_dir/hosting.py"
+          echo "d347d7670d482eb4d92b008448057ad4d23faf05dda1580bb9e7ca30c89b6f5f  $qa_dir/hosting.py" |sha256sum --strict -c -
+          scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/hosting.py" felice-ci@127.0.0.1:/home/felice-ci/
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B -' <<'PY'
+          import hashlib,os,json,subprocess,sys,traceback,types,pathlib
+          os.umask(0o077)
+          root=pathlib.Path('/root/hosting.py')
+          data=pathlib.Path('/home/felice-ci/hosting.py').read_bytes()
+          if hashlib.sha256(data).hexdigest()!='d347d7670d482eb4d92b008448057ad4d23faf05dda1580bb9e7ca30c89b6f5f': raise SystemExit(2)
+          root.write_bytes(data)
+          module=types.ModuleType('provider')
+          module.__file__=str(root)
+          sys.modules['provider']=module
+          exec(compile(data,str(root),'exec'),module.__dict__)
+          host=module.Provider(progress=lambda pct,stage,ms:print(json.dumps({'provider_stage':stage}),flush=True))
+          try:
+              host.apply()
+              print('DIRECT_PROVIDER_VERIFIED')
+          except Exception as e:
+              print(json.dumps({'code':getattr(e,'code','unexpected'),'origin':[(x.name,x.lineno) for x in traceback.extract_tb(e.__traceback__)]}))
+              if host.receipt is not None and host.receipt.get('phase')=='verify':
+                  try: host.verify()
+                  except Exception as err:
+                      print(json.dumps({'verify':[(x.name,x.lineno) for x in traceback.extract_tb(err.__traceback__)]}))
+                  for unit in module.UNITS:
+                      state=host.unit_state(unit)
+                      pid=int(state.get('MainPID','0'))
+                      print(json.dumps({'unit':unit,'user':state.get('User'),'gid':state.get('Group'),'active':state.get('ActiveState'),'identity':host.host.process_identity(host.paths,pid) if pid else None}))
+                  for path in (host.paths.nginx_run,host.paths.php_run,host.paths.php_socket,host.paths.health_socket):
+                      st=path.lstat()
+                      print(json.dumps({'file':str(path),'mode':oct(st.st_mode),'uid':st.st_uid,'gid':st.st_gid}))
+                  print(json.dumps({'expected':host.receipt['identities']}))
+                  for kind in ('cli','fpm-fcgi'):
+                      try:
+                          if kind=='cli': result=module.strict_json(host.host.run(['/usr/bin/php8.4','--php-ini',str(host.paths.php_ini),str(host.paths.health_script)],php=True).output.encode())
+                          else: result=host.host.http_health(host.paths.health_socket)
+                          print(json.dumps({'request':kind,'uid':result.get('uid'),'sapi':result.get('sapi'),'version':result.get('version'),'ini':result.get('ini'),'scan_count':len(str(result.get('scan')).split(',')),'missing':sorted(module.REQUIRED_EXTENSIONS-{v.lower() for v in result.get('extensions',[])})}))
+                      except Exception as err:print(json.dumps({'request':kind,'status':getattr(err,'code','error')}))
+              raise SystemExit(1)
+          PY
