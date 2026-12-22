@@ -148,10 +148,10 @@ jobs:
                   apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
           print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
           PY
-          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa3"
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/$GITHUB_SHA/server-panel/qa/storage-0172/qa4"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Server_Panel_0.17.2_DEBIAN13_CORE.tar.gz" --output "$qa_dir/candidate.tar.gz"
           curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/marker.py" --output "$qa_dir/acceptance.py"
-          printf '%s  %s\n' '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' 'b4074b633bb10524b10499cb9b2ea9b5b9405da3bfb93fc3a80a98148a2d8c68' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
           printf '%s  %s\n' '59ae1e43e3849c18f40de3b788b2c3b338008ddf281f943a5b3dd9a735a2e03b' "$qa_dir/acceptance.py" | sha256sum --check --strict
           ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates iproute2 nftables curl tar e2fsprogs && mkdir -m 700 /home/felice-ci/felice-qa'
           scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
@@ -160,7 +160,7 @@ jobs:
           incoming = pathlib.Path('/home/felice-ci/felice-qa')
           root = pathlib.Path('/root/felice-qa')
           root.mkdir(mode=0o700)
-          for name, digest in [('candidate.tar.gz', '0e0361948a59bddc77f3ed8b4dfd28a82a3447b8db5827043016e18abe7ae574'), ('acceptance.py', '59ae1e43e3849c18f40de3b788b2c3b338008ddf281f943a5b3dd9a735a2e03b')]:
+          for name, digest in [('candidate.tar.gz', 'b4074b633bb10524b10499cb9b2ea9b5b9405da3bfb93fc3a80a98148a2d8c68'), ('acceptance.py', '59ae1e43e3849c18f40de3b788b2c3b338008ddf281f943a5b3dd9a735a2e03b')]:
               if hashlib.sha256((incoming/name).read_bytes()).hexdigest() != digest:
                   raise SystemExit('guest input differs from its fixed hash')
           with tarfile.open(incoming/'candidate.tar.gz', 'r:gz') as archive:
