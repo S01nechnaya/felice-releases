@@ -1,0 +1,426 @@
+name: FELICE 0.17.0-pilot standalone Debian 13 core and email
+on:
+  push:
+    branches: [qa/felice-panel-0170-debian-20261221]
+    paths: [.github/workflows/test-felice-standalone.yml]
+permissions:
+  contents: read
+jobs:
+  core-mail:
+    if: github.repository == 'S01nechnaya/felice-releases'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Verify cold start, reboot and SMTP login with the signed core without optional module files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openssh-client curl
+          qa_dir=$(mktemp -d "$RUNNER_TEMP/felice-debian-vm.XXXXXX")
+          export FELICE_QA_DIR="$qa_dir"
+          cleanup() {
+            if [[ -s "$qa_dir/qemu.pid" ]]; then
+              kill "$(cat "$qa_dir/qemu.pid")" 2>/dev/null || true
+            fi
+            rm -rf -- "$qa_dir"
+          }
+          trap cleanup EXIT
+          image_url=https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 300 --retry 2 "$image_url" --output "$qa_dir/base.qcow2"
+          printf '%s  %s\n' '5edd7292735159fc16780bd3a4316e35a3efd1cfd0bf4f8696ebb59142c764d793a4b274bbae704c7cf63b8de8dc8bff03ac8ec2c4f6e1d5e7bd0d13607afb9b' "$qa_dir/base.qcow2" | sha512sum --check --strict
+          qemu-img create -f qcow2 -F qcow2 -b "$qa_dir/base.qcow2" "$qa_dir/guest.qcow2" 16G
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/client-key"
+          ssh-keygen -q -t ed25519 -N '' -f "$qa_dir/host-key"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['FELICE_QA_DIR'])
+          cfg = {
+              'hostname': 'felice-debian-qa',
+              'disable_root': True,
+              'ssh_pwauth': False,
+              'ssh_deletekeys': True,
+              'ssh_quiet_keygen': True,
+              'no_ssh_fingerprints': True,
+              'ssh_publish_hostkeys': {'enabled': False},
+              'ssh_keys': {'ed25519_private': (root/'host-key').read_text(), 'ed25519_public': (root/'host-key.pub').read_text().strip()},
+              'users': [{'name': 'felice-ci', 'lock_passwd': True, 'shell': '/bin/bash',
+                         'sudo': ['ALL=(ALL) NOPASSWD:ALL'],
+                         'ssh_authorized_keys': [(root/'client-key.pub').read_text().strip()]}],
+          }
+          (root/'user-data').write_text('#cloud-config\n' + json.dumps(cfg) + '\n')
+          (root/'meta-data').write_text('instance-id: felice-0170-debian-qa\nlocal-hostname: felice-debian-qa\n')
+          (root/'known_hosts').write_text('[127.0.0.1]:2222 ' + (root/'host-key.pub').read_text())
+          PY
+          cloud-localds "$qa_dir/seed.img" "$qa_dir/user-data" "$qa_dir/meta-data"
+          accel=tcg
+          cpu=max
+          qemu=(qemu-system-x86_64)
+          # On hosted runners the device group may be available only to
+          # a per-command group selection. Do not chmod the host device.
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            accel=kvm
+            cpu=host
+          elif [[ -c /dev/kvm ]] && getent group kvm >/dev/null && sudo -n -u "$(id -un)" -g kvm /usr/bin/test -w /dev/kvm; then
+            qemu=(sudo -n -u "$(id -un)" -g kvm /usr/bin/qemu-system-x86_64)
+            accel=kvm
+            cpu=host
+          fi
+          printf 'Guest accelerator: %s\n' "$accel"
+          "${qemu[@]}" -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 \
+            -display none -monitor none -serial "file:$qa_dir/serial.log" \
+            -drive "file=$qa_dir/guest.qcow2,if=virtio,format=qcow2" \
+            -drive "file=$qa_dir/seed.img,if=virtio,format=raw,readonly=on" \
+            -netdev 'user,id=qa,net=192.168.0.0/24,host=192.168.0.2,dhcpstart=192.168.0.10,hostfwd=tcp:127.0.0.1:2222-192.168.0.10:22' \
+            -device virtio-net-pci,netdev=qa,mac=02:00:5e:10:17:01 \
+            -daemonize -pidfile "$qa_dir/qemu.pid"
+          ssh_args=(-i "$qa_dir/client-key" -p 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" -o ConnectTimeout=3 -o LogLevel=ERROR)
+          deadline=$((SECONDS + 600))
+          ready=0
+          while (( SECONDS < deadline )); do
+            if ssh "${ssh_args[@]}" felice-ci@127.0.0.1 true >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$(cat "$qa_dir/qemu.pid")" 2>/dev/null; then
+              echo 'QA virtual machine exited before SSH readiness.' >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA VM boot did not reach SSH readiness.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo cloud-init status --wait' || exit 1
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
+          import json, pathlib, subprocess, stat, urllib.parse
+          os_release = pathlib.Path('/etc/os-release').read_text()
+          assert '\nID=debian\n' in '\n' + os_release
+          assert '\nVERSION_ID="13"\n' in '\n' + os_release
+          pid1 = pathlib.Path('/proc/1/comm').read_text().strip()
+          assert pid1 == 'systemd', pid1
+          addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'address', 'show']))
+          assert any(a.get('local') == '192.168.0.10' for i in addresses for a in i.get('addr_info', []))
+          facts = {
+              'gate': 'debian-vm-environment-only',
+              'image': 'debian-13-genericcloud-amd64-20261209-2687',
+              'pid1': pid1,
+              'os_release': os_release,
+              'kernel': subprocess.check_output(['uname', '-r'], text=True).strip(),
+              'systemd': subprocess.check_output(['systemctl', '--version'], text=True).splitlines()[0],
+              'ssh': subprocess.check_output(['systemctl', 'is-active', 'ssh.service'], text=True).strip(),
+              'clock': subprocess.check_output(['timedatectl', 'show', '-p', 'NTPSynchronized'], text=True).strip(),
+              'panel_installed': False,
+              'release_acceptance': False,
+          }
+          print(json.dumps(facts, ensure_ascii=False, indent=2))
+          apt = {'keyrings': [], 'sources': [], 'mirrorlists': []}
+          for name in ('debian-archive-keyring.gpg', 'debian-archive-keyring.pgp'):
+              path = pathlib.Path('/usr/share/keyrings') / name
+              info = path.lstat()
+              apt['keyrings'].append({'path': str(path), 'uid': info.st_uid, 'gid': info.st_gid,
+                  'mode': oct(stat.S_IMODE(info.st_mode)), 'links': info.st_nlink,
+                  'symlink': str(path.readlink()) if path.is_symlink() else None})
+          for path in sorted(pathlib.Path('/etc/apt/sources.list.d').glob('*.sources')):
+              values = []
+              for line in path.read_text().splitlines():
+                  key, sep, value = line.partition(':')
+                  if sep and key in ('Types', 'URIs', 'Suites', 'Components', 'Signed-By'):
+                      if key == 'URIs':
+                          for uri in value.split():
+                              assert urllib.parse.urlsplit(uri).username is None
+                      values.append([key, value.strip()])
+              apt['sources'].append({'path': str(path), 'fields': values})
+          for name in ('debian.list', 'debian-security.list'):
+              path = pathlib.Path('/etc/apt/mirrors') / name
+              if path.exists():
+                  text = path.read_text()
+                  assert len(text) < 4096
+                  for line in text.splitlines():
+                      if line.strip() and not line.lstrip().startswith('#'):
+                          assert urllib.parse.urlsplit(line.split()[0]).username is None
+                  info = path.lstat()
+                  apt['mirrorlists'].append({'path': str(path), 'uid': info.st_uid, 'mode': oct(stat.S_IMODE(info.st_mode)), 'text': text})
+          print(json.dumps({'public_apt_configuration': apt}, ensure_ascii=False, indent=2))
+          PY
+          artifact_url="https://raw.githubusercontent.com/S01nechnaya/felice-releases/99298e91d7dd8fe1e5c091db2c8e937b8acf7fb3/server-panel/qa/core-0170/qa16"
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/FELICE_Panel_0.17.0_DEBIAN13_QA_ONLY.tar.gz" --output "$qa_dir/candidate.tar.gz"
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_core_acceptance.py" --output "$qa_dir/acceptance.py"
+          printf '%s  %s\n' '5791647bbb82b153b98dea1d2d8102511348b9e9ebb74b8804adf045049fac60' "$qa_dir/candidate.tar.gz" | sha256sum --check --strict
+          printf '%s  %s\n' 'c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f' "$qa_dir/acceptance.py" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/update-fixture.tar.gz" --output "$qa_dir/update-fixture.tar.gz"
+          printf '%s  %s\n' 'b058def8e1313435b781c385e9d3456b5751e858e4acb93193e2590f125e49cd' "$qa_dir/update-fixture.tar.gz" | sha256sum --check --strict
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 --retry 2 "$artifact_url/debian_update_acceptance.py" --output "$qa_dir/debian_update_acceptance.py"
+          printf '%s  %s\n' '5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c' "$qa_dir/debian_update_acceptance.py" | sha256sum --check --strict
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 openssl ca-certificates iproute2 nftables curl tar && mkdir -m 700 /home/felice-ci/felice-qa'
+          scp -q -i "$qa_dir/client-key" -P 2222 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$qa_dir/known_hosts" "$qa_dir/candidate.tar.gz" "$qa_dir/acceptance.py" "$qa_dir/update-fixture.tar.gz" "$qa_dir/debian_update_acceptance.py" felice-ci@127.0.0.1:/home/felice-ci/felice-qa/
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -' <<'PY'
+          import hashlib, os, pathlib, shutil, tarfile
+          incoming = pathlib.Path('/home/felice-ci/felice-qa')
+          root = pathlib.Path('/root/felice-qa')
+          root.mkdir(mode=0o700)
+          for name, digest in [('candidate.tar.gz', '5791647bbb82b153b98dea1d2d8102511348b9e9ebb74b8804adf045049fac60'), ('acceptance.py', 'c9bebc1dc368f6f62b9ead4bc1b18e63ee52ed33d10833db65806521e1256c6f'), ('update-fixture.tar.gz', 'b058def8e1313435b781c385e9d3456b5751e858e4acb93193e2590f125e49cd'), ('debian_update_acceptance.py', '5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c')]:
+              if hashlib.sha256((incoming/name).read_bytes()).hexdigest() != digest:
+                  raise SystemExit('guest input differs from its fixed hash')
+          with tarfile.open(incoming/'candidate.tar.gz', 'r:gz') as archive:
+              members = archive.getmembers()
+              if len(members) > 64:
+                  raise SystemExit('core QA bundle has too many members')
+              for entry in members:
+                  parts = pathlib.PurePosixPath(entry.name).parts
+                  if not parts or parts[0] != 'felice-panel-0.17.0-debian13' or '..' in parts or entry.name.startswith('/'):
+                      raise SystemExit('unexpected core QA archive path')
+                  if not (entry.isdir() or entry.isfile()):
+                      raise SystemExit('unexpected core QA archive member type')
+              archive.extractall(root, filter='data')
+          shutil.copyfile(incoming/'acceptance.py', root/'acceptance.py')
+          os.chmod(root/'acceptance.py', 0o600)
+          qa_output = pathlib.Path('/root/qa')
+          qa_output.mkdir(mode=0o700, exist_ok=True)
+          if qa_output.stat().st_uid != 0 or qa_output.stat().st_mode & 0o777 != 0o700:
+              raise SystemExit('unsafe disposable QA directory')
+          update_root = qa_output / 'update-fixture'
+          update_root.mkdir(mode=0o700)
+          wanted = {
+              'update-fixture/test.json': ('test.json', 0o600, '2f4ae5b090bf57ca0105208e470e6b236adf052a6e1b34053b7725fcacc0809a', 16000),
+              'update-fixture/felice-panel-0.17.1-pilot-linux-amd64': ('felice-panel-0.17.1-pilot-linux-amd64', 0o700, '2f84e4db2d1ff55b152b01d33263071ef49aea948cd99db7dc3b4bb67b3f19d8', 24 * 1024 * 1024),
+          }
+          with tarfile.open(incoming/'update-fixture.tar.gz', 'r:gz') as archive:
+              entries = archive.getmembers()
+              if len(entries) != 3 or {entry.name for entry in entries} != {'update-fixture', *wanted}:
+                  raise SystemExit('unexpected update QA archive members')
+              for entry in entries:
+                  if entry.name == 'update-fixture':
+                      if not entry.isdir():
+                          raise SystemExit('update QA root is not a directory')
+                      continue
+                  name, mode, digest, maximum = wanted[entry.name]
+                  if not entry.isfile() or not 0 < entry.size <= maximum:
+                      raise SystemExit('unexpected update QA member type or size')
+                  with archive.extractfile(entry) as stream:
+                      raw = stream.read(maximum + 1)
+                  if len(raw) != entry.size or hashlib.sha256(raw).hexdigest() != digest:
+                      raise SystemExit('update QA member differs from the frozen digest')
+                  with (update_root/name).open('xb') as stream:
+                      stream.write(raw)
+                  os.chmod(update_root/name, mode)
+          shutil.copyfile(incoming/'debian_update_acceptance.py', root/'debian_update_acceptance.py')
+          os.chmod(root/'debian_update_acceptance.py', 0o600)
+          assert not (qa_output/'module-fixtures').exists()
+          print('Pinned candidate and acceptance harness installed in the disposable guest.')
+          PY
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --update-fixture /root/qa/update-fixture --update-helper-sha256 5b82ea3b93fb6e7a4c661eb7aa907a26f67218e2cfb6b727746917ae6e6de17c --interrupt-before-enrollment --prepare-reboot --output /root/qa/core-acceptance.json'
+          boot_before=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id')
+          reboot_status=0
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo systemctl reboot' || reboot_status=$?
+          [[ "$reboot_status" == 0 || "$reboot_status" == 255 ]] || exit "$reboot_status"
+          deadline=$((SECONDS + 600))
+          ready=0
+          while (( SECONDS < deadline )); do
+            boot_after=$(ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || boot_after=''
+            if [[ -n "$boot_after" && "$boot_after" != "$boot_before" ]]; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          [[ "$ready" == 1 ]] || { echo 'QA guest did not return after a real reboot.' >&2; exit 1; }
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B /root/felice-qa/acceptance.py --disposable-vm --bundle /root/felice-qa/felice-panel-0.17.0-debian13 --listen 192.168.0.10:8443 --allow-cidr 192.168.0.0/24 --after-reboot --output /root/qa/core-reboot-independent.json'
+          ssh "${ssh_args[@]}" felice-ci@127.0.0.1 'sudo python3 -I -B -' <<'ENDMAIL'
+          """Private, one-shot post-reboot QA for the installed Debian panel executable.
+          Run with python3 -I -B - as root only on the disposable acceptance VM.
+          Uses a separate core policy, enrollment, state, and certificate; no service changes.
+          """
+          import base64
+          import contextlib
+          import email
+          import email.policy
+          import hmac
+          import http.client
+          import http.cookies
+          import json
+          import os
+          from pathlib import Path
+          import queue
+          import re
+          import secrets
+          import socket
+          import ssl
+          import subprocess
+          import tempfile
+          import threading
+          import time
+          import urllib.parse
+
+          BINARY = "/usr/local/bin/felice-panel"
+          HOST = "127.0.0.1"
+          PORT = 18443
+          LISTEN = f"{HOST}:{PORT}"
+
+
+          def check(ok):
+              if not ok:
+                  raise RuntimeError()
+
+
+          def enrollment_code(secret):
+              key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+              step = (int(time.time()) // 30).to_bytes(8, "big")
+              digest = hmac.digest(key, step, "sha1")
+              offset = digest[-1] & 15
+              value = int.from_bytes(digest[offset:offset+4], "big") & 0x7fffffff
+              return f"{value % 1000000:06d}"
+
+
+          def smtp_once(listener, tls, mail, result):
+              try:
+                  raw, peer = listener.accept()
+                  with raw:
+                      check(peer[0] == HOST)
+                      raw.settimeout(8)
+                      with tls.wrap_socket(raw, server_side=True) as conn, conn.makefile("rb") as stream:
+                          def line():
+                              data = stream.readline(4097)
+                              check(data.endswith(b"\r\n") and len(data) <= 4096)
+                              return data[:-2]
+
+                          def reply(data):
+                              conn.sendall(data + b"\r\n")
+
+                          reply(b"220 loopback SMTP")
+                          check(line().startswith(b"EHLO "))
+                          reply(b"250-loopback\r\n250 AUTH PLAIN")
+                          expected = b"\0" + mail["username"].encode() + b"\0" + mail["password"].encode()
+                          check(hmac.compare_digest(line(), b"AUTH PLAIN " + base64.b64encode(expected)))
+                          reply(b"235 authenticated")
+                          check(line() == b"MAIL FROM:<" + mail["from"].encode() + b">")
+                          reply(b"250 sender")
+                          check(line() == b"RCPT TO:<" + mail["to"].encode() + b">")
+                          reply(b"250 recipient")
+                          check(line() == b"DATA")
+                          reply(b"354 start")
+                          data = bytearray()
+                          while True:
+                              part = line()
+                              if part == b".":
+                                  break
+                              data.extend(part + b"\r\n")
+                              check(len(data) <= 16384)
+                          msg = email.message_from_bytes(bytes(data), policy=email.policy.default)
+                          check(str(msg["To"]) == mail["to"] and msg.get_content_type() == "text/plain")
+                          codes = re.findall(r"(?<![0-9])[0-9]{6}(?![0-9])", msg.get_content())
+                          check(len(codes) == 1)
+                          reply(b"250 accepted")
+                          result.put(codes[0])
+                          with contextlib.suppress(Exception):
+                              if line() == b"QUIT":
+                                  reply(b"221 bye")
+              except Exception:
+                  result.put(None)
+
+
+          def smoke(root):
+              env = {"HOME": str(root), "PATH": "/usr/bin:/bin", "LANG": "C"}
+              opts = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=root)
+              def run(*args, data=b""):
+                  subprocess.run(args, input=data, timeout=40, check=True, env=env, **opts)
+
+              cert, key = root / "cert.pem", root / "key.pem"
+              run("/usr/bin/openssl", "req", "-new", "-x509", "-nodes", "-newkey", "ed25519",
+                  "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-days", "1",
+                  "-keyout", key, "-out", cert)
+              enrollment = root / "enrollment.json"
+              config = root / "config.json"
+              policy = root / "capabilities.json"
+              policy.write_text('{"schema":1,"profile":"core","enabled":[]}')
+              run(BINARY, "local-auth-prepare", "--output", enrollment)
+              password = secrets.token_urlsafe(32)
+              otp = enrollment_code(json.loads(enrollment.read_bytes())["totp_secret"])
+              run(BINARY, "init-local", "--config", config, "--mfa-state", root / "mfa-state.json",
+                  "--enrollment", enrollment, "--listen", LISTEN, "--allow-cidr", "127.0.0.1/32",
+                  data=(password + "\n" + otp + "\n").encode())
+              mail = dict(host=HOST, port=465, username="qa", password=secrets.token_urlsafe(32),
+                          to="admin@example.invalid")
+              mail["from"] = "panel@example.invalid"
+              cfg = json.loads(config.read_bytes())
+              cfg["otp_mail"] = mail
+              config.write_text(json.dumps(cfg))
+              tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+              tls.minimum_version = ssl.TLSVersion.TLSv1_2
+              tls.load_cert_chain(cert, key)
+              client = ssl.create_default_context(cafile=str(cert))
+              cookies = {}
+
+              def request(path, fields=None):
+                  headers = {"Cookie": "; ".join(k + "=" + v for k, v in cookies.items())}
+                  body = None
+                  if fields is not None:
+                      headers.update({"Origin": "https://" + LISTEN,
+                                      "Content-Type": "application/x-www-form-urlencoded"})
+                      body = urllib.parse.urlencode(dict(fields, csrf=cookies["felice_csrf"]))
+                  with contextlib.closing(http.client.HTTPSConnection(HOST, PORT, context=client, timeout=35)) as conn:
+                      conn.request("GET" if fields is None else "POST", path, body, headers)
+                      response = conn.getresponse()
+                      raw = response.read(262145)
+                      check(len(raw) < 262145)
+                      for value in response.headers.get_all("Set-Cookie", []):
+                          for name, field in http.cookies.SimpleCookie(value).items():
+                              check(field["secure"] and field["httponly"] and field["samesite"].lower() == "strict")
+                              cookies[name] = field.value
+                      return response.status, response.headers.get("Location"), raw
+
+              with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                  listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                  listener.bind((HOST, 465))
+                  listener.listen(1)
+                  listener.settimeout(45)
+                  proc = subprocess.Popen([BINARY, "serve", "--config", config, "--cert", cert,
+                                           "--key", key, "--state-dir", root, "--capabilities", policy],
+                                          stdin=subprocess.DEVNULL, env=dict(env, SSL_CERT_FILE=str(cert)), **opts)
+                  try:
+                      end = time.monotonic() + 30
+                      while True:
+                          check(proc.poll() is None and time.monotonic() < end)
+                          try:
+                              status, _, page = request("/login")
+                              break
+                          except ConnectionRefusedError:
+                              time.sleep(0.1)
+                      check(status == 200 and b'value="email"' in page and "felice_csrf" in cookies)
+                      check(request("/api/session-info")[0] == 401)
+                      result = queue.Queue()
+                      worker = threading.Thread(target=smtp_once, args=(listener, tls, mail, result), daemon=True)
+                      worker.start()
+                      status, target, _ = request("/login", dict(username="admin", password=password, channel="email"))
+                      check((status, target) == (303, "/verify") and cookies.get("felice_pre"))
+                      code = result.get(timeout=5)
+                      check(code and request("/api/session-info")[0] == 401)
+                      status, _, page = request("/verify")
+                      check(status == 200 and code.encode() not in page and mail["password"].encode() not in page)
+                      status, target, _ = request("/verify", dict(code=code))
+                      check((status, target) == (303, "/") and cookies.get("felice_session"))
+                      status, _, body = request("/api/session-info")
+                      check(status == 200 and json.loads(body)["authenticated"] is True)
+                      worker.join(timeout=3)
+                      check(not worker.is_alive())
+                  finally:
+                      proc.terminate()
+                      try:
+                          proc.wait(timeout=18)
+                      except subprocess.TimeoutExpired:
+                          proc.kill()
+                          proc.wait(timeout=5)
+
+
+          if __name__ == "__main__":
+              try:
+                  check(os.geteuid() == 0)
+                  os.umask(0o077)
+                  with tempfile.TemporaryDirectory(prefix="felice-mail-qa-", dir="/root") as path:
+                      smoke(Path(path))
+              except BaseException:
+                  print('{"smtp_binary":"failed"}', flush=True)
+                  raise SystemExit(1) from None
+              print('{"smtp_binary":"passed"}', flush=True)
+          ENDMAIL
+          echo 'Independent signed Debian core and SMTP acceptance passed'
