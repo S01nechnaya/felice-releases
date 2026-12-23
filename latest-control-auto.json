@@ -1,0 +1,7 @@
+{
+  "schema": "felice.control.feed.v1",
+  "module": "control",
+  "release": "0.9.84.5",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/ba305f70f5acd0cd65d02afaed472a718e1700de/releases/FELICE_CONTROL_v0_9_84_5_ZAKUP_TEST.tar.gz",
+  "sha256": "a7208cec10275f4e13ef32110eb6b7049851569e2abcd8ecb009d14f9259fe30"
+}
