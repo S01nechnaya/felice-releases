@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.17.2-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.18.0-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Управление дисками в ядре Debian 13. Обзор файловых систем и резерва LVM, предупреждения при заполнении от 80 и 90 %, рост линейных томов ext4 и подключение пустого виртуального диска по UUID. Перед изменениями проверьте резервную копию. Подтверждение паролем и новым кодом TOTP. Обновление само по себе не меняет разметку.",
-    "sha256": "365c478b4f120a8e13e438767c4fbb6aa2f6e1ffaca617845c9d69f610016c76",
-    "version": "0.17.2-pilot"
+    "notes": "Debian 13, Test. На чистой установке вход по паролю и коду из письма. В настройках можно выбрать почту, MAX через WAMM, Telegram или приложение TOTP. Для регистрации нужен внешний SMTP. Почта остаётся доступной при сбое WAMM. При обновлении существующей панели сохраняется прежняя схема входа. Установка поверх работающей панели не поддерживается.",
+    "sha256": "01d24a7482c23c3b0f49c13ffb2ab71f9f63d8c725bab6892b53c643e0a117c7",
+    "version": "0.18.0-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "7HirMSbrDViidxIwMyZtzR+KjTQYpV4iiILQcVTRm3Sr4KCEtdeuDKLkh9STtNhL5hHDMODCwuu5qTltKwSzDg=="
+  "signature": "wo9VJvUl4xTTtSfH/naSLx82vUXRwGGhYDyxP10PXoifvXguuCjZhupLCV8cTSUBSrHKM0G/F6/ycyxxC86XAQ=="
 }
