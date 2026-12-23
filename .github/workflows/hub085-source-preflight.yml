@@ -1,0 +1,22 @@
+name: FELICE HUB 0.9.85 source preflight
+
+on:
+  pull_request:
+    paths:
+      - 'development/hub-0.9.85-preflight/**'
+      - '.github/workflows/hub085-source-preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: python3 -m py_compile development/hub-0.9.85-preflight/hub085_source_probe.py
+      - name: Unit tests without database or external APIs
+        run: python3 -m unittest discover -s development/hub-0.9.85-preflight/tests -v
