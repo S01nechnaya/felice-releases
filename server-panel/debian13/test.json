@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.19.0-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.20.0-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Debian 13, Test. Чистая установка без SMTP и приложения. Первый вход по паролю открывает мастер. Подтвердите один или несколько способов и выберите основной. Доступны MAX через WAMM, Telegram, TOTP и электронная почта. Остальные подтверждённые способы становятся резервными. Схема входа работающей панели при обновлении сохраняется.",
-    "sha256": "4cd71da366511b8eda22e1c729fac45efbe3149416fd2f625a8b2770faf5cae7",
-    "version": "0.19.0-pilot"
+    "notes": "Debian 13, Test. Подписанный каталог GitHub в разделе «Модули». Можно установить MariaDB и Gitea, проверить версии и обновить модуль MariaDB с 0.1.0 до 0.1.1. Пакеты устанавливаются только после подтверждения. Сохранены вход через WAMM и загрузка архивов вручную.",
+    "sha256": "17604db254a9cfbb5042e054557c9c53b60e82a0a020fad34741e70da77012e9",
+    "version": "0.20.0-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "duvmHb7By6yB1FZvng/gOdOeLLKZ4jQmN1ofDPkhWuNFYXqyP5C9HmehERIOkoTA/4Ro0riSjDOC+bjzkA59Aw=="
+  "signature": "hNJYkYs2JPgigPB2w2/yWm1B1aioysoQ/GQFmr0xhcx4sAe3AZtiBCNewXFhHRvVWNgybLc/RVIUzLoGxIREAA=="
 }
