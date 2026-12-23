@@ -30,8 +30,7 @@ jobs:
           python3 -I -B assemble.py --recipe recipe.json --output gitea.tgz --upstream-file gitea.xz
           echo "fbeb1328f4ed1153615eaedeadc305eb13c7460b9c6a082bee5590a3ff516460  gitea.tgz" | sha256sum -c -
           test "$(git hash-object gitea.tgz)" = "8f783cc7e78e85ec7b28980aadb310c21d22016c"
-          jq -n --rawfile data <(base64 -w0 gitea.tgz) '{encoding:"base64",content:$data}' > module.json
-      - name: Store immutable blob without updating any refs
+      - name: Store the verified panel binary blob
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -40,6 +39,28 @@ jobs:
           result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/object.json" --jq .sha)
           test "$result" = '3d0f1952573b8f3f7046bd46749b7204418dbf25'
           echo "Verified binary blob $result"
-          result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/module.json" --jq .sha)
-          test "$result" = '8f783cc7e78e85ec7b28980aadb310c21d22016c'
-          echo "Verified module blob $result"
+      - name: Save tested large Git object on the QA branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REF" = 'refs/heads/qa/felice-panel-0170-debian-20261221'
+          cd "$RUNNER_TEMP"
+          git init -q object-store
+          cd object-store
+          git remote add origin "https://github.com/S01nechnaya/felice-releases.git"
+          gh auth setup-git
+          git fetch -q --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git read-tree "$GITHUB_SHA"
+          blob="$(git hash-object -w ../gitea.tgz)"
+          test "$blob" = '8f783cc7e78e85ec7b28980aadb310c21d22016c'
+          artifact='server-panel/qa/catalog-0200/gitea-0.17.0-debian13.tar.gz'
+          git update-index --add --cacheinfo 100644,"$blob","$artifact"
+          tree="$(git write-tree)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          commit="$(git commit-tree "$tree" -p "$GITHUB_SHA" -m 'Stage signed Gitea module for Debian Test')"
+          test "$(git diff-tree --no-commit-id --name-only -r "$commit")" = "$artifact"
+          git push origin "$commit:$GITHUB_REF"
+          echo "Verified module blob $blob"
