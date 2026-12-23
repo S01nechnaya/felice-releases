@@ -1,0 +1,7 @@
+{
+  "schema": "felice.control.feed.v1",
+  "module": "zakup",
+  "release": "3.0.0-test4.3",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/25e3bfd5154fabfe38339721de43741fdcac716f/releases/FELICE_ZAKUP_3_0_0_TEST4_3.tar.gz",
+  "sha256": "be125ae6053fba5a21d2a67fd2ed098ffee6a97fe658c1044273928decd49531"
+}
