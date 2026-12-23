@@ -3,7 +3,7 @@
   "module": "zakup",
   "channels": {
     "active": {
-      "current": "3.0.0-test4.6",
+      "current": "3.0.0-test4.7",
       "from": {
         "3.0.0-test4.2": {
           "release": "3.0.0-test4.4",
@@ -24,6 +24,11 @@
           "release": "3.0.0-test4.6",
           "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/fd19397f7565904086e3b4ce9b4c70c85a62dc58/releases/FELICE_ZAKUP_3_0_0_TEST4_6.tar.gz",
           "sha256": "987db6b42240ab03039b0bdce6ad7f9dcafbbd5b4b3c9d126f47ddf356983a25"
+        },
+        "3.0.0-test4.6": {
+          "release": "3.0.0-test4.7",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/4c916fe9f0c2b6d835cec195f1f50ad5f692f8cc/releases/FELICE_ZAKUP_3_0_0_TEST4_7.tar.gz",
+          "sha256": "596278e66d92a5b9eac2626dc14bef71fb67bec80101bb5c094b3048028a4ddf"
         }
       }
     },
