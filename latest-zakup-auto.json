@@ -1,0 +1,61 @@
+{
+  "schema": "felice.zakup.channel.v1",
+  "module": "zakup",
+  "channels": {
+    "active": {
+      "current": "3.0.0-test4.4",
+      "from": {
+        "3.0.0-test4.2": {
+          "release": "3.0.0-test4.4",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/d36898ac5030891195696ddae16c1494c33e0f05/releases/FELICE_ZAKUP_3_0_0_TEST4_4_FROM_4_2.tar.gz",
+          "sha256": "5700362c9fbc7abe6b819f4a167d5e1cc507200e670d660df7a5473bb1d8bf51"
+        },
+        "3.0.0-test4.3": {
+          "release": "3.0.0-test4.4",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/12dc9527a4577c978567f2138b8cbc29827a3861/releases/FELICE_ZAKUP_3_0_0_TEST4_4.tar.gz",
+          "sha256": "56bf56d099fa3d31fb2c657274e62a3a551c08ae2e13b2ef6e8abc00746566c9"
+        }
+      }
+    },
+    "staged": {
+      "current": "3.0.0-test4.2",
+      "from": {
+        "1.2.1": {
+          "release": "3.0.0-test3",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/f24e6131d24515d31563f2b479f3e6591bcf2043/releases/FELICE_ZAKUP_3_0_0_TEST3.tar.gz",
+          "sha256": "2ae774f6bf339ab13f5884b2c75cbbe229442076bd43ef321a5d32c33bc23518"
+        },
+        "1.1": {
+          "release": "3.0.0-test3",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/f24e6131d24515d31563f2b479f3e6591bcf2043/releases/FELICE_ZAKUP_3_0_0_TEST3.tar.gz",
+          "sha256": "2ae774f6bf339ab13f5884b2c75cbbe229442076bd43ef321a5d32c33bc23518"
+        },
+        "1.2": {
+          "release": "3.0.0-test3",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/f24e6131d24515d31563f2b479f3e6591bcf2043/releases/FELICE_ZAKUP_3_0_0_TEST3.tar.gz",
+          "sha256": "2ae774f6bf339ab13f5884b2c75cbbe229442076bd43ef321a5d32c33bc23518"
+        },
+        "3.0.0-test2": {
+          "release": "3.0.0-test3",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/f24e6131d24515d31563f2b479f3e6591bcf2043/releases/FELICE_ZAKUP_3_0_0_TEST3.tar.gz",
+          "sha256": "2ae774f6bf339ab13f5884b2c75cbbe229442076bd43ef321a5d32c33bc23518"
+        },
+        "3.0.0-test3": {
+          "release": "3.0.0-test4",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/a6b7bb1d4bf984d4001b233aca0102c5e89bd8d2/releases/FELICE_ZAKUP_3_0_0_TEST4.tar.gz",
+          "sha256": "15aa364ce6631a07777ff034872579305fd16b6db2004729d430c164441a629b"
+        },
+        "3.0.0-test4": {
+          "release": "3.0.0-test4.1",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/0bb7843b544355df726d0b5761357a6cdf836022/releases/FELICE_ZAKUP_3_0_0_TEST4_1.tar.gz",
+          "sha256": "135e0d7ecd167055116cb68020edddace64cf5dc6390e9074e0186d2130a0ab8"
+        },
+        "3.0.0-test4.1": {
+          "release": "3.0.0-test4.2",
+          "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/41cecc44007a34abbaf3fa40edb012685b489a80/releases/FELICE_ZAKUP_3_0_0_TEST4_2.tar.gz",
+          "sha256": "95fefa601a0b05e0669fa107257ec273fa36fd63881fb1923a6231f4253851b6"
+        }
+      }
+    }
+  }
+}
