@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.18.0-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.19.0-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Debian 13, Test. На чистой установке вход по паролю и коду из письма. В настройках можно выбрать почту, MAX через WAMM, Telegram или приложение TOTP. Для регистрации нужен внешний SMTP. Почта остаётся доступной при сбое WAMM. При обновлении существующей панели сохраняется прежняя схема входа. Установка поверх работающей панели не поддерживается.",
-    "sha256": "01d24a7482c23c3b0f49c13ffb2ab71f9f63d8c725bab6892b53c643e0a117c7",
-    "version": "0.18.0-pilot"
+    "notes": "Debian 13, Test. Чистая установка без SMTP и приложения. Первый вход по паролю открывает мастер. Подтвердите один или несколько способов и выберите основной. Доступны MAX через WAMM, Telegram, TOTP и электронная почта. Остальные подтверждённые способы становятся резервными. Схема входа работающей панели при обновлении сохраняется.",
+    "sha256": "4cd71da366511b8eda22e1c729fac45efbe3149416fd2f625a8b2770faf5cae7",
+    "version": "0.19.0-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "wo9VJvUl4xTTtSfH/naSLx82vUXRwGGhYDyxP10PXoifvXguuCjZhupLCV8cTSUBSrHKM0G/F6/ycyxxC86XAQ=="
+  "signature": "duvmHb7By6yB1FZvng/gOdOeLLKZ4jQmN1ofDPkhWuNFYXqyP5C9HmehERIOkoTA/4Ro0riSjDOC+bjzkA59Aw=="
 }
