@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.20.0-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.20.1-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Debian 13, Test. Подписанный каталог GitHub в разделе «Модули». Можно установить MariaDB и Gitea, проверить версии и обновить модуль MariaDB с 0.1.0 до 0.1.1. Пакеты устанавливаются только после подтверждения. Сохранены вход через WAMM и загрузка архивов вручную.",
-    "sha256": "17604db254a9cfbb5042e054557c9c53b60e82a0a020fad34741e70da77012e9",
-    "version": "0.20.0-pilot"
+    "notes": "Debian 13, Test. Исправлено отображение результата после долгих операций с сайтами, PHP и базами. После перезапуска Nginx и PHP панель ждёт готовности служб. Для подготовки закрытой копии OpenCart 3 доступны отдельные модули в GitHub Test. Трафик и почта автоматически не переключаются.",
+    "sha256": "35e17766b91e27a6b30f64c5be93b6ede304dd17eff6982bd105c9419ac61c9b",
+    "version": "0.20.1-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "hNJYkYs2JPgigPB2w2/yWm1B1aioysoQ/GQFmr0xhcx4sAe3AZtiBCNewXFhHRvVWNgybLc/RVIUzLoGxIREAA=="
+  "signature": "tRbyDV6ECtgCJokCebnaK0rO1HS/fiQEKn36lzBxrRW1f2gOwM/CXEWwVb9m+fCU2SYIvttJ3M/k3dXZcA/DDw=="
 }
