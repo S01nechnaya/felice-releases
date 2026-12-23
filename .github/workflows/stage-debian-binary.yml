@@ -16,20 +16,12 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd "$RUNNER_TEMP"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/catalog-0200/FELICE_Server_Panel_0.20.0_DEBIAN13_CORE.tar.gz"
-          echo '910338a48ace91646f41d2e7a93c719a60616a3701c8ffbe5acb94631bfc5329  core.tgz' | sha256sum -c -
-          tar xOzf core.tgz felice-panel-0.20.0-debian13/bin/felice-panel-linux-amd64 > panel.bin
-          echo '17604db254a9cfbb5042e054557c9c53b60e82a0a020fad34741e70da77012e9  panel.bin' | sha256sum -c -
-          test "$(git hash-object panel.bin)" = '098f3e00c56d4009f2019de0da222a71701a9e87'
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/sites-0201/FELICE_Server_Panel_0.20.1_DEBIAN13_CORE.tar.gz"
+          echo '6ab4c2d99070eaabd96bdf8abdbd1729408953e40fd0c46e3a1a48175524a726  core.tgz' | sha256sum -c -
+          tar xOzf core.tgz felice-panel-0.20.1-debian13/bin/felice-panel-linux-amd64 > panel.bin
+          echo '35e17766b91e27a6b30f64c5be93b6ede304dd17eff6982bd105c9419ac61c9b  panel.bin' | sha256sum -c -
+          test "$(git hash-object panel.bin)" = '60429bf87be08f108a988ef5ce9e1020819f4f26'
           jq -n --rawfile data <(base64 -w0 panel.bin) '{encoding:"base64",content:$data}' > object.json
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o recipe.json "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/catalog-0200/gitea.recipe.json"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o assemble.py "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/core-0170/qa16/assemble_signed_module.py"
-          echo "e5615e35b5a65041bf9f659748ef08aebd85ef4f38357582a3ff005241bc7337  recipe.json" | sha256sum -c -
-          echo "9adfc8775e2555f81182b5f98687298e9e70fcb21efcac576b1c9fb35eeac792  assemble.py" | sha256sum -c -
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o gitea.xz https://dl.gitea.com/gitea/28.5.0/gitea-28.5.0-linux-amd64.xz
-          python3 -I -B assemble.py --recipe recipe.json --output gitea.tgz --upstream-file gitea.xz
-          echo "e9e1278f897c0799619cb9c347de0a4a14e1dfce6651c76c27362d72fc138d9a  gitea.tgz" | sha256sum -c -
-          test "$(git hash-object gitea.tgz)" = "1c4443b0119378949008d7ddfc78c7ae40c66681"
       - name: Store the verified panel binary blob
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,30 +29,5 @@ jobs:
         run: |
           set -Eeuo pipefail
           result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/object.json" --jq .sha)
-          test "$result" = '098f3e00c56d4009f2019de0da222a71701a9e87'
+          test "$result" = '60429bf87be08f108a988ef5ce9e1020819f4f26'
           echo "Verified binary blob $result"
-      - name: Save tested large Git object on the QA branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$GITHUB_REF" = 'refs/heads/qa/felice-panel-0170-debian-20261221'
-          cd "$RUNNER_TEMP"
-          git init -q object-store
-          cd object-store
-          git remote add origin "https://github.com/S01nechnaya/felice-releases.git"
-          gh auth setup-git
-          git fetch -q --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
-          git read-tree "$GITHUB_SHA"
-          blob="$(git hash-object -w ../gitea.tgz)"
-          test "$blob" = '1c4443b0119378949008d7ddfc78c7ae40c66681'
-          artifact='server-panel/qa/catalog-0200/gitea-0.17.0-debian13.tar.gz'
-          git update-index --add --cacheinfo 100644,"$blob","$artifact"
-          tree="$(git write-tree)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          commit="$(git commit-tree "$tree" -p "$GITHUB_SHA" -m 'Stage signed Gitea module for Debian Test')"
-          test "$(git diff-tree --no-commit-id --name-only -r "$commit")" = "$artifact"
-          git push origin "$commit:$GITHUB_REF"
-          echo "Verified module blob $blob"
