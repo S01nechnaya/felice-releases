@@ -16,12 +16,21 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd "$RUNNER_TEMP"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/setup-0190/FELICE_Server_Panel_0.19.0_DEBIAN13_CORE.tar.gz"
-          echo 'b290ac0a67f2a1fc65082d640895056a078b13f9bfa6872075a15a71c49ce219  core.tgz' | sha256sum -c -
-          tar xOzf core.tgz felice-panel-0.19.0-debian13/bin/felice-panel-linux-amd64 > panel.bin
-          echo '4cd71da366511b8eda22e1c729fac45efbe3149416fd2f625a8b2770faf5cae7  panel.bin' | sha256sum -c -
-          test "$(git hash-object panel.bin)" = '3883fd689d50b0359941d014a948f80832e5af7f'
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/catalog-0200/FELICE_Server_Panel_0.20.0_DEBIAN13_CORE.tar.gz"
+          echo '03cc6ab8cfefeed8567037e3b6a81a8eddc802d5eb480d07bddff4b4946ebc03  core.tgz' | sha256sum -c -
+          tar xOzf core.tgz felice-panel-0.20.0-debian13/bin/felice-panel-linux-amd64 > panel.bin
+          echo '870f0c9357e0312111978e7ba68c77969436123b127a63cdc7e3849e2348226c  panel.bin' | sha256sum -c -
+          test "$(git hash-object panel.bin)" = '3d0f1952573b8f3f7046bd46749b7204418dbf25'
           jq -n --rawfile data <(base64 -w0 panel.bin) '{encoding:"base64",content:$data}' > object.json
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o recipe.json "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/catalog-0200/gitea.recipe.json"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o assemble.py "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/core-0170/qa16/assemble_signed_module.py"
+          echo "f96a78998f6f57d3bedb635468b3169f1765c63d6a9d8566d0792f51fc50c69a  recipe.json" | sha256sum -c -
+          echo "9adfc8775e2555f81182b5f98687298e9e70fcb21efcac576b1c9fb35eeac792  assemble.py" | sha256sum -c -
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o gitea.xz https://dl.gitea.com/gitea/28.5.0/gitea-28.5.0-linux-amd64.xz
+          python3 -I -B assemble.py --recipe recipe.json --output gitea.tgz --upstream-file gitea.xz
+          echo "fbeb1328f4ed1153615eaedeadc305eb13c7460b9c6a082bee5590a3ff516460  gitea.tgz" | sha256sum -c -
+          test "$(git hash-object gitea.tgz)" = "8f783cc7e78e85ec7b28980aadb310c21d22016c"
+          jq -n --rawfile data <(base64 -w0 gitea.tgz) '{encoding:"base64",content:$data}' > module.json
       - name: Store immutable blob without updating any refs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,5 +38,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/object.json" --jq .sha)
-          test "$result" = '3883fd689d50b0359941d014a948f80832e5af7f'
+          test "$result" = '3d0f1952573b8f3f7046bd46749b7204418dbf25'
           echo "Verified binary blob $result"
+          result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/module.json" --jq .sha)
+          test "$result" = '8f783cc7e78e85ec7b28980aadb310c21d22016c'
+          echo "Verified module blob $result"
