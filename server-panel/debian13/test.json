@@ -1,11 +1,11 @@
 {
   "payload": {
-    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.21.0-pilot-linux-amd64",
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/bin/felice-panel-0.22.0-pilot-linux-amd64",
     "channel": "test",
-    "notes": "Debian 13, Test. Поиск сайтов Brainy учитывает переменные Nginx и конфигурации Apache. В веб-хостинге появился раздел «Обратный прокси» для отдельных сайтов. Сначала проверьте доступ из локальной сети. HTTPS и внешний адрес остаются на прежнем сервере. Панель не изменяет Brainy, роутер, почту и DNS.",
-    "sha256": "c8ba14b3cdc30cfd07c4a024c041470786e54c7845f475047f9ccb2c28d04690",
-    "version": "0.21.0-pilot"
+    "notes": "Debian 13, Test. Шлюз и SSL для отдельного LXC, ручная установка CMS в LAN, файлы и ZIP, обслуживание PHP 8.4. Комплект FELICE Edge устанавливается отдельно. До проверки маршрутов и сертификатов оставьте проброс 80/443 без изменений.",
+    "sha256": "95af1759574f81bad9f8118eeb7e197e27c4a553d85c7a24d730648d0d0070ac",
+    "version": "0.22.0-pilot"
   },
   "schema": "felice-panel-release/v1",
-  "signature": "wxAjgcVGROtpGgyJPlwShwTpFYbgYu75JfHOemPsP3Qns0jiJ4/90GjV9kkYsu1AE5XbYRVyJf9jVabicYB3AQ=="
+  "signature": "q4ps6PRi8rMWu7J9ccgSpDHhDn2M4ttgJPDC/kJmfmsDoPEoOzZQxluy2dN0YYfLJxT+eQd0Zp71LDiUToswBA=="
 }
