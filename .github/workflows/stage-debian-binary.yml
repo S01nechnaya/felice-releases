@@ -16,11 +16,11 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd "$RUNNER_TEMP"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/sites-0201/FELICE_Server_Panel_0.20.1_DEBIAN13_CORE.tar.gz"
-          echo '6ab4c2d99070eaabd96bdf8abdbd1729408953e40fd0c46e3a1a48175524a726  core.tgz' | sha256sum -c -
-          tar xOzf core.tgz felice-panel-0.20.1-debian13/bin/felice-panel-linux-amd64 > panel.bin
-          echo '35e17766b91e27a6b30f64c5be93b6ede304dd17eff6982bd105c9419ac61c9b  panel.bin' | sha256sum -c -
-          test "$(git hash-object panel.bin)" = '60429bf87be08f108a988ef5ce9e1020819f4f26'
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o core.tgz "https://raw.githubusercontent.com/S01nechnaya/felice-releases/${GITHUB_SHA}/server-panel/qa/proxy-0210/FELICE_Server_Panel_0.21.0_DEBIAN13_CORE.tar.gz"
+          echo 'b8a7e4a63ca7efc34dde41de38ceed81d2784fd5465d9f1ca9e8aa6cd15c133a  core.tgz' | sha256sum -c -
+          tar xOzf core.tgz felice-panel-0.21.0-debian13/bin/felice-panel-linux-amd64 > panel.bin
+          echo 'c8ba14b3cdc30cfd07c4a024c041470786e54c7845f475047f9ccb2c28d04690  panel.bin' | sha256sum -c -
+          test "$(git hash-object panel.bin)" = '430f2144621ef86f392eb9d73edf35b4cf72d818'
           jq -n --rawfile data <(base64 -w0 panel.bin) '{encoding:"base64",content:$data}' > object.json
       - name: Store the verified panel binary blob
         env:
@@ -29,5 +29,5 @@ jobs:
         run: |
           set -Eeuo pipefail
           result=$(gh api --method POST repos/S01nechnaya/felice-releases/git/blobs --input "$RUNNER_TEMP/object.json" --jq .sha)
-          test "$result" = '60429bf87be08f108a988ef5ce9e1020819f4f26'
+          test "$result" = '430f2144621ef86f392eb9d73edf35b4cf72d818'
           echo "Verified binary blob $result"
