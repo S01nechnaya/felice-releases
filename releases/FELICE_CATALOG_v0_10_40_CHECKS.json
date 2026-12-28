@@ -1,0 +1,44 @@
+{
+  "version": "0.10.40",
+  "base_release": "0.10.39",
+  "feature": "Bounded category image preview and retry. Direct authenticated file delivery with native filename resolution.",
+  "schema_change": false,
+  "new_tables": false,
+  "storage_change": false,
+  "revision_action_change": false,
+  "site_sync_protocol_change": false,
+  "production_tested": false,
+  "tests": {
+    "php": "8.4.27, 22 files passed lint",
+    "database": "MariaDB 11.8.9, synthetic records",
+    "crm": "Rukovoditel 3.7.3 native classes and attachment storage, simulated optional external storage adapter",
+    "backend_checks_passed": 116,
+    "cases": [
+      "Encrypted originals and new uploads, Cyrillic filenames and spaces, legacy clear names, filename settings toggled, missing attachments, local files preferred before remote storage",
+      "Revisions, role and field checks, parent visibility, rejected cross-folder and unauthenticated preview, concurrent updates, site sync and rollback"
+    ],
+    "ui": "Chromium, jQuery 3.7.0 and 3.6.1. Mocked response and loopback tests for delayed or corrupt files, 404, login page, cached images, repeated open and close, retry, cancellation, stale replies and replacement during a stalled preview. Touch menu tested.",
+    "browser_roundtrip": "Chromium and PHP with MariaDB and native CRM storage. Category and subcategory display and replacement, missing file recovery. Unrelated UI services simulated.",
+    "update_package": "Control 0.9.80.1 on an isolated copy of 0.10.39. All 14 checks passed. Installed files matched 47 ZIP entries and rollback restored all 45 previous files.",
+    "preview_regression": "Stalled old preview reproduced with a delayed response on 0.10.39. Verified image timeout at 8 s and metadata timeout at 10 s, recovery via Retry and preservation of the chosen replacement on 0.10.40. Original production response unknown."
+  },
+  "files": [
+    "includes/catalog.php",
+    "modules/catalog/actions/api.php",
+    "modules/catalog/actions/setup.php",
+    "modules/catalog/views/index.php",
+    "modules/catalog/views/setup.php",
+    "README_IMAGE_PREVIEW_0.10.40.txt",
+    "VERIFY_0.10.40.json"
+  ],
+  "artifacts": {
+    "FELICE_CATALOG_v0_10_40_IMAGE_PREVIEW.tar.gz": {
+      "sha256": "eb61c8873305c2a39168a6f529f3c19fe058ce7feea9991daed467a129d3c8c6",
+      "size": 131865
+    },
+    "FELICE_CATALOG_v0_10_40_IMAGE_PREVIEW_FULL.zip": {
+      "sha256": "3e15b6d90e282357d8f82b0c2aa82752b36710246a175cc39d060eff2dd41cb9",
+      "size": 323829
+    }
+  }
+}
