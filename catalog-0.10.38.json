@@ -1,0 +1,7 @@
+{
+  "schema": "felice.control.feed.v1",
+  "module": "catalog",
+  "release": "0.10.38",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/beee8740e32bff7d3ce5e378c66662bb8949ce20/releases/FELICE_CATALOG_v0_10_38_REVISION_REISSUE.tar.gz",
+  "sha256": "74bdd5af4e44fd72d6f16a745dfeaea29b752c7c6b7b1cd81fb1e87996ce615f"
+}

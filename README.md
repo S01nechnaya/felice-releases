@@ -9,7 +9,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
 | FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.2 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
-| Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.38 for 0.10.37 |
+| Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.39 for 0.10.38 |
 
 Control Center **0.9.80.1** provides four separate Check Update buttons, per-channel pending packages, individual saved catalog URLs, and per-module rollback. Catalog shows its installed version without executing the Catalog plugin.
 
@@ -17,7 +17,7 @@ To enable the Catalog channel on HUB **0.9.79.1 or 0.9.80**, install Control **0
 
 1. In the existing **ХАБ** panel, temporarily set its feed to `https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-control.json`, click **Сохранить адрес**, then **Проверить обновления ХАБ** and install the verified **0.9.80.1** package.
 2. Refresh the page. Return the **ХАБ** feed to `https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/latest-hub.json` and save it.
-3. Use the new **Каталог** panel to check and install Catalog **0.10.36**.
+3. In **Каталог**, use the feed matching your installed version. For versions 0.10.35 through 0.10.37, step through [0.10.36](catalog-0.10.36.json), [0.10.37](catalog-0.10.37.json) and [0.10.38](catalog-0.10.38.json) as needed. Once 0.10.38 is installed, use [latest-catalog.json](latest-catalog.json) to install **0.10.39**.
 
 The bootstrap uses the native HUB package format but replaces only three Control files. It preserves HUB/Agent files, their private manifest and the installed Agent version. Existing downgrade checks remain enabled. The former Control 0.9.78.1 bootstrap is older than HUB 0.9.79.1/0.9.80 and is not the package to install on those versions. See [the corrected Control installation instructions](releases/FELICE_CONTROL_v0_9_80_1_NOTES.md).
 
@@ -31,5 +31,5 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **FINANCE:** The **0.6.6.2** CSRF payment-window fix has a corrected strict source-hash package for the **LF line-ending variant** of the existing `modules/payment/actions/form.php` and `submit.php`. The previous package expected CRLF from a source ZIP; the server has not yet been individually hashed. This is a safe, exact-hash compatibility attempt, not a bypass: if either deployed file differs, the installer refuses to overwrite it. **No code changes** relative to the original 0.6.6.2; only two preinstall SHA-256 values in `felice-control.json` changed. The other three manifest entries and protections are identical. Package: [LF compatibility TAR.GZ](releases/FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_LF_COMPAT.tar.gz). [Release notes](releases/FELICE_FINANCE_v0_6_6_2_LF_COMPAT_NOTES.md) · [Checks](releases/FELICE_FINANCE_v0_6_6_2_LF_COMPAT_CHECKS.json). Source version remains 0.6.6.1 and schema 23; no payment retry or auto-payout is added. Recheck a fresh package in CONTROL before manual install. Production behavior is still unverified.
 
-**Catalog:** 0.10.38 restores lost native revision invoice lines from a prepared inventory without recounting items or touching native storage locations (27/247), weights (27/717) or stock. The new **«Вернуть в начало»** action accepts the original fully emptied, unposted revision or another empty, unposted revision. It uses saved deltas and unit costs, blocks already posted or partly linked documents, and updates revision-line references in one transaction. Targets exact Catalog 0.10.37 with before-file SHA-256 checks; existing revision PHP action V7 remains unchanged. See [release notes](releases/FELICE_CATALOG_v0_10_38_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_38_CHECKS.json).
+**Catalog 0.10.39** adds «Выбрать изображение» to category and subcategory menus. It previews the current attachment, compares it with a local selection and saves only on confirmation. The existing CRM attachment storage and site sync fields are preserved. The update requires 0.10.38. See [release notes](releases/FELICE_CATALOG_v0_10_39_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_39_CHECKS.json).
 
