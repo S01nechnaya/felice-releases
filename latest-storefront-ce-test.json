@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_0_TEST.ocmod.zip",
-      "sha256": "afae2696d76a6e59e5333ef83ca687b85260c4c79f0932a1b50e23b5336cf1a6",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_1_TEST.ocmod.zip",
+      "sha256": "3aa1845024a302fe851ac29acade5b484ecb2336d59f4241648eebdb60b8580a",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Самостоятельное оформление FELICE Light для OpenCart Club Edition 3 на test.felice.ru. Вариант Б, отдельное объявление, адаптивные баннеры, каталог, Журнал ПРО и калькулятор HPL. Обновляются только файлы витрины."
+      "notes": "Добавлено наличие по складам Юг и Радуга из Felice Integration TEST. Исправлен перенос заголовков на экранах 320 пикселей. После обновления с 0.3.0 один раз сохраните настройки витрины для подключения остатков."
     }
   ]
 }
