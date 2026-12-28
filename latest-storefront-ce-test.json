@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_6_TEST.ocmod.zip",
-      "sha256": "23f560484e246096f5a002598ad1783790e002b273ec8f8577556dd8b98b1ae4",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_7_TEST.ocmod.zip",
+      "sha256": "82e62887be1d4a12256cea7af4dc957e5508d798254a4d7063efdb2f3cb6c386",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Каталог с изображениями, телефоны филиалов, отдельные цены на услуги. Загрузите закрытый ZIP с прайсами и фото. Для перехода по логотипу в конструкторе отдельно обновите LITE до 1.1.1."
+      "notes": "Карточки товаров, характеристики из каталога, меню и Журнал ПРО. Для пяти статей загрузите FELICE_Content_37.zip в разделе «Журнал ПРО и акции»."
     }
   ]
 }
