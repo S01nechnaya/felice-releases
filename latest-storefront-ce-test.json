@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_4_TEST.ocmod.zip",
-      "sha256": "9f75ef282a57b4ee73ead61e9789f1e953fea3d02189b8531b3ff5440631e667",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_5_TEST.ocmod.zip",
+      "sha256": "7ecc7f1180a1d699a189a045b30254b6eea87bf911495dfe7663eb7ae66e93f9",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Отдельная кнопка «Конструктор LITE · Проверить» в центре GitHub TEST. После установки обновите страницу и выберите конструктор. Для него предусмотрен отдельный откат."
+      "notes": "Автопрокрутка баннеров, направляющие AKS, два прайса по группе клиента. Для цен отдельно установите закрытый пакет Felice Integration 3.1.5 TEST и сохраните настройки."
     }
   ]
 }
