@@ -1,0 +1,17 @@
+{
+  "schema": "felice.site.feed.v1",
+  "releases": [
+    {
+      "component": "felice_constructor_lite",
+      "name": "Конструктор LITE TEST",
+      "version": "1.1.0",
+      "package_schema": "felice.site.package.v1",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Constructor_LITE_1_1_0_TEST.ocmod.zip",
+      "sha256": "e9bc969a1b4d9781b076f8e33e0e8ed0c8ee03624d1a333a61934a3d77ed6370",
+      "min_opencart": "3.0.3.8",
+      "max_opencart_exclusive": "4.0.0.0",
+      "min_php": "7.3.0",
+      "notes": "LITE TEST 1.1. Фирменный логотип Феличе ПРО, оформление нового сайта и мобильный интерфейс. Только эскиз. Обновляется catalog/view/javascript/felice_lite_test1/index.html."
+    }
+  ]
+}

@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_3_TEST.ocmod.zip",
-      "sha256": "784ddc1c54e7673a67b00d77c9e58b573d297ba907bba8b067a853c5fac6460a",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_4_TEST.ocmod.zip",
+      "sha256": "9f75ef282a57b4ee73ead61e9789f1e953fea3d02189b8531b3ff5440631e667",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Центр обновлений теперь находится в разделе «Дополнения → Установка дополнений», рядом с загрузкой ZIP. Восстановлены баннеры, фотокарточки и порядок блоков варианта Б. Исправлены иллюстрации петель и компакт-плит HPL. Наполнение и цены сохранены."
+      "notes": "Отдельная кнопка «Конструктор LITE · Проверить» в центре GitHub TEST. После установки обновите страницу и выберите конструктор. Для него предусмотрен отдельный откат."
     }
   ]
 }
