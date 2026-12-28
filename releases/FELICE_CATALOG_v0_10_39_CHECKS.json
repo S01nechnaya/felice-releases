@@ -1,0 +1,43 @@
+{
+  "version": "0.10.39",
+  "base_release": "0.10.38",
+  "feature": "Choose category and subcategory images from the folder context menu. Show existing image first and keep native CRM attachment storage.",
+  "schema_change": false,
+  "new_tables": false,
+  "revision_action_change": false,
+  "site_sync_protocol_change": false,
+  "production_tested": false,
+  "tests": {
+    "php": "8.4.27, 22 PHP files linted",
+    "database": "MariaDB 11.8.9, synthetic records",
+    "crm": "Rukovoditel 3.7.3 native classes and attachment download action, test session, simulated optional external storage queue",
+    "backend_checks_passed": 71,
+    "backend_cases": [
+      "Original and absent images, replacement, independent parent/child IDs, alternate field, site sync and native resize",
+      "Rights, record visibility, CSRF, file type and size, truncated upload",
+      "Concurrent writes, version conflict, SQL rollback, native filename settings, external queue adapter and cleanup on early termination"
+    ],
+    "ui": "Chromium, jQuery 3.7.0 and 3.6.1, mocked API. Right-click, ellipsis, old/new preview, cancellation, stale requests, error and touch checks passed.",
+    "browser_roundtrip": "Chromium with PHP upload, native file handling, MariaDB and CRM download. Both levels passed. Unrelated UI services simulated.",
+    "update_package": "Control 0.9.80.1 on a disposable copy. All 14 checks passed. Verified base, integrity, changed-file rejection, installation, repeat and rollback. Installed tree matched all 45 full ZIP entries. Rollback restored all 43 original files."
+  },
+  "files": [
+    "includes/catalog.php",
+    "modules/catalog/actions/api.php",
+    "modules/catalog/actions/setup.php",
+    "modules/catalog/views/index.php",
+    "modules/catalog/views/setup.php",
+    "README_GROUP_IMAGES_0.10.39.txt",
+    "VERIFY_0.10.39.json"
+  ],
+  "artifacts": {
+    "FELICE_CATALOG_v0_10_39_GROUP_IMAGES.tar.gz": {
+      "sha256": "56130e6a26c52ee01df815bba3f4fed81a3f8dc7c6089f58a3f817e17669759c",
+      "size": 130799
+    },
+    "FELICE_CATALOG_v0_10_39_GROUP_IMAGES_FULL.zip": {
+      "sha256": "a5d4a861a410a8e0bc2b9291ffaa25926bc8f7846b38c1c8f2afdb83002f23a4",
+      "size": 319908
+    }
+  }
+}
