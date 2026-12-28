@@ -4,14 +4,14 @@
     {
       "component": "felice_constructor_lite",
       "name": "Конструктор LITE TEST",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Constructor_LITE_1_1_1_TEST.ocmod.zip",
-      "sha256": "25c5c398e4af600e3c3c4a5b7d9aab284c6100891068f3d9b949ebb9d7a09993",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Constructor_LITE_1_2_0_TEST.ocmod.zip",
+      "sha256": "8ab2733b70fe670b23cea9f9c19fee811784aa58486c4e7925a5d4ba393509e3",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Логотип «Феличе ПРО» в конструкторе теперь открывает главную страницу магазина. Перед выходом сохраните нужный эскиз в файл."
+      "notes": "Новый шкаф в цвете «Шалфей». При движении ящиков корпус остаётся на месте. Логотип ведёт на главную. Сохраните эскиз перед обновлением."
     }
   ]
 }
