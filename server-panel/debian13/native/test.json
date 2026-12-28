@@ -1,0 +1,11 @@
+{
+  "payload": {
+    "binary_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/server-panel/debian13/native/bin/felice-panel-0.23.0-pilot-linux-amd64",
+    "channel": "test",
+    "notes": "Debian 13 amd64, Test. Чистая установка. Штатные Nginx и PHP 8.4 FPM, независимый шлюз и ручное управление доменами. Модули хостинга и переноса 0.2.0. Для старых установок сохранён отдельный канал. Не переключайте трафик до проверки маршрутов и сертификатов.",
+    "sha256": "12da4e9a758b403a7f4f27a45ff1cc687fc30c5cc810bfe19c7b76255e76a83d",
+    "version": "0.23.0-pilot"
+  },
+  "schema": "felice-panel-release/v1",
+  "signature": "MZ595+zqkCUSTU1R3dwOzOykOZfc46h5gRuJWQIyTcndDOmN8C/bjMuoiz1Ko6N3cppar//rV7kSGq8TXCisDA=="
+}
