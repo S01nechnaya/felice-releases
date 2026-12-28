@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_7_TEST.ocmod.zip",
-      "sha256": "82e62887be1d4a12256cea7af4dc957e5508d798254a4d7063efdb2f3cb6c386",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_8_TEST.ocmod.zip",
+      "sha256": "09d72c8ebc59c6e4b407b0cefd93d95887552f20de652e1ddce05f06c68cd69e",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Карточки товаров, характеристики из каталога, меню и Журнал ПРО. Для пяти статей загрузите FELICE_Content_37.zip в разделе «Журнал ПРО и акции»."
+      "notes": "Закреплены меню и увеличенный логотип. Добавлены «О компании», ссылки на товары и пересчёт HPL после входа. Убрана статья о списке деталей. Управление статьями в Журнале ПРО. Обмен с CRM остаётся розничным."
     }
   ]
 }
