@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_1_TEST.ocmod.zip",
-      "sha256": "3aa1845024a302fe851ac29acade5b484ecb2336d59f4241648eebdb60b8580a",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_2_TEST.ocmod.zip",
+      "sha256": "2c436ba9d2ef39e023e45652a760a27d65c97cb8792d0488ec0e28ec5dca9cee",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Добавлено наличие по складам Юг и Радуга из Felice Integration TEST. Исправлен перенос заголовков на экранах 320 пикселей. После обновления с 0.3.0 один раз сохраните настройки витрины для подключения остатков."
+      "notes": "В меню добавлены «FELICE · Обновления» и раздел наполнения. На главной — оригинал петли FGV Omnia L 105°, образцы HPL 12 мм с чёрным торцом без кромки, товары из вашего каталога. Прайс и 3 публикации можно подключить отдельно после установки."
     }
   ]
 }
