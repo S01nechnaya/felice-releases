@@ -1,0 +1,17 @@
+{
+  "schema": "felice.site.feed.v1",
+  "releases": [
+    {
+      "component": "felice_storefront",
+      "name": "FELICE Витрина · TEST",
+      "version": "0.2.0",
+      "package_schema": "felice.site.package.v1",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Storefront_0_2_0_TEST.ocmod.zip",
+      "sha256": "2d5f7ff6b621cc97d534cd45add909d349dbf7e19a95637556ee3091d9cd562f",
+      "min_opencart": "3.0.3.8",
+      "max_opencart_exclusive": "4.0.0.0",
+      "min_php": "7.3.0",
+      "notes": "Главная страница, вариант Б. Баннеры Prostore на всю ширину, отдельная строка объявлений, сервисы, каталог и Журнал ПРО. Обновления из отдельной ветки GitHub для test.felice.ru."
+    }
+  ]
+}
