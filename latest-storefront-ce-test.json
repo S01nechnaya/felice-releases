@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.10",
+      "version": "0.3.11",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_10_TEST.ocmod.zip",
-      "sha256": "44395a8c299adbdcc1e2606126ddb7a82cc610f6ffaae717b49a9dd54d4a1bec",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_11_TEST.ocmod.zip",
+      "sha256": "779c3fc19a98ce48279c6e730a5f17d193507885ad35285a425e378759108d62",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Два филиала в контактах, иконки для копирования названия и кода по отдельности. Убрана подпись с приглашением к входу под ценой товара. Вход в калькуляторе переименован. После установки загрузите FELICE_Content_310.zip в «Журнал ПРО и акции» для пяти статей. Ранее изменённые тексты сохраняются."
+      "notes": "При установке будут опубликованы пять статей с четырьмя фото FGV в OpenCart без ручной загрузки ZIP. Нужны права изменения статей. Ручные правки сохраняются. Откат файлов сохраняет статьи. Новые описания и интерактивные схемы товаров, разборный шкаф на главной. Цены, остатки и обмен CRM без изменений."
     }
   ]
 }
