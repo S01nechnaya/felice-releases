@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_2_TEST.ocmod.zip",
-      "sha256": "c7d78039b76ee96af5a13bec8b64ad6002d7bbf9dea9525ec0c263e1242f2ef7",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_3_TEST.ocmod.zip",
+      "sha256": "e7818b3e03a5d1a2056e2536fac0082b8ada37e2d973872fd68a5fe43d0e2b02",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Убраны ошибочная иллюстрация и подпись о фрезеровании, а также дополнительный логотип в конце статей. Тексты, отредактированные вручную, сохраняются."
+      "notes": "Одна кнопка «Обновить всё» для витрины и установленных сервисов. Предыдущие версии и ручные действия доступны в разделе «По отдельности и откат». Обмен с CRM остаётся отдельным."
     }
   ]
 }
