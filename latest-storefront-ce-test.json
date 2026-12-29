@@ -3,15 +3,15 @@
   "releases": [
     {
       "component": "felice_storefront",
-      "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.13",
+      "name": "FELICE · Витрина и Журнал ПРО TEST",
+      "version": "0.4.0",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_13_TEST.ocmod.zip",
-      "sha256": "333f564dc8236f901264e6a361e880f8482960c2f3129eb67e0e344af2859e24",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_0_TEST.ocmod.zip",
+      "sha256": "5568074ceed124b909b00cd99584d82729f8e247c0f541ec463474f4811dad79",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Можно установить сразу с 0.3.11. Общая шапка для LITE, выбор материала в калькуляторах. Витрина использует фото категории OpenCart. Отдельная проверка дополнений и удаление старого модуля фото с резервной копией. Фотографии и прайсы сохраняются. Авторские статьи входят в пакет. Для второй части обновите LITE до 1.3.2."
+      "notes": "Оформление, карточки товаров и Журнал ПРО. После обновления установите «Сервисы производства» из соседнего канала. Затем восстановите Integration 3.1.4 TEST из закрытого пакета и запустите проверку дополнений."
     }
   ]
 }
