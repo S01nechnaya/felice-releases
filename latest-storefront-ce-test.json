@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_8_TEST.ocmod.zip",
-      "sha256": "09d72c8ebc59c6e4b407b0cefd93d95887552f20de652e1ddce05f06c68cd69e",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_9_TEST.ocmod.zip",
+      "sha256": "b9be86182007e2157170991e7dafdbb575ef586b5213f15defbfb67855bd0136",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Закреплены меню и увеличенный логотип. Добавлены «О компании», ссылки на товары и пересчёт HPL после входа. Убрана статья о списке деталей. Управление статьями в Журнале ПРО. Обмен с CRM остаётся розничным."
+      "notes": "Крупный логотип и закреплённое меню. Карточка с кодом и копированием, фото, остатками, характеристиками, отзывами и быстрым переходом к оформлению. Настройки главной и меню, проверка товаров, редактор Журнала ПРО с галереей. Новый стиль HPL с прежними расчётами. Для восстановления из CRM нужен отдельный пакет Felice Integration 3.1.6 TEST."
     }
   ]
 }
