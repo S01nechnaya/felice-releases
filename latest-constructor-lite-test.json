@@ -4,14 +4,14 @@
     {
       "component": "felice_constructor_lite",
       "name": "Конструктор LITE TEST",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Constructor_LITE_1_2_0_TEST.ocmod.zip",
-      "sha256": "8ab2733b70fe670b23cea9f9c19fee811784aa58486c4e7925a5d4ba393509e3",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Constructor_LITE_1_3_0_TEST.ocmod.zip",
+      "sha256": "1d925fc37993db3d042555271d4a06d5384a39a27cc6be04f06d3e8846c2a961",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Новый шкаф в цвете «Шалфей». При движении ящиков корпус остаётся на месте. Логотип ведёт на главную. Сохраните эскиз перед обновлением."
+      "notes": "Выбор товаров по категориям и поиску, ручки-профили, прямой внутренний фасад и выравнивание наружного. Предварительное КП в PDF с ценой рассчитанных позиций вместо JSON. Завершите работу с эскизом до обновления."
     }
   ]
 }
