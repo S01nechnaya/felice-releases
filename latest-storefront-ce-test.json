@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_1_TEST.ocmod.zip",
-      "sha256": "9e1fae688b5853ab14fd0d2d0a0a05d92308e00a0bf985e59548d2dc96569ad2",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_2_TEST.ocmod.zip",
+      "sha256": "c7d78039b76ee96af5a13bec8b64ad6002d7bbf9dea9525ec0c263e1242f2ef7",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Только фотографии из CRM в каталоге. Установите Сервисы 0.4.1 и закрытый пакет Integration 3.1.4 TEST R2. Затем в «Проверке дополнений» удалите все 66 встроенных обложек и остатки старых модулей. Полное удаление модуля — отдельное действие."
+      "notes": "Убраны ошибочная иллюстрация и подпись о фрезеровании, а также дополнительный логотип в конце статей. Тексты, отредактированные вручную, сохраняются."
     }
   ]
 }

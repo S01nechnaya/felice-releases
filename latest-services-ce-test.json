@@ -4,14 +4,14 @@
     {
       "component": "felice_services",
       "name": "FELICE · Сервисы производства TEST",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_1_TEST.ocmod.zip",
-      "sha256": "69b16b5aedb4cf07355583cd5e4e24ee68a8e7ac3f6ccb8f2d3703f92e6846e0",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_2_TEST.ocmod.zip",
+      "sha256": "77847864b44a211879ffe59ee31afeaeb8b8660991a676b5b4dd28caa2bbb8f0",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Убраны демонстрационные товары, цены и фото LITE. Для расчёта используется каталог OpenCart. Перед установкой завершите работу в конструкторе. Добавлено полное удаление модуля с подтверждением."
+      "notes": "МДФ и ПЭТ. Выбор кромки из каталога, фильтр толщины, подбор с технологом и отдельный шаг расчёта. Номер Малой Гражданской в HPL. Сохраните открытые расчёты перед обновлением."
     }
   ]
 }
