@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.9",
+      "version": "0.3.10",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_9_TEST.ocmod.zip",
-      "sha256": "b9be86182007e2157170991e7dafdbb575ef586b5213f15defbfb67855bd0136",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_10_TEST.ocmod.zip",
+      "sha256": "44395a8c299adbdcc1e2606126ddb7a82cc610f6ffaae717b49a9dd54d4a1bec",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Крупный логотип и закреплённое меню. Карточка с кодом и копированием, фото, остатками, характеристиками, отзывами и быстрым переходом к оформлению. Настройки главной и меню, проверка товаров, редактор Журнала ПРО с галереей. Новый стиль HPL с прежними расчётами. Для восстановления из CRM нужен отдельный пакет Felice Integration 3.1.6 TEST."
+      "notes": "Два филиала в контактах, иконки для копирования названия и кода по отдельности. Убрана подпись с приглашением к входу под ценой товара. Вход в калькуляторе переименован. После установки загрузите FELICE_Content_310.zip в «Журнал ПРО и акции» для пяти статей. Ранее изменённые тексты сохраняются."
     }
   ]
 }
