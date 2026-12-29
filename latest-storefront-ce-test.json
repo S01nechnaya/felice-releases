@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE Light · Club Edition TEST",
-      "version": "0.3.11",
+      "version": "0.3.12",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_11_TEST.ocmod.zip",
-      "sha256": "779c3fc19a98ce48279c6e730a5f17d193507885ad35285a425e378759108d62",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_3_12_TEST.ocmod.zip",
+      "sha256": "c2e07426f0ad834cc4f5de9fe11ab98e11c94dea218cd1bf5137a99ee04a75e3",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "При установке будут опубликованы пять статей с четырьмя фото FGV в OpenCart без ручной загрузки ZIP. Нужны права изменения статей. Ручные правки сохраняются. Откат файлов сохраняет статьи. Новые описания и интерактивные схемы товаров, разборный шкаф на главной. Цены, остатки и обмен CRM без изменений."
+      "notes": "Баннеры, популярные категории, конструктор. Единая страница филиалов и контактов. Авторские тексты о ФЕЛИЧЕ и FGV из Word. Ручные правки защищены. Список деталей и расчёт кромки для МДФ и ПЭТ. Установите перед обновлением LITE 1.3.1. Откат файлов сохраняет статьи."
     }
   ]
 }
