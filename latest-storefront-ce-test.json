@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.8",
+      "version": "0.4.9",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_8_TEST.ocmod.zip",
-      "sha256": "7b34d1b4add0df840ff0e0452dd5b0f0261f8e561323382900abda3532d0934a",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_9_TEST.ocmod.zip",
+      "sha256": "66d5e3fdd445c92bac132de34f4ca0f7f3685566cb1a24f2d00ae8c030c639b7",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Шесть популярных категорий в один ряд, фото шкафа с интерактивной схемой по нажатию и компактный Журнал ПРО на главной."
+      "notes": "Кнопка «Откатить обновление» рядом с «Обновить всё». До подтверждения видны модули и версии. Для возврата используется локальная резервная копия."
     }
   ]
 }
