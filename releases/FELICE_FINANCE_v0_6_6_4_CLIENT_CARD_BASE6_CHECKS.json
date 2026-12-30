@@ -1,0 +1,65 @@
+{
+  "module": "finance",
+  "release": "0.6.6.4",
+  "base_release": "0.6.6.3",
+  "schema_version": 23,
+  "package": {
+    "schema": "felice.control.feed.v1",
+    "module": "finance",
+    "release": "0.6.6.4",
+    "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_4_CLIENT_CARD_BASE6_LF.tar.gz",
+    "sha256": "f819e2f2b1c8b301c2fdc19207c2179019be4a12eec3cb6a1e4e3d939113a1b5"
+  },
+  "files": {
+    "felice_finance/classes/client_card_batch.php": {
+      "sha256": "fe7617aa87976c93709b337b63a807385e92447b34d957fd63f29bdd982374bd",
+      "size": 9617,
+      "before_sha256": null
+    },
+    "felice_finance/classes/legacy_core.php": {
+      "sha256": "e70ee50b3e9795c2dded94273ceb924ed62e86981d49f7d8af45251ce2296927",
+      "size": 115409,
+      "before_sha256": "9d5ee4ebc5556ca96919613321827da4baa691935ae8c8ea72249746a669912f"
+    },
+    "felice_finance/classes/ledger.php": {
+      "sha256": "d80558f857a513e63990df4e9fe81d17ae65e6375c399329e1a0907a4315eeba",
+      "size": 36460,
+      "before_sha256": "393e945dad55fdb32ffadee86f126b34226688ca398dc6b072648aa98e156dfc"
+    },
+    "felice_finance/classes/counterparties.php": {
+      "sha256": "6ad9dcd0fd96c38e9c1662a5474091f9064c46ce7650a6e1d53a639b379356fa",
+      "size": 14112,
+      "before_sha256": "6682dd7a5967e8f26a8c8a9d74ea180aa9f740c34bc74a0f8c7773905d2e7bc7"
+    },
+    "felice_finance/classes/client_panel.php": {
+      "sha256": "5e6cbf7a6098092cf66e19069cbe5ba516ee9a3784fc190942cde2747e29aba1",
+      "size": 31723,
+      "before_sha256": "a2fb938f947292336e2f6bdc2913363ea9ed2b95fa6bc76ff43f8ed0156d126e"
+    },
+    "felice_finance/modules/client_panel/views/card.php": {
+      "sha256": "8decd913fd3505922941997eb9a25b476c7e3330605f1e657974a583cc1c6faf",
+      "size": 9923,
+      "before_sha256": "1c6ace72631b5a0a0cbd81c3ca46a9cb75d3bc40fd4c4afc8c593ab74434228b"
+    },
+    "felice_finance/modules/client_panel/actions/card.php": {
+      "sha256": "9df0e2dc31da184669cb65e0c6245f6ad7ae42406cd6656aa275475f7780b3d5",
+      "size": 2127,
+      "before_sha256": "4a37ecfdf3d9b0f173ac63773837b49d5e1be47724c7d491a8db9b4e1004cc16"
+    },
+    "felice_finance/includes/layout_bottom.php": {
+      "sha256": "dab58d13d86c0c602c54e8024eda216c772a08b14c35f7651b4d2a49f0b8b725",
+      "size": 106030,
+      "before_sha256": "d32305b7badf8c48173cb8907095954344129c4177f7554757dc312f42732da8"
+    },
+    "felice_finance/module_manifest.json": {
+      "sha256": "2c6f6bda6505d1f85a1484fb6d7e67ecd4f95d18314034aa05b4266212cfae68",
+      "size": 10499,
+      "before_sha256": "a9755e51d4a8c9e3fe79eeac13eb557ac4656aa62d4511990ce259093aa15581"
+    },
+    "felice_finance/application_top.php": {
+      "sha256": "5ad8f0a927db56f4bedb1e79606555f729ecf19eae1e1f0f9a48c6a516713c27",
+      "size": 3741,
+      "before_sha256": "b142350f92f09bd588d9275ee5d22a716fb8a3ac8732fcdb2116cd2e37746d52"
+    }
+  }
+}
