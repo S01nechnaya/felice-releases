@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_5_TEST.ocmod.zip",
-      "sha256": "a49c49b9b809917ee818c972036ef3470713c09f73772715bfb180afcc2ef3be",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_6_TEST.ocmod.zip",
+      "sha256": "81ae367062cef596b7360d2b454ee2552af735e1d204fba58ad03bd2416341df",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Интерактивная кухня на главной, советы для пяти категорий и карточек. Из карточки можно перейти к расчёту. Памятки Журнала ПРО помогают собрать замеры и подготовить вопрос."
+      "notes": "В кухне и на острове можно менять декоры и открывать товары. В карточках добавлены примерка, лупа, подбор кромки и петель и демонстрации фурнитуры. На страницах появляются чертежи. Из Журнала ПРО размеры передаются в HPL."
     }
   ]
 }
