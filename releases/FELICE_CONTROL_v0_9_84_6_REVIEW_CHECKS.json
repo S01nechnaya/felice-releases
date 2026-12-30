@@ -1,0 +1,30 @@
+{
+  "archive": "FELICE_CONTROL_v0_9_84_6_REVIEW.tar.gz",
+  "sha256": "c39e59ed510ee8f10f9232b97c7c926cbcefa1a63e3b2ee3c4e93b24838ee734",
+  "control_from": "0.9.84.5",
+  "manifest": {
+    "schema": "felice.update.v1",
+    "release": "0.9.84.6",
+    "base_release": "0.9.84",
+    "component": "control",
+    "requires_agent_restart": false,
+    "description": "Control 0.9.84.5 to 0.9.84.6. Review local files for Finance, Mail and Catalog with explicit approval and verified backups. Retain the self-update button and the dedicated procurement flow.",
+    "files": {
+      "felice_hub/classes/control_v0975.php": {
+        "size": 75404,
+        "sha256": "522fd4b9f49eb2f319e842a08ca1d1f7693ecf94dd12560d81f4055aa962e330",
+        "before_sha256": "84258b954259b0c3d02f8b5fa872d4af492920587278d471624c943b847e7605"
+      },
+      "felice_hub/modules/control_center/actions/index.php": {
+        "size": 15898,
+        "sha256": "cb371043b0d09a2380fb76b8a39052c9d44e991652aa2c62d35b137a6351b0c0",
+        "before_sha256": "1fb9b83e00dc43f3b6d3ee1e53ad1e6afee51bc705b50cbebbdb2fb4909f0847"
+      },
+      "felice_hub/modules/control_center/views/index.php": {
+        "size": 18807,
+        "sha256": "e74c9cf0f07fa48c169e2f5bbde1d9b5f695ddcef507bd167b5c71b461e5b1f2",
+        "before_sha256": "108022b373fd75545ff45cebe3fe4c116e9d84ae65d5e17fb77ae800abc3d279"
+      }
+    }
+  }
+}
