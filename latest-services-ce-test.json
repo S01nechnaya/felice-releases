@@ -4,14 +4,14 @@
     {
       "component": "felice_services",
       "name": "FELICE · Сервисы производства TEST",
-      "version": "0.4.6",
+      "version": "0.4.8",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_6_TEST.ocmod.zip",
-      "sha256": "fafff6b7da1cc6f12ffc36d4cf25af4fbdbae06f1caf8caad7f1b1cfe62f7840",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_8_TEST.ocmod.zip",
+      "sha256": "04902e9c4864bd9b614b2c41618e7613c2ac5c313bc2a9f5a04d50a900958ccc",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Калькулятор HPL открывается с размерами из статьи. Если в браузере уже есть другой расчёт, можно выбрать, какой продолжить."
+      "notes": "Упрощены расчёты МДФ, ПЭТ и HPL. На панели деталей оставлена вставка из Excel. Выбор ленты появляется при отметке сторон. Расчёт стоимости и печать КП сохранены."
     }
   ]
 }

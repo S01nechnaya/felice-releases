@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.7",
+      "version": "0.4.8",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_7_TEST.ocmod.zip",
-      "sha256": "0fecefe41e3078a11e8e916d3f2c5812fc66f2d786de68b2edb3acad6d8348f3",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_8_TEST.ocmod.zip",
+      "sha256": "7b34d1b4add0df840ff0e0452dd5b0f0261f8e561323382900abda3532d0934a",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "ВЕСЬ КАТАЛОГ открывается из первой строки меню. На главной две компактные карточки. В Онлайн-сервисах появился подбор материалов из каталога с примеркой на кухне с островом и показом работы петель и направляющих. Увеличены фоновые чертежи."
+      "notes": "Шесть популярных категорий в один ряд, фото шкафа с интерактивной схемой по нажатию и компактный Журнал ПРО на главной."
     }
   ]
 }
