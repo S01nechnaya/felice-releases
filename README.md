@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.3 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.4 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.40 for 0.10.39 |
 
@@ -29,7 +29,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** Version **0.6.6.3** updates **0.6.6.2** on schema 23. Sales, profit and margin include the signed order rounding adjustment. Administrators can recalculate historical figures in Diagnostics. The main and legacy feeds use the LF package. The alternate CRLF package checks a different source build and installs the same code. [Release notes](releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_NOTES.md) · [Checks](releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_CHECKS.json).
+**FINANCE** version **0.6.6.4** updates **0.6.6.3** on schema 23. The client card reads orders in batches and keeps totals across all pages. The main and legacy feeds use the LF package. The alternate CRLF package checks a different source build and installs the same code. [Release notes](releases/FELICE_FINANCE_v0_6_6_4_CLIENT_CARD_NOTES.md) · [Checks](releases/FELICE_FINANCE_v0_6_6_4_CLIENT_CARD_CHECKS.json).
 
 **Catalog 0.10.40** fixes stalled image previews under «Выбрать изображение» for categories and subcategories. The authenticated preview uses native CRM storage and supports encrypted and legacy file names. A retry preserves the selected replacement. The update requires 0.10.39. See [release notes](releases/FELICE_CATALOG_v0_10_40_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_40_CHECKS.json).
 

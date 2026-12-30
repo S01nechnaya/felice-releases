@@ -1,7 +1,7 @@
 {
   "schema": "felice.control.feed.v1",
   "module": "finance",
-  "release": "0.6.6.3",
-  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_LF.tar.gz",
-  "sha256": "476e5706695d4649c27bd75b87aedba31b9162712e5d0e3430bff64ddfe175c0"
+  "release": "0.6.6.4",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_4_CLIENT_CARD_LF.tar.gz",
+  "sha256": "67f3a63ed1440cc5c1e84a5be45a934f8b2732af17a2551df2f92b61515a03c5"
 }

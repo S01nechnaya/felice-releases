@@ -1,0 +1,7 @@
+{
+  "schema": "felice.control.feed.v1",
+  "module": "finance",
+  "release": "0.6.6.4",
+  "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_4_CLIENT_CARD_CRLF.tar.gz",
+  "sha256": "4ced2e38a359628717e233fe1a82c677a24519a6ebfc2f32fa78927fc5c95f80"
+}
