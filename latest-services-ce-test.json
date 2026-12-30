@@ -4,14 +4,14 @@
     {
       "component": "felice_services",
       "name": "FELICE · Сервисы производства TEST",
-      "version": "0.4.4",
+      "version": "0.4.5",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_4_TEST.ocmod.zip",
-      "sha256": "fa25ec2bd342f971461fc15b5d63d06168029d34eae416b3f1da6b97d490f227",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_5_TEST.ocmod.zip",
+      "sha256": "e3a8a6dc4e0322c164b10b2facba0ac83f248c40ed68edeffa53b70d66f388ab",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Расчёт деталей МДФ и ПЭТ. Плиты по раскладке, кромка в целых метрах, распил и нанесение по прайсу. Кнопка «Все стороны» и печать КП."
+      "notes": "Возвращён список плит МДФ и ПЭТ. Формат считывается из карточки. Для 12 подтверждённых позиций MOONLIGHT предусмотрен размер 2800 × 2070 × 16 мм, если данные ещё не поступили."
     }
   ]
 }
