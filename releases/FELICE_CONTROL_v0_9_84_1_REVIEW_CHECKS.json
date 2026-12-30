@@ -1,0 +1,26 @@
+{
+  "archive": "FELICE_CONTROL_v0_9_84_1_REVIEW.tar.gz",
+  "sha256": "2e0f22c6d4ff5b0f8b3f6eb82d147543af5ed7d93d511816c97cff0f280e2615",
+  "manifest": {
+    "schema": "felice.update.v1",
+    "release": "0.9.84.1",
+    "base_release": "0.9.80.1",
+    "component": "control",
+    "requires_agent_restart": false,
+    "description": "Admin review of local changes for Finance, Mail and Catalog with source snapshots, verified backups and rollback. Control-only package. Preserves the HUB and Agent versions.",
+    "files": {
+      "felice_hub/classes/control_v0975.php": {
+        "size": 35038,
+        "sha256": "850ed838a1bd324f003aac79269bfa452940756ec2ea79f10cdf10adb7e8ff0e"
+      },
+      "felice_hub/modules/control_center/actions/index.php": {
+        "size": 9999,
+        "sha256": "dea3ed8a25223c3c70d5dbcbe9cc002a78525b901f0bfd6319007b5fe614f44b"
+      },
+      "felice_hub/modules/control_center/views/index.php": {
+        "size": 12594,
+        "sha256": "76f39851d90015f752688c8b00454bfe8163c0b6debf94e12dcf24d1c9ebc4dc"
+      }
+    }
+  }
+}
