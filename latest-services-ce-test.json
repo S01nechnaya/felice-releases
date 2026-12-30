@@ -4,14 +4,14 @@
     {
       "component": "felice_services",
       "name": "FELICE · Сервисы производства TEST",
-      "version": "0.4.2",
+      "version": "0.4.4",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_2_TEST.ocmod.zip",
-      "sha256": "77847864b44a211879ffe59ee31afeaeb8b8660991a676b5b4dd28caa2bbb8f0",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Services_CE_0_4_4_TEST.ocmod.zip",
+      "sha256": "fa25ec2bd342f971461fc15b5d63d06168029d34eae416b3f1da6b97d490f227",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "МДФ и ПЭТ. Выбор кромки из каталога, фильтр толщины, подбор с технологом и отдельный шаг расчёта. Номер Малой Гражданской в HPL. Сохраните открытые расчёты перед обновлением."
+      "notes": "Расчёт деталей МДФ и ПЭТ. Плиты по раскладке, кромка в целых метрах, распил и нанесение по прайсу. Кнопка «Все стороны» и печать КП."
     }
   ]
 }

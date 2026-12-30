@@ -4,14 +4,14 @@
     {
       "component": "felice_storefront",
       "name": "FELICE · Витрина и Журнал ПРО TEST",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "package_schema": "felice.site.package.v1",
-      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_3_TEST.ocmod.zip",
-      "sha256": "e7818b3e03a5d1a2056e2536fac0082b8ada37e2d973872fd68a5fe43d0e2b02",
+      "package_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/storefront-test/releases/FELICE_Light_CE_0_4_4_TEST.ocmod.zip",
+      "sha256": "b38247cc798ff71af396313095a27352acff53a634419cbbdbeabbdadbb95411",
       "min_opencart": "3.0.3.8",
       "max_opencart_exclusive": "4.0.0.0",
       "min_php": "7.3.0",
-      "notes": "Одна кнопка «Обновить всё» для витрины и установленных сервисов. Предыдущие версии и ручные действия доступны в разделе «По отдельности и откат». Обмен с CRM остаётся отдельным."
+      "notes": "Журнал ПРО. Обновлены три разбора и новость о филиалах, добавлены интерактивная схема и списки замеров. Авторские тексты и ручные правки сохранены."
     }
   ]
 }
