@@ -1,0 +1,66 @@
+{
+  "module": "finance",
+  "release": "0.6.6.3",
+  "base_release": "0.6.6.2",
+  "schema_version": 23,
+  "packages": {
+    "LF": {
+      "schema": "felice.control.feed.v1",
+      "module": "finance",
+      "release": "0.6.6.3",
+      "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_LF.tar.gz",
+      "sha256": "476e5706695d4649c27bd75b87aedba31b9162712e5d0e3430bff64ddfe175c0"
+    },
+    "CRLF": {
+      "schema": "felice.control.feed.v1",
+      "module": "finance",
+      "release": "0.6.6.3",
+      "download_url": "https://raw.githubusercontent.com/S01nechnaya/felice-releases/main/releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_CRLF.tar.gz",
+      "sha256": "8ac05fbaeaeafa76e5de02f531655a3f6915a549d818572f97ef0de440807c87"
+    }
+  },
+  "files": {
+    "felice_finance/application_top.php": {
+      "old_sha256": "0a293948b47c70f908629984f868a3f79f348318f901ccc38e649f3f78e76af9",
+      "old_lf_sha256": "0a293948b47c70f908629984f868a3f79f348318f901ccc38e649f3f78e76af9",
+      "new_sha256": "b142350f92f09bd588d9275ee5d22a716fb8a3ac8732fcdb2116cd2e37746d52",
+      "size": 3684
+    },
+    "felice_finance/classes/profit_rounding_batch.php": {
+      "old_sha256": null,
+      "old_lf_sha256": null,
+      "new_sha256": "3a82f7da263d7d65a1f5103960ba649debab3e8ea41eeb5575aef613fdffd699",
+      "size": 7215
+    },
+    "felice_finance/classes/profitability.php": {
+      "old_sha256": "259bb4c99297482173656e766b3eae3e24d4b6d4407ae5b670b50b3505ba7c27",
+      "old_lf_sha256": "aba9dbdcd637d10e7da71fa5b531e97c0856979442cbebd780a2955f2b21e7ef",
+      "new_sha256": "6753b378fc377b834bd93033bab86c5d6f026fde1472c9d9d2c22976639b4423",
+      "size": 67081
+    },
+    "felice_finance/classes/profitability_ui.php": {
+      "old_sha256": "cfc6f878724b6eed5ef4dc859a4c0422551542e3998d1d1d15f2a5ef7bcfcc28",
+      "old_lf_sha256": "35c6b7f424244ae5de7a69e399c30b1a49777b513adc54fdee5561cd169ce6d2",
+      "new_sha256": "09f4e0966951fe8f5dde8d44b2c2fb373e55039e2d26cbda3a00af1faa160ade",
+      "size": 20824
+    },
+    "felice_finance/module_manifest.json": {
+      "old_sha256": "8e7de83ceea183bbc21cf8509d40dc882b3579bcafd8347ae49a2d931753bd27",
+      "old_lf_sha256": "8e7de83ceea183bbc21cf8509d40dc882b3579bcafd8347ae49a2d931753bd27",
+      "new_sha256": "a9755e51d4a8c9e3fe79eeac13eb557ac4656aa62d4511990ce259093aa15581",
+      "size": 10466
+    },
+    "felice_finance/modules/setup/actions/rounding.php": {
+      "old_sha256": null,
+      "old_lf_sha256": null,
+      "new_sha256": "319715c45872e91fa503819d59ccae07aac87fe43d76f7ceea3abba26e557d23",
+      "size": 1488
+    },
+    "felice_finance/modules/setup/views/index.php": {
+      "old_sha256": "aa84b7f04bab0b670cad1edc8e8f36cadb27ab9606019a2285589faea6940430",
+      "old_lf_sha256": "800a2d71bea488a23895dd7e5ef0b865225ab24388d67ec851cc8a10ac5763fb",
+      "new_sha256": "4bdc0b4a0b8fef465e30366787a97c76a8f62b70842fdd6bc303e4262fb8c7b3",
+      "size": 63537
+    }
+  }
+}

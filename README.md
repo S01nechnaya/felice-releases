@@ -7,7 +7,7 @@ Public **code-only** update repository for FELICE Control Center. Never commit c
 | Component | Catalog | State |
 | --- | --- | --- |
 | HUB / Agent | [latest-hub.json](latest-hub.json) | Agent 0.9.81 |
-| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.2 |
+| FINANCE | [latest-finance.json](latest-finance.json) | 0.6.6.3 |
 | Mail | [latest-mail.json](latest-mail.json) | 0.2.50.2 for 0.2.50 FULL_PERFORMANCE |
 | Catalog | [latest-catalog.json](latest-catalog.json) | 0.10.40 for 0.10.39 |
 
@@ -29,7 +29,7 @@ Each channel's manifest includes a code-only HTTPS URL; published feed SHA-256 i
 
 **Mail:** 0.2.50.2 is a `felice.control.v1` TAR.GZ update for the verified **0.2.50 FULL_PERFORMANCE** build. Exact source-file SHA-256 checks remain required. It preserves the installed `index.php` and synchronization optimizations while adding thread-wide bulk actions. See [release notes](releases/FELICE_MAIL_v0_2_50_2_NOTES.md). Refresh the Mail page with Ctrl+F5 after installation. Do not point the feed to an unsupported ZIP archive.
 
-**FINANCE:** The **0.6.6.2** CSRF payment-window fix has a corrected strict source-hash package for the **LF line-ending variant** of the existing `modules/payment/actions/form.php` and `submit.php`. The previous package expected CRLF from a source ZIP; the server has not yet been individually hashed. This is a safe, exact-hash compatibility attempt, not a bypass: if either deployed file differs, the installer refuses to overwrite it. **No code changes** relative to the original 0.6.6.2; only two preinstall SHA-256 values in `felice-control.json` changed. The other three manifest entries and protections are identical. Package: [LF compatibility TAR.GZ](releases/FELICE_FINANCE_v0_6_6_2_PAYMENT_TOKEN_LF_COMPAT.tar.gz). [Release notes](releases/FELICE_FINANCE_v0_6_6_2_LF_COMPAT_NOTES.md) · [Checks](releases/FELICE_FINANCE_v0_6_6_2_LF_COMPAT_CHECKS.json). Source version remains 0.6.6.1 and schema 23; no payment retry or auto-payout is added. Recheck a fresh package in CONTROL before manual install. Production behavior is still unverified.
+**FINANCE:** Version **0.6.6.3** updates **0.6.6.2** on schema 23. Sales, profit and margin include the signed order rounding adjustment. Administrators can recalculate historical figures in Diagnostics. The main and legacy feeds use the LF package. The alternate CRLF package checks a different source build and installs the same code. [Release notes](releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_NOTES.md) · [Checks](releases/FELICE_FINANCE_v0_6_6_3_ROUNDING_CHECKS.json).
 
 **Catalog 0.10.40** fixes stalled image previews under «Выбрать изображение» for categories and subcategories. The authenticated preview uses native CRM storage and supports encrypted and legacy file names. A retry preserves the selected replacement. The update requires 0.10.39. See [release notes](releases/FELICE_CATALOG_v0_10_40_NOTES.md) and [checks](releases/FELICE_CATALOG_v0_10_40_CHECKS.json).
 
