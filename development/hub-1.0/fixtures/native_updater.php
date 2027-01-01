@@ -1,0 +1,232 @@
+<?php
+/** FELICE HUB integrity-checked bundle installer. Admin-only caller; never callable directly by HTTP. */
+if (!function_exists('felice_hub_updater_sites_root')) {
+    function felice_hub_updater_sites_root() { return dirname(__DIR__, 4); }
+    function felice_hub_updater_private_root() { return felice_hub_updater_sites_root() . '/felice_private'; }
+    function felice_hub_updater_plugin_root() { return dirname(__DIR__); }
+    function felice_hub_updater_assert($yes, $message) { if (!$yes) throw new RuntimeException($message); }
+    function felice_hub_updater_write_json($path, $value) {
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES);
+        felice_hub_updater_assert(is_string($json), 'Ошибка формирования записи обновления');
+        $tmp = $path . '.tmp.' . bin2hex(random_bytes(5));
+        felice_hub_updater_assert(file_put_contents($tmp, $json, LOCK_EX) !== false, 'Не удалось сохранить журнал обновления');
+        chmod($tmp, 0600);
+        felice_hub_updater_assert(rename($tmp, $path), 'Не удалось зафиксировать журнал обновления');
+    }
+    function felice_hub_updater_safe_relative($path) {
+        if (!is_string($path) || strlen($path)>240 || !preg_match('~\A[a-zA-Z0-9_./-]+\z~D', $path)
+          || strpos($path, '//')!==false || strpos($path, '..')!==false || $path[0]==='/' || strpos($path, '\\')!==false) return false;
+        if (str_starts_with($path,'felice_hub/')) {
+            $rest=substr($path,strlen('felice_hub/'));
+            if (in_array($rest,['menu.php','README_RU.md','README_UPDATES_RU.md','installer_cli.php'],true)) return true;
+            return (bool)preg_match('~\A(classes|modules)/[a-zA-Z0-9_./-]+\.php\z~D',$rest);
+        }
+        if (!str_starts_with($path,'felice_private/')) return false;
+        $rest=substr($path,strlen('felice_private/'));
+        // No writable settings, credentials, runtime DBs, generated media, history or caches.
+        if (preg_match('~(^|/)(data|config|logs|backups|\.venv|__pycache__|uploads|media|storage|secrets)(/|$)~i',$rest)) return false;
+        if (preg_match('~\.(db|sqlite|sqlite3|pem|key|env|log|bak|tar|gz|zip)$~i',$rest)) return false;
+        if (in_array($rest,['module_manifest.json','README_RU.md','TEST_REPORT.md'],true)) return true;
+        if (preg_match('~\A(gateway/|tools/)~',$rest)) return (bool)preg_match('~\.(py|sh|txt|md)$~i',$rest);
+        if (str_starts_with($rest,'hub/')) {
+            return (bool)preg_match('~\A(hub/app/|hub/requirements\.txt$|hub/tests/)~',$rest);
+        }
+        if (preg_match('~\Amodules/(avito|marketing_center|sales_analytics)/~',$rest)) {
+            return (bool)preg_match('~\.(py|php|html|css|js|json|sql|md|txt|toml|yaml|yml|svg|png|jpg|jpeg)$~i',$rest);
+        }
+        return false;
+    }
+    function felice_hub_updater_target($relative, $private, $plugin) {
+        if (str_starts_with($relative, 'felice_hub/')) return $plugin . '/' . substr($relative, strlen('felice_hub/'));
+        return dirname($private) . '/' . $relative;
+    }
+    function felice_hub_updater_parents_safe($target, $root) {
+        $root = rtrim($root,'/');
+        felice_hub_updater_assert(is_dir($root) && !is_link($root), 'Каталог установки отсутствует либо является ссылкой');
+        $part = dirname($target);
+        felice_hub_updater_assert(str_starts_with($part.'/', $root.'/'), 'Попытка выхода за каталог установки');
+        $cur=$part;
+        while(strlen($cur)>=strlen($root)) {
+            if (file_exists($cur) || is_link($cur)) felice_hub_updater_assert(!is_link($cur) && is_dir($cur),'Небезопасная ссылка или файл в пути установки');
+            if ($cur===$root) break;
+            $next=dirname($cur);felice_hub_updater_assert($next!==$cur,'Ошибка пути установки');$cur=$next;
+        }
+        felice_hub_updater_assert(!is_link($target) && (!file_exists($target) || is_file($target)), 'Целевой файл является ссылкой или не обычным файлом');
+    }
+    function felice_hub_updater_make_dir($path) {
+        if (!is_dir($path) && !mkdir($path, 0700, true) && !is_dir($path)) throw new RuntimeException('Не удалось создать каталог обновления');
+    }
+    function felice_hub_updater_remove_tree($path) {
+        if (!is_dir($path) || is_link($path)) return;
+        foreach(new FilesystemIterator($path,FilesystemIterator::SKIP_DOTS) as $item) {
+            $p=$item->getPathname(); if($item->isDir() && !$item->isLink()) felice_hub_updater_remove_tree($p); else @unlink($p);
+        }
+        @rmdir($path);
+    }
+    function felice_hub_updater_archive_contents($archive) {
+        felice_hub_updater_assert(class_exists('PharData'), 'Требуется расширение PHP Phar');
+        felice_hub_updater_assert(is_file($archive) && filesize($archive) <= 30*1024*1024,'Недопустимый размер обновления');
+        try { $phar=new PharData($archive); } catch (Exception $e) { throw new RuntimeException('Не удалось открыть tar.gz'); }
+        $seen=[];$bytes=0;
+        foreach (new RecursiveIteratorIterator($phar,RecursiveIteratorIterator::LEAVES_ONLY) as $info) {
+            $uri=$info->getPathname();
+            $marker='.tar.gz/';$off=strpos($uri,$marker);
+            felice_hub_updater_assert($off!==false, 'Неверная структура tar.gz');
+            $name=substr($uri,$off+strlen($marker));
+            felice_hub_updater_assert(!isset($seen[$name]),'Повтор файла в tar.gz');
+            felice_hub_updater_assert($info->isFile() && !$info->isLink(), 'Архив содержит ссылки или неподдерживаемые объекты');
+            // felice-update.sig is accepted only for backward compatibility and is not trusted or required.
+            felice_hub_updater_assert(in_array($name,['felice-update.json','felice-update.sig'],true) || (str_starts_with($name,'payload/') && felice_hub_updater_safe_relative(substr($name,8))), 'Архив содержит запрещённый путь');
+            felice_hub_updater_assert($info->getSize()>=0 && $info->getSize()<=12*1024*1024, 'Слишком большой файл внутри архива');
+            $bytes+=$info->getSize();felice_hub_updater_assert($bytes<=120*1024*1024 && count($seen)<1500,'Превышен предел распаковки');
+            $seen[$name]=$info;
+        }
+        felice_hub_updater_assert(isset($seen['felice-update.json']),'Нет манифеста обновления');
+        $raw=file_get_contents($seen['felice-update.json']->getPathname());
+        felice_hub_updater_assert(is_string($raw) && strlen($raw)>0 && strlen($raw)<=2*1024*1024,'Не удалось прочитать манифест');
+        $manifest=json_decode($raw,true);
+        felice_hub_updater_assert(is_array($manifest) && ($manifest['schema']??'')==='felice.update.v1' && preg_match('~\A[a-zA-Z0-9._-]{3,90}\z~D',$manifest['release']??''), 'Недопустимый манифест');
+        felice_hub_updater_assert(isset($manifest['files']) && is_array($manifest['files']) && count($manifest['files'])>0, 'Пустой манифест');
+        $metaCount=1+(isset($seen['felice-update.sig'])?1:0);
+        felice_hub_updater_assert(count($seen)===count($manifest['files'])+$metaCount,'Неучтённые файлы в архиве');
+        foreach($manifest['files'] as $rel=>$spec) {
+            felice_hub_updater_assert(felice_hub_updater_safe_relative($rel) && is_array($spec) && isset($spec['sha256'],$spec['size']),'Недопустимый файл манифеста');
+            felice_hub_updater_assert(preg_match('/\A[0-9a-f]{64}\z/D',$spec['sha256']) && is_int($spec['size']) && $spec['size']>=0, 'Неверная контрольная сумма');
+            $a='payload/'.$rel;
+            felice_hub_updater_assert(isset($seen[$a]),'Манифест ссылается на отсутствующий файл');
+            felice_hub_updater_assert($seen[$a]->getSize()===$spec['size'] && hash_file('sha256',$seen[$a]->getPathname())===$spec['sha256'], 'Ошибка проверки целостности файла');
+        }
+        return [$manifest,$seen];
+    }
+    function felice_hub_updater_current_release($private) {
+        $path=$private.'/module_manifest.json';
+        if(!is_file($path)) return null;
+        $data=json_decode((string)@file_get_contents($path),true);
+        if(!is_array($data) || ($data['architecture']??'')!=='unified-agent') return null;
+        $release=$data['release']??($data['modules']['hub']['version']??null);
+        return is_string($release)&&preg_match('~\A[0-9][0-9A-Za-z._-]{2,89}\z~D',$release)?$release:null;
+    }
+    function felice_hub_updater_assert_not_downgrade($manifest,$private) {
+        $current=felice_hub_updater_current_release($private);
+        $incoming=$manifest['release']??null;
+        if($current!==null && is_string($incoming) && version_compare($incoming,$current,'<')) {
+            throw new RuntimeException('Отклонено устаревшее обновление '.$incoming.' поверх FELICE HUB '.$current.'. Для возврата используйте штатный откат.');
+        }
+    }
+    function felice_hub_updater_with_lock($private, $callback) {
+        $work=$private.'/.felice_updater';felice_hub_updater_make_dir($work);
+        felice_hub_updater_assert(!is_link($work),'Небезопасная папка обновления');
+        $lock=fopen($work.'/lock','c');felice_hub_updater_assert($lock!==false,'Не удалось открыть блокировку');
+        try {
+            felice_hub_updater_assert(flock($lock, LOCK_EX|LOCK_NB),'Другое обновление уже выполняется');
+            return $callback($work);
+        } finally { flock($lock,LOCK_UN);fclose($lock); }
+    }
+    function felice_hub_updater_install($archive) {
+        $private=felice_hub_updater_private_root();$plugin=felice_hub_updater_plugin_root();
+        felice_hub_updater_assert(is_dir($private) && is_file($private.'/module_manifest.json'),'Защищённая область ХАБ ещё не размещена');
+        felice_hub_updater_assert(is_dir($plugin) && is_file($plugin.'/menu.php'),'Модуль CRM не обнаружен');
+        return felice_hub_updater_with_lock($private,function($work) use($archive,$private,$plugin) {
+            [$manifest,$entries]=felice_hub_updater_archive_contents($archive);
+            felice_hub_updater_assert_not_downgrade($manifest,$private);
+            $id=date('Ymd-His').'-'.bin2hex(random_bytes(4));
+            $backup=$private.'/backups/updates/'.$id;
+            felice_hub_updater_make_dir($backup.'/originals');
+            $staging=$work.'/stage-'.$id;felice_hub_updater_make_dir($staging);
+            $actions=[];$committed=[];$receiptWritten=false;
+            try {
+                foreach($manifest['files'] as $rel=>$spec) {
+                    $root=str_starts_with($rel,'felice_hub/')?$plugin:$private;
+                    $target=felice_hub_updater_target($rel,$private,$plugin);
+                    felice_hub_updater_parents_safe($target,$root);
+                    if (file_exists($target) && hash_file('sha256',$target)===$spec['sha256']) continue;
+                    $original=null;
+                    $oldMode=is_file($target)?(fileperms($target)&0777):null;
+                    if(is_file($target)) {
+                        $original=$backup.'/originals/'.$rel;
+                        felice_hub_updater_make_dir(dirname($original));
+                        felice_hub_updater_assert(copy($target,$original),'Не удалось создать резервную копию файла');
+                        chmod($original,0600);
+                    }
+                    $staged=$staging.'/'.$rel;felice_hub_updater_make_dir(dirname($staged));
+                    $src=fopen($entries['payload/'.$rel]->getPathname(),'rb');
+                    $dst=fopen($staged,'wb');
+                    felice_hub_updater_assert($src && $dst,'Ошибка подготовки файла');
+                    $copied=stream_copy_to_stream($src,$dst);fclose($src);fclose($dst);
+                    felice_hub_updater_assert($copied===$spec['size'] && hash_file('sha256',$staged)===$spec['sha256'],'Ошибка подготовленного файла');
+                    $installMode=$oldMode!==null?$oldMode:(preg_match('~^felice_private/tools/[^/]+\.sh$~',$rel)?0755:0644);
+                    chmod($staged,$installMode);
+                    $actions[]=['rel'=>$rel,'original'=>$original,'old_mode'=>$oldMode,'target'=>$target,'sha256'=>$spec['sha256'],'staged'=>$staged];
+                }
+                // Commit server files first. Plugin updater replaces itself last.
+                usort($actions,function($a,$b){return (int)str_starts_with($a['rel'],'felice_hub/') <=>(int)str_starts_with($b['rel'],'felice_hub/');});
+                foreach($actions as $action) {
+                    $root=str_starts_with($action['rel'],'felice_hub/')?$plugin:$private;
+                    felice_hub_updater_parents_safe($action['target'],$root);
+                    felice_hub_updater_make_dir(dirname($action['target']));
+                    felice_hub_updater_assert(rename($action['staged'],$action['target']),'Не удалось установить файл');
+                    $committed[]=$action;
+                    if (str_ends_with($action['target'],'.php') && function_exists('opcache_invalidate')) @opcache_invalidate($action['target'],true);
+                }
+                // Verify the complete release on disk before recording success, including files that were already identical.
+                foreach($manifest['files'] as $rel=>$spec) {
+                    $target=felice_hub_updater_target($rel,$private,$plugin);
+                    felice_hub_updater_assert(is_file($target) && !is_link($target) && hash_file('sha256',$target)===$spec['sha256'], 'Итоговая проверка установленного файла не пройдена: '.$rel);
+                }
+                $history=['release'=>$manifest['release'],'installed_at'=>gmdate('c'),'verification'=>'manifest-sha256+postverify','files'=>array_map(function($x){return ['rel'=>$x['rel'],'previous'=>is_string($x['original']),'sha256'=>$x['sha256'],'mode'=>$x['old_mode']];},$actions)];
+                felice_hub_updater_write_json($backup.'/receipt.json',$history);
+                felice_hub_updater_write_json($work.'/last.json',['id'=>$id,'release'=>$manifest['release'],'at'=>$history['installed_at'],'changed'=>count($actions),'verification'=>'manifest-sha256+postverify']);
+                $receiptWritten=true;
+                return ['id'=>$id,'release'=>$manifest['release'],'changed'=>count($actions)];
+            } catch(Throwable $e) {
+                for($i=count($committed)-1;$i>=0;$i--){
+                    $a=$committed[$i];
+                    if($a['original']!==null && is_file($a['original'])) { @copy($a['original'],$a['target']); if($a['old_mode']!==null) @chmod($a['target'],$a['old_mode']); }
+                    elseif($a['original']===null) @unlink($a['target']);
+                }
+                throw $e;
+            } finally {
+                felice_hub_updater_remove_tree($staging);
+                if (!$receiptWritten) felice_hub_updater_remove_tree($backup);
+            }
+        });
+    }
+    function felice_hub_updater_last() {
+        $f=felice_hub_updater_private_root().'/.felice_updater/last.json';
+        if(!is_file($f)) return null;
+        $d=json_decode(file_get_contents($f),true);
+        return is_array($d)?$d:null;
+    }
+    function felice_hub_updater_rollback() {
+        $private=felice_hub_updater_private_root();$plugin=felice_hub_updater_plugin_root();
+        return felice_hub_updater_with_lock($private,function($work)use($private,$plugin){
+            $last=felice_hub_updater_last();
+            felice_hub_updater_assert(is_array($last) && preg_match('~\A[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\z~D',$last['id']??''),'Нет сохранённого обновления для отката');
+            $backup=$private.'/backups/updates/'.$last['id'];
+            $receipt=json_decode(file_get_contents($backup.'/receipt.json'),true);
+            felice_hub_updater_assert(is_array($receipt)&&isset($receipt['files'])&&is_array($receipt['files']),'Журнал отката отсутствует');
+            foreach($receipt['files'] as $a) {
+                $rel=$a['rel']??'';felice_hub_updater_assert(felice_hub_updater_safe_relative($rel),'Недопустимый путь отката');
+                $target=felice_hub_updater_target($rel,$private,$plugin);
+                felice_hub_updater_parents_safe($target,str_starts_with($rel,'felice_hub/')?$plugin:$private);
+                felice_hub_updater_assert(is_file($target) && hash_file('sha256',$target)===($a['sha256']??''),'Файлы были изменены после обновления — откат остановлен');
+                if(!empty($a['previous'])) {
+                    $source=$backup.'/originals/'.$rel;
+                    felice_hub_updater_assert(is_file($source) && !is_link($source),'Отсутствует резервная копия');
+                }
+            }
+            foreach(array_reverse($receipt['files']) as $a) {
+                $target=felice_hub_updater_target($a['rel'],$private,$plugin);
+                if(!empty($a['previous'])) {
+                    $tmp=dirname($target).'/.rollback-'.bin2hex(random_bytes(5));
+                    felice_hub_updater_assert(copy($backup.'/originals/'.$a['rel'],$tmp),'Ошибка восстановления копии');
+                    felice_hub_updater_assert(rename($tmp,$target),'Ошибка возврата файла');
+                    if(isset($a['mode']) && is_int($a['mode'])) @chmod($target,$a['mode']);
+                    if(str_ends_with($target,'.php') && function_exists('opcache_invalidate')) @opcache_invalidate($target,true);
+                } else {felice_hub_updater_assert(unlink($target),'Не удалось удалить новый файл');}
+            }
+            felice_hub_updater_write_json($work.'/last.json',['rolled_back'=>$last['id'],'at'=>gmdate('c')]);
+            return ['release'=>$receipt['release'],'restored'=>count($receipt['files'])];
+        });
+    }
+}
